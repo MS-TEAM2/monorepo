@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
@@ -17,6 +17,7 @@ import { collapsesPanel, EMPTY_DRAFT, isCompleteDraft, mapLayers, type EntryDraf
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Point } from "@/lib/mock/startup/types";
 import { loginRequiredHref } from "@/lib/return-to";
+import { parseGuideQuery } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
 /**
@@ -256,12 +257,26 @@ export function ContractScreen() {
   );
 }
 
-/** S12 창업 가이드 */
+const noSubscribe = () => () => {};
+
+/** S12 창업 가이드. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다. */
 export function GuideScreen() {
   const go = useGoScreen();
+  const search = useSyncExternalStore(
+    noSubscribe,
+    () => window.location.search,
+    () => "",
+  );
+  const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
-      <GuideView onGoMap={() => go("map")} onGoContract={() => go("contract")} onGoPolicy={() => go("policy")} />
+      <GuideView
+        key={search}
+        initialCategory={category}
+        onGoMap={() => go("map")}
+        onGoContract={() => go("contract")}
+        onGoPolicy={() => go("policy")}
+      />
     </PageShell>
   );
 }
