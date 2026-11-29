@@ -140,7 +140,10 @@ export interface paths {
         get: operations["get_me_api_v1_users_me_get"];
         put?: never;
         post?: never;
-        /** 회원 탈퇴 (A30) */
+        /**
+         * 회원 탈퇴 (A30)
+         * @description 모든 토큰을 즉시 막고 A02의 자료와 사용자 정보를 삭제한다. 이후 같은 토큰은 401이다. 바로 끝나면 204, 삭제가 남으면 202 `{"status": "deleting"}`이며 정리 작업이 재시도한다. 탈퇴 요청을 기록하지 못했을 때만 503이다.
+         */
         delete: operations["delete_me_api_v1_users_me_delete"];
         options?: never;
         head?: never;

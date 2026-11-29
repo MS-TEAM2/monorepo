@@ -1,14 +1,14 @@
-"""내 계정 업무 규칙. A28·A02는 여기서 처리하고 A30은 SCRUM-184에서 채운다."""
+"""내 계정 업무 규칙. A28 내 정보, A30 회원 탈퇴, A02 내 데이터 모두 삭제."""
 
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import NoReturn
 
 from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import UserSession
 from app.contracts.models import Contract, ContractFile
 from app.diagnoses.models import Diagnosis
 from app.errors import AppError
@@ -17,10 +17,6 @@ from app.users.models import User
 from app.users.schemas import MeResponse
 
 logger = logging.getLogger(__name__)
-
-
-def _not_implemented() -> NoReturn:
-    raise AppError(503, "service_unavailable", "계정 기능을 아직 사용할 수 없습니다")
 
 
 async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
@@ -41,8 +37,63 @@ async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
     return MeResponse(id=user_id, provider=user.provider, created_at=user.created_at)
 
 
-async def delete_me() -> NoReturn:
-    _not_implemented()
+async def delete_me(db: AsyncSession, store: TempFileStore, user_id: uuid.UUID) -> bool:
+    """A30. 모든 토큰을 즉시 막고 내 자료와 사용자 정보를 지운다.
+
+    먼저 탈퇴 요청을 기록해 토큰을 막고(실패하면 503), 그 뒤에 실제로 지운다. 사용자까지
+    지웠으면 True(204), 남았으면 False(202)이며 남은 것은 정리 작업이 `purge_account`로 다시
+    지운다.
+    """
+    now = datetime.now(UTC)
+    try:
+        await request_account_deletion(db, user_id, now)
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise AppError(503, "service_unavailable", "탈퇴 요청을 기록하지 못했습니다") from None
+    try:
+        return await purge_account(db, store, user_id, now)
+    except SQLAlchemyError:
+        # 요청은 이미 기록돼 토큰이 막혔다. 남은 삭제는 정리 작업이 이어서 한다.
+        await db.rollback()
+        logger.warning("회원 탈퇴 삭제를 끝내지 못해 정리 작업에 넘긴다")
+        return False
+
+
+async def request_account_deletion(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> None:
+    """탈퇴 요청을 기록한다(테이블 정의서 10장 1단계). 커밋은 부르는 쪽이 한다.
+
+    사용자의 탈퇴 요청 시각만으로도 모든 토큰이 막히지만, 10장대로 모든 세션의 폐기 시각도
+    남긴다. 이미 요청했으면 처음 시각을 그대로 둔다.
+    """
+    await db.execute(
+        update(User)
+        .where(User.id == user_id, User.deletion_requested_at.is_(None))
+        .values(deletion_requested_at=now)
+    )
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await request_user_data_deletion(db, user_id, now)
+
+
+async def purge_account(
+    db: AsyncSession, store: TempFileStore, user_id: uuid.UUID, now: datetime
+) -> bool:
+    """탈퇴 요청한 사용자의 자료를 지우고, 남은 것이 없으면 사용자까지 지운다(10장 2·3단계).
+
+    다시 불러도 안전하다. 사용자를 지웠거나 이미 없으면 True. 세션과 로그인 요청은 CASCADE로
+    함께 지워진다. 파일 행이 남은 계약이 있으면 RESTRICT 때문에 사용자를 남긴다.
+    """
+    if not await purge_user_data(db, store, user_id, now):
+        return False
+    await db.execute(
+        delete(User).where(User.id == user_id, User.deletion_requested_at.is_not(None))
+    )
+    await db.commit()
+    return True
 
 
 async def delete_my_data(db: AsyncSession, store: TempFileStore, user_id: uuid.UUID) -> bool:

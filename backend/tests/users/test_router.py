@@ -1,4 +1,4 @@
-"""내 계정 API 명세(A02, A28, A30), A28의 응답, A02·A30 빈 라우트의 동작."""
+"""내 계정 API 명세(A02, A28, A30)와 A28·A30·A02 라우트의 동작."""
 
 import uuid
 from datetime import UTC, datetime
@@ -59,11 +59,52 @@ def test_requires_bearer_token(client, method, header):
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-def test_delete_stub_never_succeeds(client):
-    response = client.delete(URL, headers={"Authorization": "Bearer any"})
+# A30 회원 탈퇴
 
-    assert response.status_code == 503
-    assert response.json()["code"] == "service_unavailable"
+
+def delete_me(client):
+    return client.delete(URL, headers={"Authorization": "Bearer any-token"})
+
+
+@pytest.mark.parametrize(
+    ("finished", "status", "body"), [(True, 204, b""), (False, 202, b'{"status":"deleting"}')]
+)
+def test_delete_me_returns_204_or_202(client, signed_in, monkeypatch, finished, status, body):
+    calls = []
+
+    async def fake_delete(db, store, user_id):
+        calls.append((store, user_id))
+        return finished
+
+    monkeypatch.setattr(service, "delete_me", fake_delete)
+
+    response = delete_me(client)
+
+    assert (response.status_code, response.content) == (status, body)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert calls == [(app.state.temp_store, USER_ID)]
+
+
+def test_delete_me_is_503_when_request_cannot_be_recorded(client, signed_in, use_db):
+    use_db(SQLAlchemyError("secret-database-detail"))
+
+    response = delete_me(client)
+
+    assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+    assert "secret-database-detail" not in response.text
+
+
+def test_delete_me_checks_login_before_deleting(client, use_db, monkeypatch):
+    # 만료·로그아웃 토큰과 이미 탈퇴 요청한 토큰은 401이고 탈퇴를 부르지 않는다.
+    async def fail(*args):
+        raise AssertionError("탈퇴를 부르면 안 된다")
+
+    monkeypatch.setattr(service, "delete_me", fail)
+    use_db(None)
+
+    response = delete_me(client)
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
 
 
 # A02 내 데이터 모두 삭제

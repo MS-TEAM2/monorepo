@@ -1,10 +1,12 @@
-"""실제 PostGIS에서 A02 내 데이터 모두 삭제의 조회 차단과 삭제 순서를 확인한다.
+"""실제 PostGIS에서 A02 내 데이터 모두 삭제와 A30 회원 탈퇴의 조회·토큰 차단, 삭제 순서, 재시도를
+확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 테스트마다 새 사용자를 만들어 서로 영향을 주지 않는다.
 """
 
 import asyncio
+import hashlib
 import os
 import subprocess
 import sys
@@ -16,6 +18,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from app.auth import service as auth_service
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.storage.local import LocalTempFileStore
@@ -240,3 +243,135 @@ def test_keeps_blob_key_when_original_cannot_be_deleted(database_url, tmp_path):
     assert count(database_url, "diagnoses", owner) == 0
     # 저장소가 돌아오면 다음 요청(정리 작업)이 마저 지운다.
     assert delete_my_data(database_url, LocalTempFileStore(tmp_path), owner) is True
+
+
+# A30 회원 탈퇴
+
+
+def run(url: str, call):
+    async def main():
+        engine = create_async_engine(url)
+        try:
+            async with create_session_factory(engine)() as db:
+                return await call(db)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(main())
+
+
+def delete_me(url: str, store, user_id: uuid.UUID) -> bool:
+    return run(url, lambda db: service.delete_me(db, store, user_id))
+
+
+def purge_account(url: str, store, user_id: uuid.UUID) -> bool:
+    return run(url, lambda db: service.purge_account(db, store, user_id, datetime.now(UTC)))
+
+
+def add_session(url: str, user_id: uuid.UUID) -> str:
+    """사용자에게 세션을 하나 더 만들고 원본 토큰을 돌려준다."""
+    token = uuid.uuid4().hex
+    execute(
+        url,
+        "INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at) VALUES "
+        "(gen_random_uuid(), :user, :token_hash, now(), now() + interval '30 days')",
+        user=user_id,
+        token_hash=hashlib.sha256(token.encode()).hexdigest(),
+    )
+    return token
+
+
+def logged_in(url: str, token: str) -> bool:
+    return run(url, lambda db: auth_service.find_login(db, token, datetime.now(UTC))) is not None
+
+
+def add_login_attempt(url: str, user_id: uuid.UUID) -> None:
+    execute(
+        url,
+        "INSERT INTO login_attempts (id, state_hash, provider, client, code_challenge, "
+        "terms_version, user_id, created_at, expires_at) VALUES (gen_random_uuid(), :state, "
+        "'google', 'web', 'challenge', 'v1', :user, now(), now() + interval '10 minutes')",
+        user=user_id,
+        state=uuid.uuid4().hex * 2,
+    )
+
+
+def login_attempts(url: str, user_id: uuid.UUID) -> int:
+    return scalar(url, "SELECT count(*) FROM login_attempts WHERE user_id = :user", user=user_id)
+
+
+def test_deletes_account_and_all_data(database_url, tmp_path):
+    owner, other = add_user(database_url), add_user(database_url)
+    add_login_attempt(database_url, owner)
+
+    assert delete_me(database_url, LocalTempFileStore(tmp_path), owner) is True
+
+    for table in ("users", "sessions", "diagnoses", "simulations", "contracts", "contract_terms"):
+        assert count(database_url, table, owner) == 0, table
+        assert count(database_url, table, other) > 0, table
+    assert login_attempts(database_url, owner) == 0
+
+
+def test_rejects_every_token_immediately(database_url, tmp_path):
+    owner = add_user(database_url)
+    first, second = add_session(database_url, owner), add_session(database_url, owner)
+    assert logged_in(database_url, first) and logged_in(database_url, second)
+    key = asyncio.run(save(LocalTempFileStore(tmp_path)))
+    add_processing_contract(database_url, owner, key, ocr_started=False)
+
+    # 원본을 지우지 못해 사용자가 남아도 토큰은 모두 막힌다.
+    assert delete_me(database_url, FailingStore(tmp_path), owner) is False
+
+    assert count(database_url, "users", owner) == 1
+    assert not logged_in(database_url, first)
+    assert not logged_in(database_url, second)
+    revoked = scalar(
+        database_url,
+        "SELECT bool_and(revoked_at IS NOT NULL) FROM sessions WHERE user_id = :user",
+        user=owner,
+    )
+    assert revoked is True
+
+
+def test_cleanup_retry_finishes_deletion(database_url, tmp_path):
+    owner = add_user(database_url)
+    key = asyncio.run(save(LocalTempFileStore(tmp_path)))
+    add_processing_contract(database_url, owner, key, ocr_started=False)
+
+    assert delete_me(database_url, FailingStore(tmp_path), owner) is False
+    requested_at = scalar(
+        database_url, "SELECT deletion_requested_at FROM users WHERE id = :user", user=owner
+    )
+    assert requested_at is not None
+    assert count(database_url, "diagnoses", owner) == 0
+    assert count(database_url, "contract_files", owner) == 1
+
+    # 저장소가 돌아오면 정리 작업이 같은 함수로 마저 지운다.
+    assert purge_account(database_url, LocalTempFileStore(tmp_path), owner) is True
+
+    assert not asyncio.run(LocalTempFileStore(tmp_path).exists(key))
+    assert count(database_url, "users", owner) == 0
+    assert count(database_url, "contracts", owner) == 0
+    # 이미 지운 사용자를 다시 불러도 안전하다.
+    assert purge_account(database_url, LocalTempFileStore(tmp_path), owner) is True
+
+
+def test_keeps_account_until_ocr_copy_is_deleted(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    owner = add_user(database_url)
+    key = asyncio.run(save(store))
+    add_processing_contract(database_url, owner, key, ocr_started=True)
+
+    assert delete_me(database_url, store, owner) is False
+    # 다시 불러도 처음 요청 시각을 유지하고, 파일 행이 남아 사용자를 지우지 않는다.
+    first = scalar(
+        database_url, "SELECT deletion_requested_at FROM users WHERE id = :user", user=owner
+    )
+    assert delete_me(database_url, store, owner) is False
+
+    assert count(database_url, "users", owner) == 1
+    assert count(database_url, "contract_files", owner) == 1
+    assert (
+        scalar(database_url, "SELECT deletion_requested_at FROM users WHERE id = :user", user=owner)
+        == first
+    )
