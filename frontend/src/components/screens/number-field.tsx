@@ -1,6 +1,5 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { addAmount, formatManInput, sanitizeNumber } from "@/lib/number-input";
@@ -9,8 +8,8 @@ import { cn } from "@/lib/utils";
 /** 누르면 값에 더해지는 단위 버튼. amount는 칸의 단위(만원, %, ㎡ 등) 기준이다. */
 export type Increment = { label: string; amount: number };
 
-/** 누르면 값을 그대로 바꾸는 추천 값 */
-export type Preset = { value: number; label: string };
+/** 누르면 값을 그대로 바꾸는 추천 값. shortLabel 이 있으면 휴대폰 폭에서 그 글자를 쓴다 */
+export type Preset = { value: number; label: string; shortLabel?: string };
 
 /** 작게 그리되 누르는 영역은 위아래로 넓혀 44px를 맞춘다 */
 const SMALL_TAP = "relative before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']";
@@ -26,7 +25,7 @@ type NumberFieldProps = {
   isExample?: boolean;
   /** 라벨 옆에 붙일 표시 (예: 계약서 추출 신뢰도) */
   badge?: ReactNode;
-  /** 라벨 줄에 함께 둘 조작 (예: 부가세 별도 체크박스). 라벨 요소 밖에 놓인다. */
+  /** 라벨 줄 오른쪽 끝, 입력 칸 바로 위에 둘 조작 (예: 부가세 별도 체크박스). 라벨 요소 밖에 놓인다. */
   labelAside?: ReactNode;
   /** 더하기 버튼. 없으면 버튼 줄을 그리지 않는다. */
   increments?: readonly Increment[];
@@ -91,25 +90,15 @@ export function NumberField({
     [description ? descriptionId : null, error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") ||
     undefined;
   const hasPresets = !!presets && presets.length > 0;
-  // 지우기는 입력 칸 바로 위 오른쪽에 둔다. 추천 값 줄이 있으면 그 줄, 없으면 라벨 줄 끝이다.
-  const clearButton = value !== "" && (
-    <button
-      type="button"
-      onClick={() => onChange("")}
-      className="-my-2 -mr-2 ml-auto flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-400 transition-colors hover:text-destructive"
-    >
-      <Trash2 className="size-4" aria-hidden="true" />
-      <span className="sr-only">{label} 지우기</span>
-    </button>
-  );
   return (
     <div>
       <div className="mb-1.5 flex min-h-8 items-center gap-2">
         <label
           htmlFor={id}
-          className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-base font-bold text-ink-700"
+          // 휴대폰 폭에서는 필수·선택 표시를 라벨 위로 올려 옆의 설명이 쓸 폭을 넓힌다. 넓은 화면은 라벨 앞에 둔다
+          className="flex min-w-0 shrink-0 flex-col items-start gap-1 text-base font-bold text-ink-700 sm:flex-row sm:items-center sm:gap-1.5"
         >
-          {/* 필수·선택은 라벨 앞 같은 자리에 둔다. 필수는 꽉 찬 색, 선택은 점선 테두리만 둬서 색을 못 봐도 모양으로 구별된다 */}
+          {/* 필수는 꽉 찬 색, 선택은 점선 테두리만 둬서 색을 못 봐도 모양으로 구별된다 */}
           {required && (
             <span className="inline-flex h-5 items-center rounded-full border border-primary bg-primary px-1.5 text-xs leading-none font-bold text-primary-foreground">
               필수
@@ -120,24 +109,28 @@ export function NumberField({
               선택
             </span>
           )}
-          {label}
-          {isExample && (
-            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning-700">예시값</span>
-          )}
-          {badge}
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            {label}
+            {isExample && (
+              <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning-700">
+                예시값
+              </span>
+            )}
+            {badge}
+          </span>
         </label>
         {description && (
           <p id={descriptionId} className="min-w-0 flex-1 text-xs text-ink-400">
             {description}
           </p>
         )}
-        {labelAside}
-        {!hasPresets && clearButton}
+        {labelAside && <div className="ml-auto shrink-0 self-end">{labelAside}</div>}
       </div>
       {hasPresets && (
-        <div className="mb-2 flex items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${label} 추천 값`}>
-            <span className="mr-0.5 text-xs font-bold text-ink-400">추천</span>
+        <div className="mb-2 flex items-center gap-1.5 sm:gap-2" role="group" aria-label={`${label} 추천 값`}>
+          <span className="shrink-0 text-xs font-bold text-ink-400 sm:mr-0.5">추천</span>
+          {/* 휴대폰 폭은 추천 값을 한 줄에 같은 폭으로 나눠 줄바꿈하지 않는다. 넓은 화면은 글자 폭대로 둔다 */}
+          <div className="grid min-w-0 flex-1 auto-cols-fr grid-flow-col gap-1.5 sm:flex sm:flex-none sm:flex-wrap sm:items-center">
             {presets.map((preset) => {
               // 고른 값 그대로일 때만 선택됨. 더하거나 고치면 원래대로 돌아간다
               const selected = value !== "" && Number(value) === preset.value;
@@ -149,18 +142,24 @@ export function NumberField({
                   onClick={() => onChange(String(preset.value))}
                   className={cn(
                     SMALL_TAP,
-                    "h-8 rounded-full border px-3 text-xs font-bold tabular-nums transition-colors",
+                    "h-8 min-w-0 truncate rounded-full border px-1 text-xs font-bold tabular-nums transition-colors sm:px-3",
                     selected
                       ? "border-primary bg-primary-soft text-brand"
                       : "border-input bg-card text-ink-600 hover:border-brand-light",
                   )}
                 >
-                  {preset.label}
+                  {preset.shortLabel ? (
+                    <>
+                      <span className="sm:hidden">{preset.shortLabel}</span>
+                      <span className="hidden sm:inline">{preset.label}</span>
+                    </>
+                  ) : (
+                    preset.label
+                  )}
                 </button>
               );
             })}
           </div>
-          {clearButton}
         </div>
       )}
       {/* 칸 전체를 테두리로 두고 숫자와 단위를 붙여 오른쪽에 둔다 */}

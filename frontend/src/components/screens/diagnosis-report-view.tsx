@@ -347,7 +347,7 @@ function ProfitPanel({
               <span>{formatManAmount(sliderMax)}</span>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
             <button
               type="button"
               disabled={!hasAffordable}
