@@ -1,7 +1,8 @@
 """위험 규칙 R01–R08 기준 데이터
 
 계약서 분석(SCRUM-226)이 찾은 위험 특약은 contract_findings.rule_id로 이 행을 참조한다. 이름과
-기본 심각도는 ai_core/contract/risk.py의 RULES와 같다(심각도는 법률 검토 때 확정하는 임시 기준).
+기본 심각도는 ai_core/contract/risk.py의 RULES(SCRUM-227 기준)와 같다. 심각도는 법률 검토 때
+확정하는 임시 기준이고, 둘이 같은지는 tests/contracts/test_risk_rules.py가 확인한다.
 법령은 원문 대조 전이라 연결하지 않는다(law_article_id NULL). Notion 테이블 정의서 8장 risk_rules.
 
 Revision ID: 0007
@@ -21,14 +22,14 @@ depends_on: str | Sequence[str] | None = None
 
 # 마이그레이션은 머지 뒤 고치지 않으므로 ai_core를 불러오지 않고 값을 그대로 적는다.
 RULES = (
-    ("R01", "중도해지 위약금", "high"),
+    ("R01", "중도해지 불가·위약금", "high"),
     ("R02", "원상복구 범위", "high"),
-    ("R03", "차임 인상", "medium"),
-    ("R04", "관리비 조정", "medium"),
+    ("R03", "월세 인상", "high"),
+    ("R04", "관리비 불명확·임의 조정", "medium"),
     ("R05", "권리금 회수 제한", "high"),
     ("R06", "계약갱신 요구 제한", "high"),
-    ("R07", "구조·노후 하자 수리비 전가", "medium"),
-    ("R08", "임대인 수선의무 면제", "medium"),
+    ("R07", "수선비 전가·수선 책임 면제", "medium"),
+    ("R08", "업종·시설 제한·인허가 책임", "medium"),
 )
 
 risk_rules = sa.table(

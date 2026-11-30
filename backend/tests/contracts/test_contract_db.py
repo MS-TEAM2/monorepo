@@ -817,7 +817,12 @@ def test_failed_original_upload_deletes_originals_and_fails_contract(database_ur
 # 분석 작업 (SCRUM-226). 외부 서비스는 가짜로 바꾼다.
 
 # 가짜 계약서 한 쪽. 실제 계약서가 아니다.
-LINES = ("임대차 계약서", "월 차임 2,700,000원", "임차인은 모든 시설을 원상복구한다")
+LINES = (
+    "임대차 계약서",
+    # 부가세 표기가 없으면 R04가 코드로 더해진다(SCRUM-229). 이 시험은 R02만 본다.
+    "월 차임 2,700,000원(부가세 별도)",
+    "임차인은 모든 시설을 원상복구한다",
+)
 TERMS_ANSWER = {"monthly_rent": {"value": 2_700_000, "page": 1, "line": 2, "confidence": 0.95}}
 FINDINGS_ANSWER = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
 

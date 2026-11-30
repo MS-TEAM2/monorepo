@@ -1082,7 +1082,7 @@ def test_risk_rules_are_seeded_without_laws(engine):
     assert rows == [
         "R01:high:true:true",
         "R02:high:true:true",
-        "R03:medium:true:true",
+        "R03:high:true:true",
         "R04:medium:true:true",
         "R05:high:true:true",
         "R06:high:true:true",

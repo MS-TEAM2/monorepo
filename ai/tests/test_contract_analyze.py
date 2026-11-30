@@ -23,7 +23,12 @@ from ai_core.predict import (
 
 FILES = [("image/jpeg", b"a"), ("image/jpeg", b"b"), ("application/pdf", b"%PDF")]
 # 가짜 계약서 한 쪽. 실제 계약서가 아니다.
-LINES = ("임대차 계약서", "월 차임 2,700,000원", "임차인은 모든 시설을 원상복구한다")
+LINES = (
+    "임대차 계약서",
+    # 부가세 표기가 없으면 R04가 코드로 더해진다(SCRUM-229). 이 시험은 R02만 본다.
+    "월 차임 2,700,000원(부가세 별도)",
+    "임차인은 모든 시설을 원상복구한다",
+)
 PAGES = (OcrPage(1, LINES, 0.99),)
 
 
