@@ -300,10 +300,6 @@ export function DiagnosisInputScreen() {
         radiusStats={s.radiusStats}
         dongSummary={s.dongSummary}
         hasSelection={s.hasSelection}
-        // 탐색을 거치지 않고 왔으면 1단계에서 고른 위치·업종을 지도와 같은 선택값으로 남긴다
-        onPickLocation={(neighborhood, category) =>
-          s.applySelection({ neighborhood, categories: [category], radiusM: s.radiusM })
-        }
         formState={s.formState}
         onChangeForm={s.setFormState}
         onFillExample={s.fillExample}
