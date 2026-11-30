@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import {
+  CONTRACT_ACTION_CLASS,
+  ContractAction,
+  ContractFrame,
+  ContractNotice,
+  REVIEW_FRAME,
+  type ContractFrameProps,
+} from "@/components/screens/contract-frame";
 import { ContractPreview } from "@/components/screens/contract-preview";
-import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
-import { PageIntro } from "@/components/screens/page-intro";
-import { StepProgress } from "@/components/screens/step-progress";
+import { ContractTermsForm } from "@/components/screens/contract-terms-form";
+import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
-import { getContract, updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
+import { updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
-import { loadFailure, saveFailure, type FailureMessage, type LoadFailure } from "@/lib/contract-failure";
+import { saveFailure, type FailureMessage, type LoadFailure } from "@/lib/contract-failure";
 import { buildTermsRequest, diagnosisHeadline, fieldsFromTerms } from "@/lib/contract-terms";
-
-type Loaded = { attempt: number } & (
-  { detail: ContractDetail; failure: null } | { detail: null; failure: LoadFailure }
-);
+import { contractResultHref } from "@/lib/routes";
 
 type ReviewActions = {
   /** 조회를 쓸 수 없을 때 사용자가 고르면 예시 계약서의 조건 확인으로 간다 */
@@ -38,42 +43,24 @@ export function ContractServerReview({
   /** 이 브라우저에서 방금 올린 파일. 새로고침하면 비어 있다 */
   files: readonly File[];
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-
-  useEffect(() => {
-    if (!contractId) return;
-    const controller = new AbortController();
-    getContract(contractId, controller.signal).then(
-      (detail) => {
-        if (!controller.signal.aborted) setLoaded({ attempt, detail, failure: null });
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted) setLoaded({ attempt, detail: null, failure: loadFailure(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [contractId, attempt]);
-
-  const current = loaded?.attempt === attempt ? loaded : null;
-  const retry = () => setAttempt((count) => count + 1);
+  const { current, retry } = useContractDetail(contractId);
 
   if (!contractId) {
     return (
-      <Frame>
-        <Notice title="계약을 찾을 수 없어요" description="주소를 다시 확인해 주세요.">
-          <ActionButton onClick={onUploadNew}>새로 올리기</ActionButton>
-        </Notice>
-      </Frame>
+      <ContractFrame {...REVIEW_FRAME}>
+        <ContractNotice title="계약을 찾을 수 없어요" description="주소를 다시 확인해 주세요.">
+          <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>
+        </ContractNotice>
+      </ContractFrame>
     );
   }
   if (!current) {
     return (
-      <Frame>
+      <ContractFrame {...REVIEW_FRAME}>
         <p role="status" className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
           계약을 불러오는 중이에요…
         </p>
-      </Frame>
+      </ContractFrame>
     );
   }
   if (current.failure) {
@@ -82,20 +69,20 @@ export function ContractServerReview({
   const { detail } = current;
   if (detail.status === "processing") {
     return (
-      <Frame>
-        <Notice title="아직 분석 중이에요" description="잠시 후 다시 확인해 주세요.">
-          <ActionButton onClick={retry}>다시 확인</ActionButton>
-        </Notice>
-      </Frame>
+      <ContractFrame {...REVIEW_FRAME}>
+        <ContractNotice title="아직 분석 중이에요" description="잠시 후 다시 확인해 주세요.">
+          <ContractAction onClick={retry}>다시 확인</ContractAction>
+        </ContractNotice>
+      </ContractFrame>
     );
   }
   if (detail.status === "failed") {
     return (
-      <Frame>
-        <Notice title="분석에 실패했어요" description="계약서를 다시 올려 주세요.">
-          <ActionButton onClick={onUploadNew}>새로 올리기</ActionButton>
-        </Notice>
-      </Frame>
+      <ContractFrame {...REVIEW_FRAME}>
+        <ContractNotice title="분석에 실패했어요" description="계약서를 다시 올려 주세요.">
+          <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>
+        </ContractNotice>
+      </ContractFrame>
     );
   }
   return <ContractServerTerms key={detail.id} detail={detail} files={files} onUploadNew={onUploadNew} />;
@@ -103,32 +90,34 @@ export function ContractServerReview({
 
 /** 조회에 실패했을 때. 예시 결과로 자동으로 바꾸지 않는다 */
 export function ContractLoadView({
+  frame = REVIEW_FRAME,
   failure,
   onRetry,
   onShowExample,
   onUploadNew,
-}: ReviewActions & { failure: LoadFailure; onRetry: () => void }) {
+}: ReviewActions & { frame?: ContractFrameProps; failure: LoadFailure; onRetry: () => void }) {
   return (
-    <Frame>
+    <ContractFrame {...frame}>
       {failure.kind === "example" ? (
         <div role="alert" className="space-y-2">
           <SampleDataNotice>
             지금은 계약을 불러올 수 없어요. 아래 버튼을 누르면 올린 계약서와 상관없는 예시 결과를 보여 드려요.
           </SampleDataNotice>
-          <ActionButton onClick={onShowExample}>예시 결과 보기</ActionButton>
-          <ActionButton onClick={onRetry}>다시 불러오기</ActionButton>
+          <ContractAction onClick={onShowExample}>예시 결과 보기</ContractAction>
+          <ContractAction onClick={onRetry}>다시 불러오기</ContractAction>
         </div>
       ) : (
-        <Notice title={failure.title} description={failure.description}>
-          {failure.retry && <ActionButton onClick={onRetry}>다시 불러오기</ActionButton>}
-        </Notice>
+        <ContractNotice title={failure.title} description={failure.description}>
+          {failure.retry && <ContractAction onClick={onRetry}>다시 불러오기</ContractAction>}
+        </ContractNotice>
       )}
-      <ActionButton onClick={onUploadNew}>새로 올리기</ActionButton>
-    </Frame>
+      <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>
+    </ContractFrame>
   );
 }
 
-function ContractServerTerms({
+/** 불러온 계약의 조건을 확인하고 저장한다. 저장한 확인값이 있어야 반영 결과(S08)로 갈 수 있다 */
+export function ContractServerTerms({
   detail,
   files,
   onUploadNew,
@@ -141,6 +130,8 @@ function ContractServerTerms({
   const [status, setStatus] = useState(detail.status);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** 저장하지 않고 고친 값이 있으면 반영 결과로 보내지 않는다 */
+  const [edited, setEdited] = useState(false);
   const [error, setError] = useState<FailureMessage | string | null>(null);
   const diagnosis = useContractDiagnosis(detail.diagnosis_id);
 
@@ -157,6 +148,7 @@ function ContractServerTerms({
       const updated = await updateContractTerms(detail.id, body);
       setStatus(updated.status);
       setSaved(true);
+      setEdited(false);
     } catch (reason) {
       setError(saveFailure(reason));
     } finally {
@@ -165,7 +157,7 @@ function ContractServerTerms({
   };
 
   return (
-    <Frame description={diagnosisHeadline(diagnosis)}>
+    <ContractFrame {...REVIEW_FRAME} description={diagnosisHeadline(diagnosis)}>
       {isMockMode() && <SampleDataNotice>예시 응답으로 그린 계약이에요. 판단에 쓰지 마세요.</SampleDataNotice>}
       <ContractPreview source="server" files={files} />
       <section className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm">
@@ -180,6 +172,7 @@ function ContractServerTerms({
             setFields(update);
             setError(null);
             setSaved(false);
+            setEdited(true);
           }}
           error={
             typeof error === "string" || error === null ? (
@@ -202,43 +195,16 @@ function ContractServerTerms({
             role="status"
             className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-semibold text-success-700"
           >
-            조건 확인을 저장했어요. 올린 계약서의 위험 특약과 손익 반영 화면은 준비 중이에요.
+            조건 확인을 저장했어요. 올린 계약서의 위험 특약 화면은 준비 중이에요.
           </p>
+        )}
+        {status === "confirmed" && !edited && !saving && (
+          <Link href={contractResultHref(detail.id)} className={CONTRACT_ACTION_CLASS}>
+            계약 반영 결과 보기
+          </Link>
         )}
       </section>
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>
-    </Frame>
-  );
-}
-
-function Frame({ description, children }: { description?: string; children: ReactNode }) {
-  return (
-    <div className="mx-auto max-w-xl space-y-4">
-      <PageIntro eyebrow="계약서 검토" title="계약 조건을 확인해 주세요" description={description} />
-      <StepProgress labels={CONTRACT_STAGE_LABELS} step={1} />
-      {children}
-    </div>
-  );
-}
-
-function Notice({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
-  return (
-    <div role="alert" className="space-y-2 rounded-2xl border border-warning-line bg-warning-soft p-4">
-      <p className="text-sm font-bold text-warning-700">{title}</p>
-      <p className="text-sm text-ink-600">{description}</p>
-      {children}
-    </div>
-  );
-}
-
-function ActionButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="min-h-11 w-full rounded-xl border border-input bg-card px-4 text-sm font-bold text-ink-700"
-    >
-      {children}
-    </button>
+    </ContractFrame>
   );
 }

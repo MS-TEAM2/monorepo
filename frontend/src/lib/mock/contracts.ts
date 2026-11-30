@@ -1,8 +1,9 @@
-import type { ContractDetail } from "@/lib/api/contracts";
+import type { ContractApplication, ContractApplyRequest, ContractDetail } from "@/lib/api/contracts";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
 import type { components } from "@/lib/api/schema";
-import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
+import { planApplication, type ConfirmedValue } from "@/lib/mock/contract-apply";
+import { SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
 
 // A15: 로그인 필요. 서버 분석(SCRUM-142)이 준비되기 전이라 실제 서버와 같이 503 으로 답한다.
@@ -13,6 +14,8 @@ defineMock("POST", "/api/v1/contracts", ({ authenticated }) => {
 });
 
 export const SAMPLE_CONTRACT_ID = "00000000-0000-4000-8000-000000000004";
+/** 진단에 연결하지 않은 예시 계약. S08 에서 비교를 숨기는 화면을 확인한다 */
+export const SAMPLE_UNLINKED_CONTRACT_ID = "00000000-0000-4000-8000-000000000005";
 
 type ContractTerm = components["schemas"]["ContractTerm"];
 
@@ -62,30 +65,70 @@ export function sampleContractDetail(): ContractDetail {
   };
 }
 
-function requireContract(authenticated: boolean, path: string): void {
-  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
-  if (!path.split("/").includes(SAMPLE_CONTRACT_ID)) throw new ApiError("not_found", 404, "not_found");
+/**
+ * A17 로 저장한 확인값과 A18 계산. 예시 흐름이 S07 → S08 로 이어지게 메모리에만 둔다.
+ * 새로고침하면 사라지고, 계약 내용은 브라우저 저장소에 남기지 않는다.
+ */
+const saved = new Map<string, ContractDetail>();
+
+/** 테스트에서 저장한 예시를 비운다 */
+export function resetSampleContracts(): void {
+  saved.clear();
 }
 
-// A16: 예시 계약 ID 만 있고 나머지는 404
-defineMock("GET", "/api/v1/contracts/{id}", ({ authenticated, path }) => {
-  requireContract(authenticated, path);
-  return sampleContractDetail();
-});
+/** 로그인한 사용자의 예시 계약. 예시 ID 둘만 있고 나머지는 404 */
+function findContract(authenticated: boolean, path: string): ContractDetail {
+  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  // /api/v1/contracts/{id}[/terms|/apply]
+  const id = path.split("/")[4];
+  if (id !== SAMPLE_CONTRACT_ID && id !== SAMPLE_UNLINKED_CONTRACT_ID) {
+    throw new ApiError("not_found", 404, "not_found");
+  }
+  const stored = saved.get(id);
+  if (stored) return stored;
+  const sample = sampleContractDetail();
+  return id === SAMPLE_CONTRACT_ID ? sample : { ...sample, id, diagnosis_id: null };
+}
 
-// A17: 확인값을 저장하지 않고 보낸 값을 반영한 응답만 만든다. 필수 조건 검사는 서버와 같다
+// A16
+defineMock("GET", "/api/v1/contracts/{id}", ({ authenticated, path }) => findContract(authenticated, path));
+
+// A17: 보낸 조건만 바꾼다. 필수 조건 검사는 서버와 같고, 다시 저장하면 이전 반영 결과는 지워진다
 defineMock("PATCH", "/api/v1/contracts/{id}/terms", ({ authenticated, path, body }) => {
-  requireContract(authenticated, path);
+  const detail = findContract(authenticated, path);
   const { terms, complete } = body as components["schemas"]["ContractTermsUpdateRequest"];
-  const values = new Map(terms.map((term) => [term.term_key, term.confirmed_value]));
+  const values = new Map<string, ConfirmedValue>(terms.map((term) => [term.term_key, term.confirmed_value]));
   const required = ["monthly_rent", "start_date", "end_date"] as const;
   if (complete && required.some((key) => (values.get(key) ?? null) === null)) {
     throw new ApiError("validation", 422, "terms_incomplete");
   }
-  const detail = sampleContractDetail();
-  return {
+  const updated: ContractDetail = {
     ...detail,
     status: complete ? "confirmed" : "needs_review",
-    terms: detail.terms.map((term) => ({ ...term, confirmed_value: values.get(term.term_key) ?? null })),
-  } satisfies ContractDetail;
+    terms: detail.terms.map((term) =>
+      values.has(term.term_key) ? { ...term, confirmed_value: values.get(term.term_key) ?? null } : term,
+    ),
+    application: null,
+  };
+  saved.set(updated.id, updated);
+  return updated;
+});
+
+// A18: 확인을 마치고 진단에 연결한 계약만 계산한다. 진단 비용은 예시 진단 상세(A11)의 값이다
+defineMock("POST", "/api/v1/contracts/{id}/apply", ({ authenticated, path, body }): ContractApplication => {
+  const detail = findContract(authenticated, path);
+  if (detail.status !== "confirmed") throw new ApiError("conflict", 409, "contract_not_confirmed");
+  if (detail.diagnosis_id === null) throw new ApiError("conflict", 409, "contract_not_linked");
+  const confirmed = new Map(
+    detail.terms.flatMap((term) =>
+      term.confirmed_value === null ? [] : [[term.term_key, term.confirmed_value] as const],
+    ),
+  );
+  const application: ContractApplication = {
+    ...planApplication(SAMPLE_DIAGNOSIS_DETAIL.costs, confirmed, (body as ContractApplyRequest).exit),
+    simulation_id: "00000000-0000-4000-8000-0000000000a2",
+    created_at: "2026-11-30T00:00:00Z",
+  };
+  saved.set(detail.id, { ...detail, application });
+  return application;
 });

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
-import { Reveal, useCountUp } from "@/components/motion";
+import { Reveal } from "@/components/motion";
+import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
@@ -101,6 +102,9 @@ export function ContractView({
     if (diagnosisId) setContractStage("upload");
   }, [diagnosisId, setContractStage]);
   const stageIndex = Math.max(0, STAGES.indexOf(contractStage));
+  // 전후 비교는 진단에 연결한 계약만 보여 준다. 분석기록에서 다시 연 결과는 연결을 알 수 없다 (SCRUM-224)
+  const linked = Boolean(contractDraft?.diagnosisId);
+  const title = contractStage === "result" && !linked ? "확인한 계약이에요" : STAGE_TITLES[contractStage];
 
   const goStage = (stage: ContractStage) => {
     setContractStage(stage);
@@ -185,7 +189,7 @@ export function ContractView({
     <div className="mx-auto max-w-xl space-y-4">
       <PageIntro
         eyebrow="계약서 검토"
-        title={STAGE_TITLES[contractStage]}
+        title={title}
         description={contractStage === "upload" ? "사진이나 PDF로 올려 주세요" : headline}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
@@ -250,88 +254,119 @@ export function ContractView({
           key="result"
           className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
-            <MascotTip mood="happy">{resultSummary(baseProfit.bepSalesKrw, contractProfit.bepSalesKrw)}</MascotTip>
-            <ul className="space-y-2.5">
-              {[
-                {
-                  label: "손익분기 매출",
-                  before: baseProfit.bepSalesKrw,
-                  after: contractProfit.bepSalesKrw,
-                  lowerIsBetter: true,
-                },
-                {
-                  label: "예상 월손익",
-                  before: baseProfit.expectedMonthlyProfitKrw,
-                  after: contractProfit.expectedMonthlyProfitKrw,
-                  lowerIsBetter: false,
-                },
-                {
-                  label: `${baseParams.exitMonth}개월 차에 그만두면 예상 손실`,
-                  before: baseLoss.hasSales ? baseLoss.totalConservativeLossKrw : null,
-                  after: contractLoss.hasSales ? contractLoss.totalConservativeLossKrw : null,
-                  lowerIsBetter: true,
-                },
-              ].map((row, index) => (
-                <Reveal as="li" key={row.label} delay={index * 100}>
-                  <ChangeRow {...row} delay={index * 100} />
-                </Reveal>
-              ))}
-            </ul>
-            {contractParams.penaltyOverlapsRent && (
-              <p className="text-right text-xs text-ink-500">
-                위약금과 남은 월세는 겹치는 부담으로 보고 큰 값만 더했어요. 인상률은 2년 차부터 반영해요.
+          {!linked && (
+            <section
+              role="status"
+              className="space-y-1 rounded-3xl border border-warning-line bg-warning-soft p-5 text-sm text-ink-600"
+            >
+              <p className="font-bold text-warning-700">전후 비교를 보여 주지 않아요</p>
+              <p>
+                {contractDraft
+                  ? "진단에 연결되지 않은 계약이에요. 전후 비교는 진단에 연결한 계약만 보여 줘요."
+                  : "분석기록에서 다시 연 결과는 진단 연결을 확인할 수 없어요."}
               </p>
-            )}
-          </section>
+            </section>
+          )}
 
-          <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-            <h2 className="font-extrabold text-foreground">내 입력과 계약서 조건 비교</h2>
-            <p className="text-xs text-ink-500">
-              ‘내 입력’과 위의 손익은 지금 화면의 입력값({neighborhood.name} · {category.label}) 기준이에요. 연결한
-              진단의 값으로 계산한 것이 아니에요.
-              {typeof appliedContract.penalty === "number" && " 위약금 금액은 이 손익 계산에 넣지 않았어요."}
-            </p>
-            <ul className="divide-y divide-border">
-              {[
-                compareMan("보증금", Number(formState.depositMan) || 0, appliedContract.deposit),
-                compareMan("월세", Number(formState.rentMan) || 0, appliedContract.rent),
-                compareMan("월 관리비", Number(formState.maintenanceMan) || 0, appliedContract.mgmt),
-                compareText("월세 부가세", formState.rentVatSeparate ? "별도" : "포함", appliedContract.vat),
-                compareNumber("연 인상률", Number(formState.annualEscalationPct) || 0, appliedContract.raise, "%"),
-                comparePeriod(appliedTerm, appliedContract.term, appliedPeriod?.days ?? 0),
-                compareText(
-                  "중도해지 위약금",
-                  formatManAmount(Number(formState.penaltyMan) || 0),
-                  penaltySummary(appliedContract),
-                ),
-                compareMan("원상복구비", Number(formState.restorationMan) || 0, appliedContract.restore),
-              ].map((row) => (
-                <li key={row.label} className="flex items-start justify-between gap-3 py-3">
-                  <span className="text-sm font-bold text-foreground">{row.label}</span>
-                  <span className="text-right tabular-nums">
-                    <span className="block text-sm">
-                      <span className="text-ink-400">{row.mine}</span>
-                      <ArrowRight className="mx-1 inline size-3.5 text-ink-300" aria-label="에서" />
-                      <span className={cn("font-bold", row.changed ? "text-primary" : "text-foreground")}>
-                        {row.contract ?? "확인 안 함"}
-                      </span>
-                    </span>
-                    {row.diff && (
-                      <span
-                        className={cn(
-                          "mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-bold",
-                          row.changed ? "bg-warning-soft text-warning-700" : "bg-muted text-ink-500",
+          {linked && (
+            <>
+              <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+                <h2 className="font-extrabold text-foreground">내 입력과 계약서 조건 비교</h2>
+                <p className="text-xs text-ink-500">
+                  ‘내 입력’과 아래 손익은 지금 화면의 입력값({neighborhood.name} · {category.label}) 기준이에요. 연결한
+                  진단의 값으로 계산한 것이 아니에요.
+                  {typeof appliedContract.penalty === "number" && " 위약금 금액은 이 손익 계산에 넣지 않았어요."}
+                </p>
+                <ul className="divide-y divide-border">
+                  {[
+                    compareMan("보증금", Number(formState.depositMan) || 0, appliedContract.deposit),
+                    compareMan("월세", Number(formState.rentMan) || 0, appliedContract.rent),
+                    compareMan("월 관리비", Number(formState.maintenanceMan) || 0, appliedContract.mgmt),
+                    compareText("월세 부가세", formState.rentVatSeparate ? "별도" : "포함", appliedContract.vat),
+                    compareNumber("연 인상률", Number(formState.annualEscalationPct) || 0, appliedContract.raise, "%"),
+                    comparePeriod(appliedTerm, appliedContract.term, appliedPeriod?.days ?? 0),
+                    compareText(
+                      "중도해지 위약금",
+                      formatManAmount(Number(formState.penaltyMan) || 0),
+                      penaltySummary(appliedContract),
+                    ),
+                    compareMan("원상복구비", Number(formState.restorationMan) || 0, appliedContract.restore),
+                  ].map((row) => (
+                    <li key={row.label} className="flex items-start justify-between gap-3 py-3">
+                      <span className="text-sm font-bold text-foreground">{row.label}</span>
+                      <span className="text-right tabular-nums">
+                        <span className="block text-sm">
+                          <span className="text-ink-400">{row.mine}</span>
+                          <ArrowRight className="mx-1 inline size-3.5 text-ink-300" aria-label="에서" />
+                          <span className={cn("font-bold", row.changed ? "text-primary" : "text-foreground")}>
+                            {row.contract ?? "확인 안 함"}
+                          </span>
+                        </span>
+                        {row.diff && (
+                          <span
+                            className={cn(
+                              "mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-bold",
+                              row.changed ? "bg-warning-soft text-warning-700" : "bg-muted text-ink-500",
+                            )}
+                          >
+                            {row.diff}
+                          </span>
                         )}
-                      >
-                        {row.diff}
                       </span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+                <h2 className="font-extrabold text-foreground">손익 전후 변화</h2>
+                <MascotTip mood="happy">{resultSummary(baseProfit.bepSalesKrw, contractProfit.bepSalesKrw)}</MascotTip>
+                <ul className="space-y-2.5">
+                  {[
+                    {
+                      label: "손익분기 매출",
+                      before: baseProfit.bepSalesKrw,
+                      after: contractProfit.bepSalesKrw,
+                      lowerIsBetter: true,
+                    },
+                    {
+                      label: "예상 월손익",
+                      before: baseProfit.expectedMonthlyProfitKrw,
+                      after: contractProfit.expectedMonthlyProfitKrw,
+                      lowerIsBetter: false,
+                    },
+                    {
+                      label: `${baseParams.exitMonth}개월 차에 그만두면 예상 손실`,
+                      before: baseLoss.hasSales ? baseLoss.totalConservativeLossKrw : null,
+                      after: contractLoss.hasSales ? contractLoss.totalConservativeLossKrw : null,
+                      lowerIsBetter: true,
+                    },
+                  ].map((row, index) => (
+                    <Reveal as="li" key={row.label} delay={index * 100}>
+                      <ChangeRow {...row} delay={index * 100} />
+                    </Reveal>
+                  ))}
+                </ul>
+              </section>
+
+              <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+                <h2 className="font-extrabold text-foreground">계산 가정</h2>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-ink-600">
+                  <li>
+                    {baseParams.exitMonth}개월 차에 그만두고, 남은 의무 기간은 반영 전{" "}
+                    {baseParams.remainingObligationMonths}개월 · 반영 후 {contractParams.remainingObligationMonths}
+                    개월이에요.
+                  </li>
+                  <li>권리금과 시설비는 회수하지 못하고, 보증금은 돌려받는다고 봤어요.</li>
+                  {contractParams.penaltyOverlapsRent && (
+                    <li>위약금과 남은 월세는 겹치는 부담으로 보고 큰 값만 더했어요.</li>
+                  )}
+                  <li>인상률은 2년 차부터 반영해요.</li>
+                </ul>
+                <ContractNotices />
+              </section>
+            </>
+          )}
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -465,57 +500,6 @@ function resultSummary(before: number, after: number): string {
   if (Math.abs(diff) < 10000)
     return "계약서 조건을 넣어도 손익분기 매출은 거의 그대로예요. 아래 특약은 꼭 확인해 보세요.";
   return `계약서 조건을 넣으니 손익분기 매출이 월 ${formatMan(Math.abs(diff))} ${diff > 0 ? "늘었어요" : "줄었어요"}. 아래 특약도 확인해 보세요.`;
-}
-
-function ChangeRow({
-  label,
-  before,
-  after,
-  lowerIsBetter,
-  delay,
-}: {
-  label: string;
-  before: number | null;
-  after: number | null;
-  lowerIsBetter: boolean;
-  delay: number;
-}) {
-  const hasValues = before !== null && after !== null;
-  const diff = hasValues ? after - before : 0;
-  const better = lowerIsBetter ? diff < 0 : diff > 0;
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl bg-secondary p-4">
-      <span className="text-base font-bold text-ink-700">{label}</span>
-      {hasValues ? (
-        <span className="text-right tabular-nums">
-          <span className="block text-sm text-ink-400 line-through">{formatMan(before)}</span>
-          <span className="block text-2xl font-extrabold text-foreground">
-            <AnimatedKrw krw={after} delay={delay} />
-          </span>
-          <span
-            className={cn(
-              "mt-1 inline-block rounded-full px-2.5 py-0.5 text-sm font-bold",
-              diff === 0
-                ? "bg-muted text-ink-500"
-                : better
-                  ? "bg-success-soft text-success-700"
-                  : "bg-destructive-soft text-destructive-700",
-            )}
-          >
-            {diff === 0 ? "변화 없음" : `${formatMan(diff, { showSign: true })} ${better ? "좋아짐" : "나빠짐"}`}
-          </span>
-        </span>
-      ) : (
-        <span className="text-right text-base font-bold text-ink-400">예상 매출을 넣으면 보여요</span>
-      )}
-    </div>
-  );
-}
-
-/** 금액이 0부터 올라가며 나타난다 */
-function AnimatedKrw({ krw, delay }: { krw: number; delay: number }) {
-  const shown = useCountUp(krw, { delay: delay + 150 });
-  return <span aria-label={formatMan(krw)}>{formatMan(Math.round(shown / 10000) * 10000)}</span>;
 }
 
 type CompareRow = { label: string; mine: string; contract?: string; diff?: string; changed: boolean };

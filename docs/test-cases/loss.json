@@ -1,5 +1,5 @@
 {
-  "description": "중도 종료 시 예상 손실 공통 시험 사례. 백엔드(app/diagnoses/calculations.py의 estimate_loss)만 계산한다. 입력 costs는 A09 costs(진단 입력에 확인한 계약 조건을 덮어쓴 값), exit는 A13·A18 exit, contract는 확인한 계약값(before는 null)이다. 금액은 원 단위 정수, 비율은 0–1이다. 규칙은 기획서 7번과 API 명세서 A09 '손익 계산 공통 규칙'·A13·A18을 따른다.",
+  "description": "중도 종료 시 예상 손실 공통 시험 사례. 서비스 값은 백엔드(app/diagnoses/calculations.py의 estimate_loss)만 계산한다. 프론트의 A18 예시 응답(frontend/src/lib/mock/contract-apply.ts)도 같은 사례를 통과해야 한다. 입력 costs는 A09 costs(진단 입력에 확인한 계약 조건을 덮어쓴 값), exit는 A13·A18 exit, contract는 확인한 계약값(before는 null)이다. 금액은 원 단위 정수, 비율은 0–1이다. 규칙은 기획서 7번과 API 명세서 A09 '손익 계산 공통 규칙'·A13·A18을 따른다.",
   "cases": [
     {
       "name": "A13 예시: (월세 220만 + 관리비 30만) × 3개월 + 원상복구 500만 = 1,250만",

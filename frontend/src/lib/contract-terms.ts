@@ -33,6 +33,9 @@ const FIELD_SPECS: readonly FieldSpec[] = [
   { key: "restore", term: "restoration", label: "원상복구비", numeric: true, kind: "restoration" },
 ];
 
+/** 조건 키의 화면 이름. 조건 확인(S07)과 반영 결과(S08)가 같이 쓴다 */
+export const termLabel = (key: TermKey) => FIELD_SPECS.find((spec) => spec.term === key)?.label ?? key;
+
 /** A17 `complete: true` 에 확인이 꼭 필요한 칸 */
 export const REQUIRED_FIELD_KEYS: readonly string[] = ["rent", "start", "end"];
 

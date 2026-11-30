@@ -19,3 +19,17 @@ export const getContract = (contractId: string, signal?: AbortSignal) =>
 /** A17 PATCH /api/v1/contracts/{contract_id}/terms. 보낸 조건만 바꾼다 */
 export const updateContractTerms = (contractId: string, body: components["schemas"]["ContractTermsUpdateRequest"]) =>
   apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}/terms`, { method: "PATCH", body });
+
+/**
+ * A18 POST /api/v1/contracts/{contract_id}/apply. 확인한 조건을 연결된 진단에 반영한다.
+ * 부를 때마다 계산이 새로 생기고 A16 `application` 에는 가장 최근 것만 온다.
+ * 409 는 contract_not_confirmed · contract_failed · contract_not_linked 다.
+ */
+export type ContractApplyRequest = components["schemas"]["ContractApplyRequest"];
+export type ContractApplication = components["schemas"]["ContractApplication"];
+
+export const applyContract = (contractId: string, body: ContractApplyRequest) =>
+  apiRequest<ContractApplication>(`/api/v1/contracts/${encodeURIComponent(contractId)}/apply`, {
+    method: "POST",
+    body,
+  });
