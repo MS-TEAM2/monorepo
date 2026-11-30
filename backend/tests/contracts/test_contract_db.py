@@ -1,0 +1,427 @@
+"""실제 PostGIS에서 계약 조회(A16)와 조건 확인(A17)을 확인한다.
+
+TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
+끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
+"""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from app.contracts import service
+from app.contracts.schemas import ContractTermsUpdateRequest
+from app.db import create_engine as create_async_engine
+from app.db import create_session_factory, normalize_database_url
+from app.errors import AppError
+
+SERVER_URL = os.environ.get("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not SERVER_URL, reason="TEST_DATABASE_URL이 없음 (PostGIS 필요)")
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+OWNER = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+OTHER = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+DIAGNOSIS = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
+TERM_KEYS = [
+    "deposit",
+    "monthly_rent",
+    "management_fee",
+    "rent_vat_included",
+    "start_date",
+    "end_date",
+    "annual_increase_rate",
+    "early_termination",
+    "restoration",
+]
+EXIT = {
+    "month": 12,
+    "obligation_months": 6,
+    "restoration_cost": 5_000_000,
+    "penalty_amount": None,
+    "penalty_covers_remaining_rent": None,
+}
+SNAPSHOT = {
+    "monthly_rent": 2_500_000,
+    "break_even_sales": 11_666_667,
+    "monthly_profit": 800_000,
+    "estimated_loss": 21_800_000,
+}
+
+
+@pytest.fixture(scope="module")
+def database_url():
+    server = make_url(normalize_database_url(SERVER_URL))
+    name = f"contract_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(server, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{name}" TEMPLATE template0'))
+    url = server.set(database=name).render_as_string(hide_password=False)
+    try:
+        # env.py의 로깅 설정이 다른 테스트에 번지지 않게 별도 프로세스로 실행한다.
+        result = subprocess.run(
+            [sys.executable, "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"],
+            cwd=REPO_ROOT,
+            env={**os.environ, "DATABASE_URL": url},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        seed(url)
+        yield url
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+def execute(url: str, sql: str, **params):
+    engine = create_engine(url)
+    try:
+        with engine.begin() as connection:
+            result = connection.execute(text(sql), params)
+            return result.mappings().all() if result.returns_rows else None
+    finally:
+        engine.dispose()
+
+
+def seed(url: str) -> None:
+    execute(
+        url,
+        "INSERT INTO regions (dong_code, dong_name, gu_name, boundary, boundary_version, "
+        "is_active) VALUES ('11110515', '청운효자동', '종로구', "
+        "ST_Multi(ST_MakeEnvelope(126.96, 37.58, 126.97, 37.59, 4326)), '2026-10-01', true)",
+    )
+    execute(
+        url,
+        "INSERT INTO categories (id, name, seoul_codes, sort_order, is_active) "
+        "VALUES ('cafe', '카페', ARRAY['TEST'], 1, true)",
+    )
+    for user_id in (OWNER, OTHER):
+        execute(
+            url,
+            "INSERT INTO users (id, provider, provider_subject, terms_version, terms_agreed_at, "
+            "created_at, last_login_at) "
+            "VALUES (:id, 'google', :subject, 'v1', now(), now(), now())",
+            id=user_id,
+            subject=f"subject-{user_id}",
+        )
+    execute(
+        url,
+        "INSERT INTO law_articles (id, law_name, article_no, body, source_url, effective_on, "
+        "checked_at) VALUES ('L1', '상가건물 임대차보호법', '제10조', '원문', "
+        "'https://law.example.test/1', '2025-01-01', '2026-11-25T00:00:00Z')",
+    )
+    execute(
+        url,
+        "INSERT INTO risk_rules (id, title, default_severity, law_article_id, is_active) VALUES "
+        "('R01', '규칙 1', 'high', 'L1', true), ('R02', '규칙 2', 'medium', NULL, true)",
+    )
+
+
+@pytest.fixture(autouse=True)
+def clean(database_url):
+    execute(database_url, "TRUNCATE contracts, diagnoses CASCADE")
+    execute(
+        database_url,
+        "INSERT INTO diagnoses (id, user_id, address, location, dong_code, category_id, "
+        "cost_input, survival_result, factors, data_basis, created_at, expires_at) VALUES "
+        "(:id, :user_id, '예시 주소', ST_SetSRID(ST_MakePoint(126.965, 37.585), 4326), "
+        "'11110515', 'cafe', '{}'::jsonb, '{}'::jsonb, '[]'::jsonb, '{}'::jsonb, now(), "
+        "now() + interval '30 days')",
+        id=DIAGNOSIS,
+        user_id=OWNER,
+    )
+
+
+def add_contract(url, status="needs_review", user_id=OWNER, diagnosis_id=DIAGNOSIS, days=30):
+    contract_id = uuid.uuid4()
+    analyzed = status in ("needs_review", "confirmed")
+    execute(
+        url,
+        "INSERT INTO contracts (id, user_id, diagnosis_id, status, step, page_count, "
+        "consent_version, consented_at, original_deleted_at, error_code, created_at, "
+        "updated_at, expires_at) VALUES (:id, :user_id, :diagnosis_id, :status, :step, 1, 'v1', "
+        "now(), :deleted, :error, now(), now(), now() + make_interval(days => :days))",
+        id=contract_id,
+        user_id=user_id,
+        diagnosis_id=diagnosis_id,
+        status=status,
+        step="ocr" if status == "processing" else None,
+        deleted=None if not analyzed else "2026-11-30T00:00:00Z",
+        error="timeout" if status == "failed" else None,
+        days=days,
+    )
+    if analyzed:
+        for key in TERM_KEYS:
+            execute(
+                url,
+                "INSERT INTO contract_terms (contract_id, term_key, extracted_value, "
+                "evidence_text, page_no, confidence) VALUES (:id, :key, CAST(:value AS jsonb), "
+                "'근거', 1, 0.9)",
+                id=contract_id,
+                key=key,
+                value=json.dumps(2_700_000 if key == "monthly_rent" else None),
+            )
+        execute(
+            url,
+            "INSERT INTO contract_findings (id, contract_id, rule_id, severity, evidence_text, "
+            "page_no, reason, check_points, question, confidence) VALUES "
+            "(gen_random_uuid(), :id, 'R01', 'high', '원문 1', 1, '이유', '[\"확인\"]', "
+            "'질문', 0.88),"
+            "(gen_random_uuid(), :id, 'R02', 'medium', '원문 2', 2, '이유', '[]', '질문', 0.7)",
+            id=contract_id,
+        )
+    return contract_id
+
+
+def add_application(url, contract_id):
+    simulation_id = uuid.uuid4()
+    comparison = {"before": SNAPSHOT, "after": SNAPSHOT, "term_changes": []}
+    execute(
+        url,
+        "INSERT INTO simulations (id, diagnosis_id, contract_id, source, inputs, "
+        "break_even_sales, assumptions, comparison, created_at) VALUES (:id, :diagnosis_id, "
+        ":contract_id, 'contract', CAST(:inputs AS jsonb), 1, '[\"가정\"]', "
+        "CAST(:comparison AS jsonb), now())",
+        id=simulation_id,
+        diagnosis_id=DIAGNOSIS,
+        contract_id=contract_id,
+        inputs=json.dumps({"costs": {}, "exit": EXIT, "applied_terms": ["monthly_rent"]}),
+        comparison=json.dumps(comparison),
+    )
+    return simulation_id
+
+
+def run(url: str, call):
+    async def main():
+        engine = create_async_engine(url)
+        try:
+            async with create_session_factory(engine)() as db:
+                return await call(db)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(main())
+
+
+def get(url, contract_id, user_id=OWNER):
+    return run(url, lambda db: service.get_contract(db, user_id, contract_id))
+
+
+def update(url, contract_id, terms: dict, complete=False, user_id=OWNER):
+    body = ContractTermsUpdateRequest.model_validate(
+        {
+            "terms": [{"term_key": k, "confirmed_value": v} for k, v in terms.items()],
+            "complete": complete,
+        }
+    )
+    return run(url, lambda db: service.update_terms(db, user_id, contract_id, body))
+
+
+def error_of(call) -> tuple[int, str]:
+    with pytest.raises(AppError) as error:
+        call()
+    return error.value.status, error.value.code
+
+
+FULL = {"monthly_rent": 2_700_000, "start_date": "2026-12-01", "end_date": "2028-11-30"}
+
+
+def test_analyzed_contract_detail(database_url):
+    contract_id = add_contract(database_url)
+    simulation_id = add_application(database_url, contract_id)
+
+    detail = get(database_url, contract_id)
+
+    assert (detail.status, detail.step, detail.original_deleted) == ("needs_review", None, True)
+    assert detail.diagnosis_id == DIAGNOSIS
+    assert [t.term_key for t in detail.terms] == TERM_KEYS
+    rent = detail.terms[1]
+    assert (rent.extracted_value, rent.confirmed_value, rent.confidence) == (2_700_000, None, 0.9)
+    assert [f.rule_id for f in detail.findings] == ["R01", "R02"]
+    assert detail.findings[0].law.article_no == "제10조"
+    assert detail.findings[1].law is None
+    assert detail.application.simulation_id == simulation_id
+    assert detail.application.exit.month == 12
+    assert detail.application.assumptions == ["가정"]
+    assert detail.notice == "법률 자문이 아닌 검토 보조입니다"
+
+
+@pytest.mark.parametrize("status", ["processing", "failed"])
+def test_unfinished_contract_has_no_terms_or_findings(database_url, status):
+    contract_id = add_contract(database_url, status=status)
+
+    detail = get(database_url, contract_id)
+
+    assert (detail.terms, detail.findings, detail.application) == ([], [], None)
+    assert detail.original_deleted is False
+    assert detail.step == ("ocr" if status == "processing" else None)
+    assert detail.error_code == ("timeout" if status == "failed" else None)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE diagnoses SET deletion_requested_at = now()",
+        "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
+    ],
+)
+def test_diagnosis_id_is_null_when_diagnosis_is_hidden(database_url, change):
+    contract_id = add_contract(database_url)
+    execute(database_url, change)
+
+    assert get(database_url, contract_id).diagnosis_id is None
+
+
+def test_unlinked_contract(database_url):
+    contract_id = add_contract(database_url, diagnosis_id=None)
+
+    assert get(database_url, contract_id).diagnosis_id is None
+
+
+@pytest.mark.parametrize(
+    ("status", "user_id", "days"),
+    [("canceling", OWNER, 30), ("needs_review", OTHER, 30), ("needs_review", OWNER, -1)],
+)
+def test_hidden_contract_is_404(database_url, status, user_id, days):
+    contract_id = add_contract(database_url, status=status, user_id=user_id, days=days)
+
+    assert error_of(lambda: get(database_url, contract_id))[0] == 404
+    assert error_of(lambda: update(database_url, contract_id, FULL))[0] == 404
+    assert error_of(lambda: get(database_url, uuid.uuid4()))[0] == 404
+
+
+def confirmed_values(url, contract_id) -> dict:
+    rows = execute(
+        url,
+        "SELECT term_key, confirmed_value, confirmed_at FROM contract_terms "
+        "WHERE contract_id = :id",
+        id=contract_id,
+    )
+    return {r["term_key"]: (r["confirmed_value"], r["confirmed_at"] is not None) for r in rows}
+
+
+def status_of(url, contract_id) -> str:
+    [row] = execute(url, "SELECT status FROM contracts WHERE id = :id", id=contract_id)
+    return row["status"]
+
+
+def test_confirm_then_reopen(database_url):
+    contract_id = add_contract(database_url)
+
+    detail = update(database_url, contract_id, FULL, complete=True)
+
+    assert detail.status == "confirmed"
+    values = confirmed_values(database_url, contract_id)
+    assert values["monthly_rent"] == (2_700_000, True)
+    assert values["start_date"] == ("2026-12-01", True)
+    assert values["deposit"] == (None, False)
+    assert {t.term_key: t.confirmed_value for t in detail.terms}["end_date"].isoformat() == (
+        "2028-11-30"
+    )
+
+    reopened = update(database_url, contract_id, {"monthly_rent": None})
+
+    assert reopened.status == "needs_review"
+    assert confirmed_values(database_url, contract_id)["monthly_rent"] == (None, False)
+
+
+def test_editing_confirmed_contract_deletes_its_application(database_url):
+    contract_id = add_contract(database_url)
+    update(database_url, contract_id, FULL, complete=True)
+    add_application(database_url, contract_id)
+
+    # 값을 바꾸지 않아도 confirmed에서 부르면 계산을 지운다.
+    detail = update(database_url, contract_id, {}, complete=True)
+
+    assert (detail.status, detail.application) == ("confirmed", None)
+    rows = execute(
+        database_url, "SELECT id FROM simulations WHERE contract_id = :id", id=contract_id
+    )
+    assert rows == []
+
+
+def test_editing_needs_review_contract_keeps_application(database_url):
+    contract_id = add_contract(database_url)
+    add_application(database_url, contract_id)
+
+    assert update(database_url, contract_id, {"deposit": 1}).application is not None
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("processing", "contract_processing"), ("failed", "contract_failed")]
+)
+def test_unfinished_contract_update_is_409(database_url, status, code):
+    contract_id = add_contract(database_url, status=status)
+
+    assert error_of(lambda: update(database_url, contract_id, FULL)) == (409, code)
+    assert status_of(database_url, contract_id) == status
+
+
+@pytest.mark.parametrize(
+    ("terms", "code"),
+    [
+        ({**FULL, "deposit": -1}, "invalid_term"),
+        ({"monthly_rent": 2_700_000, "start_date": "2026-12-01"}, "terms_incomplete"),
+    ],
+)
+def test_rejected_update_saves_nothing(database_url, terms, code):
+    contract_id = add_contract(database_url)
+
+    assert error_of(lambda: update(database_url, contract_id, terms, complete=True)) == (
+        422,
+        code,
+    )
+    assert all(
+        not confirmed for _, confirmed in confirmed_values(database_url, contract_id).values()
+    )
+    assert status_of(database_url, contract_id) == "needs_review"
+
+
+def test_missing_term_row_is_created(database_url):
+    contract_id = add_contract(database_url)
+    execute(
+        database_url,
+        "DELETE FROM contract_terms WHERE contract_id = :id AND term_key = 'deposit'",
+        id=contract_id,
+    )
+
+    update(database_url, contract_id, {"deposit": 30_000_000})
+
+    assert confirmed_values(database_url, contract_id)["deposit"] == (30_000_000, True)
+
+
+def test_concurrent_updates_both_apply(database_url):
+    contract_id = add_contract(database_url)
+
+    async def both(db_factory):
+        async def one(terms):
+            async with db_factory() as db:
+                body = ContractTermsUpdateRequest.model_validate(
+                    {
+                        "terms": [{"term_key": k, "confirmed_value": v} for k, v in terms.items()],
+                        "complete": False,
+                    }
+                )
+                return await service.update_terms(db, OWNER, contract_id, body)
+
+        await asyncio.gather(one({"deposit": 1}), one({"management_fee": 2}))
+
+    async def main():
+        engine = create_async_engine(database_url)
+        try:
+            await both(create_session_factory(engine))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(main())
+
+    values = confirmed_values(database_url, contract_id)
+    assert (values["deposit"][0], values["management_fee"][0]) == (1, 2)
