@@ -1,0 +1,453 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ContractPreview } from "@/components/screens/contract-preview";
+import { ContractLoadView } from "@/components/screens/contract-server-review";
+import { ContractTermsForm } from "@/components/screens/contract-terms-form";
+import { getContract, updateContractTerms } from "@/lib/api/contracts";
+import { ApiError, errorKindFromStatus } from "@/lib/api/errors";
+import { loadFailure, saveFailure, type LoadFailure } from "@/lib/contract-failure";
+import { findMock } from "@/lib/api/mock";
+import { exampleContractLines, previewKind } from "@/lib/contract-preview";
+import {
+  appliedFromFields,
+  buildTermsRequest,
+  contractPeriod,
+  diagnosisHeadline,
+  fieldsFromTerms,
+  formatPeriod,
+  penaltyOverlap,
+  penaltySummary,
+  upgradeContractFields,
+  type ContractTerm,
+  type TermKey,
+} from "@/lib/contract-terms";
+import { SAMPLE_CONTRACT_ID, sampleContractDetail } from "@/lib/mock/contracts";
+import { createContractFields } from "@/lib/mock/startup/data";
+import type { ContractField } from "@/lib/mock/startup/types";
+
+const term = (term_key: TermKey, patch: Partial<ContractTerm> = {}): ContractTerm => ({
+  term_key,
+  extracted_value: null,
+  confirmed_value: null,
+  evidence_text: null,
+  page_no: null,
+  confidence: null,
+  ...patch,
+});
+
+const byKey = (fields: readonly ContractField[], key: string) => {
+  const field = fields.find((item) => item.key === key);
+  if (!field) throw new Error(`${key} 칸이 없다`);
+  return field;
+};
+
+/** 예시 칸에서 필요한 칸만 확인하고 값을 바꾼다 */
+function confirmed(patches: Record<string, Partial<ContractField>> = {}): ContractField[] {
+  const required: Record<string, Partial<ContractField>> = { rent: {}, start: {}, end: {} };
+  const all = { ...required, ...patches };
+  return createContractFields().map((field) => (all[field.key] ? { ...field, ok: true, ...all[field.key] } : field));
+}
+
+/** 태그 사이 주석을 지워 화면 글자를 이어서 찾는다 */
+const renderForm = (fields: ContractField[]) =>
+  renderToStaticMarkup(
+    createElement(ContractTermsForm, {
+      fields,
+      onChange: vi.fn(),
+      error: "",
+      submitLabel: "확인한 조건 반영하기",
+      onSubmit: vi.fn(),
+      backLabel: "이전",
+      onBack: vi.fn(),
+    }),
+  ).replaceAll("<!-- -->", "");
+
+const sent = (fields: ContractField[], key: TermKey) =>
+  buildTermsRequest(fields).body?.terms.find((item) => item.term_key === key)?.confirmed_value;
+
+describe("A16 조건을 입력 칸으로", () => {
+  it("원·비율·boolean 을 만원·%·글자로 바꾸고 근거와 쪽을 남긴다", () => {
+    const fields = fieldsFromTerms([
+      term("monthly_rent", {
+        extracted_value: 3_000_000,
+        evidence_text: "차임 월 금 삼백만원",
+        page_no: 2,
+        confidence: 0.95,
+      }),
+      term("rent_vat_included", { extracted_value: false }),
+      term("annual_increase_rate", { extracted_value: 0.07 }),
+      term("start_date", { extracted_value: "2027-01-01" }),
+      term("early_termination", {
+        extracted_value: {
+          allowed: true,
+          penalty_amount: 5_000_000,
+          notice_months: 3,
+          penalty_covers_remaining_rent: null,
+        },
+      }),
+      term("restoration", { extracted_value: { scope: "공실 상태", estimated_cost: null } }),
+    ]);
+
+    expect(fields).toHaveLength(9);
+    expect(byKey(fields, "rent")).toMatchObject({
+      input: "300",
+      unit: "만원",
+      src: "차임 월 금 삼백만원",
+      page: 2,
+      conf: 0.95,
+      ok: false,
+    });
+    expect(byKey(fields, "vat").input).toBe("별도");
+    expect(byKey(fields, "raise").input).toBe("7");
+    expect(byKey(fields, "start").input).toBe("2027-01-01");
+    expect(byKey(fields, "penalty")).toMatchObject({
+      input: "500",
+      detail: { allowed: "yes", noticeMonths: "3", coversRent: "" },
+    });
+    expect(byKey(fields, "restore")).toMatchObject({ input: "", detail: { scope: "공실 상태" } });
+  });
+
+  it("추출값이 null 이면 빈칸으로 둔다", () => {
+    const fields = fieldsFromTerms([term("management_fee", { evidence_text: "관리비 3?만원", confidence: 0.58 })]);
+
+    expect(byKey(fields, "mgmt")).toMatchObject({ input: "", ok: false, conf: 0.58, confUnknown: false });
+    expect(byKey(fields, "deposit")).toMatchObject({ input: "", confUnknown: true, src: "" });
+  });
+
+  it("신뢰도가 높아도 값이 비어 오면 직접 입력 칸으로 표시한다", () => {
+    const fields = fieldsFromTerms([term("annual_increase_rate", { confidence: 0.9 })]);
+
+    expect(byKey(fields, "raise")).toMatchObject({ input: "", needsInput: true });
+    expect(renderForm(fields)).toContain("신뢰도 90% · 직접 입력");
+  });
+
+  it("확인값이 있으면 추출값보다 앞서고 확인한 칸으로 연다", () => {
+    const fields = fieldsFromTerms([term("monthly_rent", { extracted_value: 3_000_000, confirmed_value: 2_700_000 })]);
+
+    expect(byKey(fields, "rent")).toMatchObject({ input: "270", ok: true });
+  });
+
+  it("만원으로 떨어지지 않는 금액은 원 단위 칸으로 두고 그대로 돌려보낸다", () => {
+    const rent = byKey(fieldsFromTerms([term("monthly_rent", { extracted_value: 2_235_500 })]), "rent");
+
+    expect(rent).toMatchObject({ input: "2235500", unit: "원" });
+    expect(sent(confirmed({ rent: { ...rent, ok: true } }), "monthly_rent")).toBe(2_235_500);
+  });
+});
+
+describe("A17 요청 만들기", () => {
+  it("확인한 칸은 API 단위로, 나머지는 null 로 아홉 조건을 모두 보낸다", () => {
+    const fields = confirmed({ vat: {}, raise: {}, penalty: {}, deposit: { ok: false } });
+    const { body, error } = buildTermsRequest(fields);
+
+    expect(error).toBeNull();
+    expect(body?.complete).toBe(true);
+    expect(Object.fromEntries(body?.terms.map((item) => [item.term_key, item.confirmed_value]) ?? [])).toEqual({
+      deposit: null,
+      monthly_rent: 3_000_000,
+      management_fee: null,
+      rent_vat_included: false,
+      start_date: "2027-01-01",
+      end_date: "2028-12-31",
+      annual_increase_rate: 0.07,
+      early_termination: {
+        allowed: true,
+        penalty_amount: null,
+        notice_months: null,
+        penalty_covers_remaining_rent: true,
+      },
+      restoration: null,
+    });
+  });
+
+  it.each(["rent", "start", "end"])("%s 을 확인하지 않으면 보내지 않는다", (key) => {
+    expect(buildTermsRequest(confirmed({ [key]: { ok: false } })).error).toContain("계약 시작일");
+  });
+
+  it("확인 체크만 하고 비운 필수 칸도 막는다", () => {
+    expect(buildTermsRequest(confirmed({ rent: { input: " " } })).error).not.toBeNull();
+  });
+
+  it.each([
+    ["rent", { input: "0" }, "1원 이상"],
+    ["rent", { input: "1000001" }, "100억"],
+    ["deposit", { input: "." }, "100억"],
+    ["raise", { input: "101" }, "0–100%"],
+    ["start", { input: "2027-02-30" }, "날짜"],
+    ["end", { input: "2027-01-01" }, "시작일보다 뒤"],
+    ["vat", { input: "모름" }, "포함인지 별도인지"],
+    ["penalty", { detail: { noticeMonths: "121" } }, "통보 기간"],
+    ["restore", { detail: { scope: "가".repeat(501) } }, "500자"],
+  ])("서버가 거절할 %s 값은 사유를 알린다", (key, patch, message) => {
+    const result = buildTermsRequest(confirmed({ [key]: patch }));
+
+    expect(result.body).toBeNull();
+    expect(result.error).toContain(message);
+  });
+
+  it("원상복구는 범위만 확인해도 보낸다", () => {
+    expect(sent(confirmed({ restore: { detail: { scope: "공실 상태" } } }), "restoration")).toEqual({
+      scope: "공실 상태",
+      estimated_cost: null,
+    });
+  });
+});
+
+describe("계약 기간", () => {
+  it.each([
+    ["2027-01-01", "2028-12-31", "24개월"],
+    ["2027-01-15", "2027-02-14", "1개월"],
+    ["2027-01-31", "2027-02-27", "1개월"],
+    ["2027-01-01", "2027-01-15", "15일"],
+    ["2027-01-01", "2028-12-15", "23개월 15일"],
+  ])("%s ~ %s 는 %s", (start, end, expected) => {
+    const period = contractPeriod(start, end);
+    expect(period && formatPeriod(period)).toBe(expected);
+  });
+
+  it.each([
+    ["", "2027-01-01"],
+    ["2027-01-01", "2027-01-01"],
+    ["2027-02-01", "2027-01-01"],
+  ])("날짜가 없거나 순서가 틀리면 계산하지 않는다", (start, end) => {
+    expect(contractPeriod(start, end)).toBeNull();
+  });
+});
+
+describe("손익 반영값", () => {
+  it("확인한 칸만 넣고 개월 수는 날짜로 계산한다", () => {
+    const applied = appliedFromFields(confirmed({ penalty: {} }));
+
+    expect(applied).toEqual({
+      rent: 300,
+      start: "2027-01-01",
+      end: "2028-12-31",
+      term: 24,
+      penaltyAllowed: "yes",
+      penaltyCovers: "yes",
+    });
+    expect(penaltyOverlap(applied, false)).toBe(true);
+    expect(penaltySummary(applied)).toBe("중도해지 가능 · 남은 월세 포함");
+  });
+
+  it("원 단위 칸의 금액은 만원으로 바꾼다", () => {
+    expect(appliedFromFields(confirmed({ rent: { unit: "원", input: "2235500" } })).rent).toBe(223.55);
+  });
+
+  it("확인한 포함·별도는 진단 입력보다 앞서고, 확인하지 않으면 진단 입력을 따른다", () => {
+    expect(penaltyOverlap({ penaltyCovers: "no" }, true)).toBe(false);
+    expect(penaltyOverlap({ penaltyCovers: "yes" }, false)).toBe(true);
+    expect(penaltyOverlap({ penalty: 500 }, true)).toBe(true);
+    expect(penaltyOverlap({ penalty: 500 }, false)).toBe(false);
+  });
+
+  it("예전 기록의 글자 위약금도 남은 월세와 겹치는지 읽는다", () => {
+    expect(penaltyOverlap({ penalty: "잔여 기간 차임 전액" }, false)).toBe(true);
+    expect(penaltySummary({})).toBeUndefined();
+  });
+});
+
+describe("예전 분석기록", () => {
+  const old: ContractField[] = [
+    {
+      key: "term",
+      label: "계약 기간",
+      unit: "개월",
+      numeric: true,
+      value: 24,
+      conf: 0.9,
+      src: "24개월",
+      ok: true,
+      input: "24",
+    },
+    {
+      key: "penalty",
+      label: "중도해지 위약금",
+      unit: "",
+      numeric: false,
+      value: null,
+      conf: 0.8,
+      src: "잔여 차임",
+      ok: true,
+      input: "잔여 기간 차임 전액",
+    },
+  ];
+
+  it("개월 칸은 빈 시작일·종료일로 바꾸고 다시 확인받는다", () => {
+    const fields = upgradeContractFields(old);
+
+    expect(fields.map((field) => field.key)).toEqual(["start", "end", "penalty"]);
+    expect(fields.every((field) => !field.ok && field.input === "")).toBe(true);
+    expect(byKey(fields, "penalty").detail?.coversRent).toBe("yes");
+  });
+
+  it("지금 구성의 칸은 바꾸지 않는다", () => {
+    const fields = createContractFields();
+
+    expect(upgradeContractFields(fields)).toEqual(fields);
+  });
+});
+
+describe("연결한 진단 표시", () => {
+  it("주소·업종·입력 월세를 보여 준다", () => {
+    expect(
+      diagnosisHeadline({
+        kind: "ready",
+        address: "서울 마포구 양화로 160",
+        categoryId: "cafe",
+        monthlyRentKrw: 2_500_000,
+        rentVatIncluded: false,
+      }),
+    ).toBe("서울 마포구 양화로 160 · 카페 · 입력 월세 250만원 (부가세 별도)");
+  });
+
+  it("연결이 없으면 다른 선택값 대신 연결 없음을 보여 준다", () => {
+    expect(diagnosisHeadline({ kind: "none" })).toBe("진단 연결 없음");
+  });
+});
+
+describe("조회·저장 실패", () => {
+  const apiError = (status: number, code: string | null = null) =>
+    new ApiError(errorKindFromStatus(status), status, code);
+
+  it("조회가 503 이면 예시 보기를 제안한다", () => {
+    expect(loadFailure(apiError(503))).toEqual({ kind: "example" });
+  });
+
+  it.each([404, 422])("조회 %s 은 계약 없음으로 알리고 다시 시도하지 않는다", (status) => {
+    expect(loadFailure(apiError(status))).toMatchObject({ kind: "message", retry: false });
+  });
+
+  it("연결 실패는 예시로 바꾸지 않고 다시 시도하게 한다", () => {
+    expect(loadFailure(new ApiError("network", null))).toMatchObject({ kind: "message", retry: true });
+  });
+
+  it("저장이 503 이면 입력이 남았다고만 알린다", () => {
+    expect(saveFailure(apiError(503)).description).toContain("그대로");
+  });
+
+  it.each([
+    [409, "contract_processing", "분석 중"],
+    [409, "contract_failed", "실패"],
+    [422, "terms_incomplete", "빠졌어요"],
+    [422, "invalid_term", "형식"],
+  ])("저장 %s %s 의 사유를 알린다", (status, code, title) => {
+    expect(saveFailure(apiError(status, code)).title).toContain(title);
+  });
+});
+
+describe("원본 미리보기", () => {
+  it("이미지는 그리고 PDF 는 내장 보기가 있을 때만 그린다", () => {
+    expect(previewKind("image/png", false)).toBe("image");
+    expect(previewKind("application/pdf", true)).toBe("pdf");
+    expect(previewKind("application/pdf", false)).toBe("unsupported");
+    expect(previewKind("text/html", true)).toBe("unsupported");
+  });
+
+  it("예시 본문은 같은 근거 문장을 한 번만 쓴다", () => {
+    const lines = exampleContractLines(createContractFields());
+
+    expect(lines.filter((line) => line.includes("2027년 1월 1일"))).toHaveLength(1);
+  });
+
+  const render = (source: "example" | "server", files: File[]) =>
+    renderToStaticMarkup(createElement(ContractPreview, { source, files }));
+  const file = new File(["x"], "가상계약서.png", { type: "image/png" });
+
+  it("예시에서는 고른 파일을 분석 안 됨으로 따로 둔다", () => {
+    const html = render("example", [file]);
+
+    expect(html).toContain("예시 계약서 원문 보기");
+    expect(html).toContain("분석 안 됨");
+  });
+
+  it("실제 계약에는 예시 원문을 섞지 않는다", () => {
+    expect(render("server", [file])).not.toContain("예시 계약서");
+    expect(render("server", [])).toContain("원본 미리보기가 없어요");
+  });
+});
+
+describe("A16·A17 호출과 예시 응답", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("실제 모드에서는 계약 ID 로 조회하고 조건을 PATCH 로 보낸다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(sampleContractDetail())));
+    vi.stubGlobal("fetch", fetchMock);
+    const body = buildTermsRequest(confirmed()).body!;
+
+    await getContract(SAMPLE_CONTRACT_ID);
+    await updateContractTerms(SAMPLE_CONTRACT_ID, body);
+
+    const [[getUrl, get], [patchUrl, patch]] = fetchMock.mock.calls as [string, RequestInit][];
+    expect(getUrl).toMatch(new RegExp(`/api/v1/contracts/${SAMPLE_CONTRACT_ID}$`));
+    expect(get?.method).toBe("GET");
+    expect(patchUrl).toMatch(new RegExp(`/api/v1/contracts/${SAMPLE_CONTRACT_ID}/terms$`));
+    expect(patch?.method).toBe("PATCH");
+    expect(JSON.parse(String(patch?.body))).toEqual(body);
+  });
+
+  const call =
+    (method: "GET" | "PATCH", path: string, body?: unknown, authenticated = true) =>
+    () =>
+      findMock(method, path)?.({ method, path, query: new URLSearchParams(), body, authenticated });
+  const detailPath = `/api/v1/contracts/${SAMPLE_CONTRACT_ID}`;
+
+  it("A16 예시는 로그인한 예시 계약만 돌려준다", () => {
+    expect(call("GET", detailPath)()).toEqual(sampleContractDetail());
+    expect(call("GET", "/api/v1/contracts/other")).toThrow(expect.objectContaining({ status: 404 }));
+    expect(call("GET", detailPath, undefined, false)).toThrow(expect.objectContaining({ status: 401 }));
+  });
+
+  it("A16 예시의 값은 예시 계약서 칸과 같다", () => {
+    const fromServer = fieldsFromTerms(sampleContractDetail().terms);
+
+    expect(fromServer.map((field) => [field.key, field.input, field.detail?.coversRent])).toEqual(
+      createContractFields().map((field) => [field.key, field.input, field.detail?.coversRent]),
+    );
+  });
+
+  it("A17 예시는 확인값을 반영하고 필수 조건이 없으면 422 다", () => {
+    const path = `${detailPath}/terms`;
+    const body = buildTermsRequest(confirmed()).body!;
+
+    expect(call("PATCH", path, body)()).toMatchObject({ status: "confirmed" });
+    expect(call("PATCH", path, { terms: [], complete: true })).toThrow(
+      expect.objectContaining({ status: 422, code: "terms_incomplete" }),
+    );
+  });
+});
+
+describe("조건 확인 화면", () => {
+  it("계약 기간 대신 시작일·종료일을 받고 개월 수를 계산해 보여 준다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html.match(/type="date"/g)).toHaveLength(2);
+    expect(html).toContain("계약 기간 24개월");
+    expect(html).toContain("신뢰도 58% · 직접 입력");
+    expect(html).toContain("중도해지 가능 여부");
+    expect(html).toContain("원상복구 범위");
+    expect(html).toContain("원문: “");
+  });
+
+  const loadView = (failure: LoadFailure) =>
+    renderToStaticMarkup(
+      createElement(ContractLoadView, { failure, onRetry: vi.fn(), onShowExample: vi.fn(), onUploadNew: vi.fn() }),
+    );
+
+  it("조회 503 은 예시 데이터임을 알리고 버튼으로만 넘어간다", () => {
+    const html = loadView({ kind: "example" });
+
+    expect(html).toContain("예시 데이터");
+    expect(html).toContain("예시 결과 보기");
+  });
+
+  it("그 밖의 조회 실패에는 예시 보기를 두지 않는다", () => {
+    expect(loadView(loadFailure(new ApiError("not_found", 404)))).not.toContain("예시 결과 보기");
+  });
+});

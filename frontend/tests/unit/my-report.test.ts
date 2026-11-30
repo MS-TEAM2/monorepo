@@ -11,9 +11,9 @@ vi.mock("@/lib/use-session", () => ({ useSessionStatus: () => "logged_in" }));
 
 import { MyReportScreen } from "@/components/screens/my-report-screen";
 import { StartupProvider } from "@/components/screens/startup-provider";
+import { appliedFromFields } from "@/lib/contract-terms";
 import { createContractFields, INITIAL_FORM, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import {
-  appliedFromFields,
   clearMyReports,
   contractSnapshotFor,
   diagnosisSnapshotFor,

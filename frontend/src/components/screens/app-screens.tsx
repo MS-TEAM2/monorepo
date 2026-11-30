@@ -279,6 +279,8 @@ export function ContractScreen() {
         setContractStage={s.setContractStage}
         contractFields={s.contractFields}
         setContractFields={s.setContractFields}
+        contractDraft={s.contractDraft}
+        setContractDraft={s.setContractDraft}
         appliedContract={s.appliedContract}
         setAppliedContract={s.setAppliedContract}
         onGoReport={() => go("report")}

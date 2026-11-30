@@ -9,3 +9,13 @@ export type ContractAccepted = components["schemas"]["ContractAcceptedResponse"]
 
 export const createContract = (form: FormData) =>
   apiRequest<ContractAccepted>("/api/v1/contracts", { method: "POST", body: form });
+
+/** A16 GET /api/v1/contracts/{contract_id}. 로그인 필요. 없거나 만료·다른 사용자의 계약은 404 */
+export type ContractDetail = components["schemas"]["ContractDetailResponse"];
+
+export const getContract = (contractId: string, signal?: AbortSignal) =>
+  apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}`, { signal });
+
+/** A17 PATCH /api/v1/contracts/{contract_id}/terms. 보낸 조건만 바꾼다 */
+export const updateContractTerms = (contractId: string, body: components["schemas"]["ContractTermsUpdateRequest"]) =>
+  apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}/terms`, { method: "PATCH", body });

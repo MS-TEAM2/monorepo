@@ -1,6 +1,7 @@
 "use client";
 
 import { Camera, Upload, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
@@ -25,10 +26,12 @@ import {
   canSubmitContract,
   formatFileSize,
   uploadFailure,
+  type ContractDraft,
   type DiagnosisLinkStatus,
   type UploadFailure,
 } from "@/lib/contract-upload";
 import { formatMan } from "@/lib/mock/startup/calc";
+import { contractReviewHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 type LoadedDiagnosis = {
@@ -41,18 +44,21 @@ type LoadedDiagnosis = {
 export function ContractUpload({
   diagnosisId,
   onShowExample,
+  onAccepted,
 }: {
   /** 진단 결과에서 왔으면 `?diagnosis=` 값. 없으면 연결 없이 올린다 */
   diagnosisId: string | null;
   /** 미리 만들어 둔 예시 계약서의 조건 확인 단계로 간다 */
-  onShowExample: () => void;
+  onShowExample: (draft: ContractDraft) => void;
+  /** A15 가 접수했을 때 */
+  onAccepted?: (draft: ContractDraft) => void;
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
-  const [accepted, setAccepted] = useState(false);
+  const [acceptedId, setAcceptedId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -92,8 +98,11 @@ export function ContractUpload({
     setFiles(next);
     setFileError(error);
     setFailure(null);
-    setAccepted(false);
+    setAcceptedId(null);
   };
+
+  const showExample = () =>
+    onShowExample({ files, diagnosisId: link === "not_found" ? null : linkId, contractId: null });
 
   const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
@@ -109,9 +118,12 @@ export function ContractUpload({
     setSubmitting(true);
     setFailure(null);
     try {
-      await createContract(buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: linkId }));
+      const { id } = await createContract(
+        buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: linkId }),
+      );
+      onAccepted?.({ files, diagnosisId: linkId, contractId: id });
       setFiles([]);
-      setAccepted(true);
+      setAcceptedId(id);
     } catch (error) {
       const next = uploadFailure(error, { linked: linkId !== null });
       if (next.kind === "diagnosis_not_found" && linkId) {
@@ -201,14 +213,19 @@ export function ContractUpload({
           {failure.description}
         </ErrorMessage>
       )}
-      {failure?.kind === "example" && <ExampleOffer onShowExample={onShowExample} />}
-      {accepted && (
-        <p
-          role="status"
-          className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-semibold text-success-700"
-        >
-          계약서를 접수했어요. 분석 진행과 결과를 보는 화면은 준비 중이에요.
-        </p>
+      {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
+      {acceptedId && (
+        <div role="status" className="space-y-2 rounded-2xl border border-success-line bg-success-soft p-4">
+          <p className="text-sm font-semibold text-success-700">
+            계약서를 접수했어요. 분석이 끝나면 조건을 확인할 수 있어요.
+          </p>
+          <Link
+            href={contractReviewHref(acceptedId)}
+            className="flex min-h-11 items-center justify-center rounded-xl border border-input bg-card text-sm font-bold text-ink-700"
+          >
+            분석 상태 확인하기
+          </Link>
+        </div>
       )}
 
       <button
@@ -223,7 +240,7 @@ export function ContractUpload({
       <button
         type="button"
         disabled={submitting}
-        onClick={onShowExample}
+        onClick={showExample}
         className="min-h-12 w-full rounded-2xl border border-input bg-card font-bold text-ink-700 transition-colors hover:border-brand-light hover:text-brand disabled:cursor-not-allowed disabled:text-ink-300"
       >
         계약서가 없어요 · 예시 계약서로 해 보기
