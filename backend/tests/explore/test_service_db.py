@@ -691,14 +691,28 @@ def test_split_dongs_show_undivided_source_value(database_url, dong_code):
 @pytest.mark.parametrize(
     ("dong_code", "category"),
     [
-        # 매핑은 있지만 이 업종의 자료가 전혀 없다
-        ("11110515", "cafe"),
+        # 매핑은 있지만 이 업종의 점포·매출도, 이 동의 유동인구도 없다
+        ("11110540", "cafe"),
         # 매핑이 없다
         ("11110999", "korean"),
     ],
 )
 def test_dong_without_any_data_is_null(database_url, dong_code, category):
     assert dong(database_url, dong_code, category) is None
+
+
+def test_population_is_shown_without_category_data(database_url):
+    # 유동인구는 업종과 관계없는 동 단위 값이라, 업종 자료가 없어도 보여 준다.
+    stats = dong(database_url, "11110515", category="cafe")
+
+    assert stats.floating_population == 1000
+    assert service.missing_dong_fields(stats) == [
+        "population_per_store",
+        "avg_sales_per_store",
+        "open_rate",
+        "close_rate",
+        "franchise_ratio",
+    ]
 
 
 def summary(url, logged_in, category="korean", center=CENTER):
@@ -738,7 +752,8 @@ def test_summary_without_login_locks_dong_values(database_url):
 
 
 def test_summary_without_dong_data_marks_missing(database_url):
-    result = summary(database_url, logged_in=True, category="cafe")
+    # 나뉜동1 안. 이 동에는 카페 점포·매출과 유동인구가 모두 없다.
+    result = summary(database_url, logged_in=True, category="cafe", center=(37.605, 126.985))
 
     assert result.dong_stats is None
     assert (result.missing, result.locked) == (["dong_stats"], [])
