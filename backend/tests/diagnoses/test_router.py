@@ -1,4 +1,4 @@
-"""진단 API 명세(A09–A13)와 빈 라우트의 동작."""
+"""진단 API 명세(A09–A13)와 라우트의 입력·인증. A12 삭제는 빈 라우트다."""
 
 import copy
 import uuid
@@ -118,6 +118,23 @@ def simulate(monkeypatch):
 
     monkeypatch.setattr(service, "create_user_simulation", fake)
     return recorder
+
+
+@pytest.fixture
+def reached(monkeypatch):
+    """A09–A11 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
+    calls: list[str] = []
+
+    def stub(name):
+        async def fake(*args):
+            calls.append(name)
+            raise AppError(503, "service_unavailable", "가짜 서비스")
+
+        return fake
+
+    for name in ("create_diagnosis", "list_diagnoses", "get_diagnosis"):
+        monkeypatch.setattr(service, name, stub(name))
+    return calls
 
 
 def body(costs: dict | None = None, **changes) -> dict:
@@ -337,8 +354,9 @@ def assert_invalid(response):
         },
     ],
 )
-def test_valid_create_is_not_implemented_yet(client, payload):
+def test_valid_create_reaches_the_service(client, signed_in, reached, payload):
     assert_stub(client.post(LIST, json=payload, headers=AUTH))
+    assert reached == ["create_diagnosis"]
 
 
 @pytest.mark.parametrize(
@@ -365,21 +383,24 @@ def test_valid_create_is_not_implemented_yet(client, payload):
         ],
     ],
 )
-def test_invalid_create_is_rejected(client, payload):
+def test_invalid_create_is_rejected(client, signed_in, reached, payload):
     assert_invalid(client.post(LIST, json=payload, headers=AUTH))
+    assert reached == []
 
 
 @pytest.mark.parametrize("url", [LIST, f"{LIST}?limit=1", f"{LIST}?limit=100&cursor=abc", DETAIL])
-def test_valid_reads_are_not_implemented_yet(client, url):
+def test_valid_reads_reach_the_service(client, signed_in, reached, url):
     assert_stub(client.get(url, headers=AUTH))
+    assert len(reached) == 1
 
 
 @pytest.mark.parametrize("url", [f"{LIST}?limit=0", f"{LIST}?limit=101", f"{LIST}/not-a-uuid"])
-def test_invalid_read_is_rejected(client, url):
+def test_invalid_read_is_rejected(client, signed_in, reached, url):
     assert_invalid(client.get(url, headers=AUTH))
+    assert reached == []
 
 
-def test_validation_error_does_not_echo_input(client):
+def test_validation_error_does_not_echo_input(client, signed_in):
     payload = body(address="비밀 주소 " * 40, lat=97.123456, lng=126.987654)
 
     response = client.post(LIST, json=payload, headers={"Authorization": "Bearer secret-token"})
