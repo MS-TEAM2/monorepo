@@ -3,6 +3,7 @@
  * 손익(calcProfit)과 중도 종료 손실(calcLoss)은 Notion 기획서 7장 산식을 따른다.
  */
 import { MAP_SCALE, MAP_SIZE, META, STORE_NAMES, TIME_SLOTS } from "@/lib/mock/startup/data";
+import { RATE_SCALE, calculateProfit, supplyRent } from "@/lib/profit";
 import type {
   Category,
   CostParams,
@@ -145,38 +146,47 @@ type ProfitInput = Pick<
   | "expectedSalesKrw"
 >;
 
-/** 손익분기·월손익·감당 가능한 월세 (기획서 7장 손익) */
-export function calcProfit(input: ProfitInput): ProfitResult {
-  const vatFactor = input.rentVatSeparate ? 1.1 : 1;
-  const effectiveRentKrw = Math.round(input.rentKrw * vatFactor);
+/**
+ * 손익분기·월손익·감당 가능한 월세 (기획서 7장 손익).
+ * 계산은 백엔드와 같은 `lib/profit.ts`에 맡기고 화면이 쓰는 모양으로만 바꾼다 (SCRUM-130).
+ * `부가세 별도`를 켜면 적은 월세가 공급가, 끄면 부가세 포함 금액이라 공급가로 환산한다.
+ */
+export function calcProfit(raw: ProfitInput): ProfitResult {
+  // lib/profit 은 원 단위 정수만 받는다. 화면에서 만든 값에 소수가 섞여도 계산이 멈추지 않게 맞춘다
+  const won = (value: number) => Math.max(0, Math.round(value));
+  const input = {
+    ...raw,
+    rentKrw: won(raw.rentKrw),
+    maintenanceKrw: won(raw.maintenanceKrw),
+    laborKrw: won(raw.laborKrw),
+    otherFixedKrw: won(raw.otherFixedKrw),
+    expectedSalesKrw: raw.expectedSalesKrw === null ? null : won(raw.expectedSalesKrw),
+  };
   const otherFixed = input.maintenanceKrw + input.laborKrw + input.otherFixedKrw;
-  const monthlyFixedCostKrw = effectiveRentKrw + otherFixed;
-  const marginRatio = 1 - Math.min(95, Math.max(0, input.variableCostRatePct)) / 100;
-  const bepSalesKrw = Math.round(monthlyFixedCostKrw / marginRatio);
+  const ratePct = Math.min(95, Math.max(0, input.variableCostRatePct));
+  const variableCostRate = Math.round(ratePct * 100) / RATE_SCALE;
   const sales = input.expectedSalesKrw;
-  if (sales === null || !(sales > 0)) {
-    return {
-      monthlyFixedCostKrw,
-      effectiveRentKrw,
-      bepSalesKrw,
-      expectedMonthlyProfitKrw: null,
-      affordableRentKrw: null,
-      marginRatio,
-      isDeficitWithoutRent: false,
-      hasExpectedSales: false,
-    };
-  }
-  const contribution = sales * marginRatio;
-  const affordableRentKrw = Math.round((contribution - otherFixed) / vatFactor);
+  const hasExpectedSales = sales !== null && sales > 0;
+  const rentVatIncluded = !input.rentVatSeparate;
+  const result = calculateProfit({
+    monthly_rent: input.rentKrw,
+    rent_vat_included: rentVatIncluded,
+    management_fee: input.maintenanceKrw,
+    labor_cost: input.laborKrw,
+    other_fixed_cost: input.otherFixedKrw,
+    variable_cost_rate: variableCostRate,
+    expected_monthly_sales: hasExpectedSales ? sales : null,
+  });
+  const effectiveRentKrw = supplyRent(input.rentKrw, rentVatIncluded);
   return {
-    monthlyFixedCostKrw,
+    monthlyFixedCostKrw: effectiveRentKrw + otherFixed,
     effectiveRentKrw,
-    bepSalesKrw,
-    expectedMonthlyProfitKrw: Math.round(contribution - monthlyFixedCostKrw),
-    affordableRentKrw,
-    marginRatio,
-    isDeficitWithoutRent: affordableRentKrw < 0,
-    hasExpectedSales: true,
+    bepSalesKrw: result.break_even_sales,
+    expectedMonthlyProfitKrw: result.monthly_profit,
+    affordableRentKrw: result.affordable_rent,
+    marginRatio: 1 - variableCostRate,
+    isDeficitWithoutRent: result.affordable_rent !== null && result.affordable_rent < 0,
+    hasExpectedSales,
   };
 }
 
