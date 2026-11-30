@@ -52,7 +52,7 @@ describe("로그인 필요 안내 창을 띄울 곳 (SCRUM-193)", () => {
 
 describe("안내 창 문구", () => {
   it("화면 이름을 메뉴 이름으로 보여 준다", () => {
-    expect(loginTargetLabel("/guide?category=cafe")).toBe("창업 가이드");
+    expect(loginTargetLabel("/guide?category=cafe")).toBe("체크리스트");
     expect(loginTargetLabel("/contract/review?id=1")).toBe("계약서 검토");
     expect(loginTargetLabel("/report?id=1")).toBe("진단 결과");
     expect(loginTargetLabel("/saved")).toBeNull();

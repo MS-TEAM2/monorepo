@@ -24,6 +24,7 @@ import {
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Point } from "@/lib/mock/startup/types";
 import { loginRequiredHref } from "@/lib/return-to";
+import { loadChecklistRecord } from "@/lib/checklist/progress";
 import { parseGuideQuery } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -282,7 +283,10 @@ export function ContractScreen() {
 
 const noSubscribe = () => () => {};
 
-/** S12 창업 가이드. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다. */
+/**
+ * S12 체크리스트. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다.
+ * 이 브라우저에 남은 기록(1업종)이 있으면 그 체크리스트부터 보여 준다 (SCRUM-166).
+ */
 export function GuideScreen() {
   const go = useGoScreen();
   const search = useSyncExternalStore(
@@ -290,12 +294,20 @@ export function GuideScreen() {
     () => window.location.search,
     () => "",
   );
+  // 정적 HTML 은 기록 없이 그리고, 브라우저에서 한 번 다시 그리며 저장된 기록을 읽는다
+  const hydrated = useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
+  const savedRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated]);
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
       <GuideView
-        key={search}
+        key={`${search}|${hydrated}`}
         initialCategory={category}
+        savedRecord={savedRecord}
         onGoMap={() => go("map")}
         onGoContract={() => go("contract")}
         onGoPolicy={() => go("policy")}
