@@ -1,17 +1,8 @@
 "use client";
 
 import { SPRING_EASE, useCountUp, useEntered } from "@/components/motion";
+import type { SurvivalRow } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
-
-export type SurvivalRow = {
-  year: number;
-  prob: number;
-  low: number;
-  high: number;
-  baseline: number;
-  method: string;
-  usesBaseline: boolean;
-};
 
 const STAGGER_MS = 140;
 const BAR_MS = 900;
@@ -51,25 +42,27 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
       </div>
 
       <div className="relative h-3.5 rounded-full bg-muted" aria-hidden="true">
-        {/* 범위 띠: 막대가 거의 다 찬 뒤 옆으로 퍼진다 */}
-        <div
-          className={cn(
-            "absolute inset-y-0 origin-center rounded-full bg-brand-100",
-            entered ? "scale-x-100 opacity-100" : "scale-x-0 opacity-0",
-          )}
-          style={{
-            left: `${row.low}%`,
-            width: `${Math.max(2, row.high - row.low)}%`,
-            ...transition("transform, opacity", BAR_MS * 0.6, 600),
-          }}
-        />
+        {/* 범위 띠: 막대가 거의 다 찬 뒤 옆으로 퍼진다. 범위가 없으면 그리지 않는다 */}
+        {row.low !== null && row.high !== null && (
+          <div
+            className={cn(
+              "absolute inset-y-0 origin-center rounded-full bg-brand-100",
+              entered ? "scale-x-100 opacity-100" : "scale-x-0 opacity-0",
+            )}
+            style={{
+              left: `${row.low}%`,
+              width: `${Math.max(2, row.high - row.low)}%`,
+              ...transition("transform, opacity", BAR_MS * 0.6, 600),
+            }}
+          />
+        )}
         {/* 값 막대 */}
         <div
           className="absolute inset-y-0.5 left-0.5 rounded-full bg-primary"
           style={{ width: entered ? `calc(${row.prob}% - 2px)` : "0%", ...transition("width") }}
         />
         {/* 서울 같은 업종 기준선: 위에서 내려와 꽂힌다 */}
-        {!row.usesBaseline && (
+        {!row.usesBaseline && row.baseline !== null && (
           <div
             className={cn(
               "absolute -inset-y-1.5 z-10 w-0.5 rounded-full bg-foreground",
@@ -82,7 +75,12 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs tabular-nums">
         <span className="text-ink-500">
-          범위 {row.low}~{row.high}%{!row.usesBaseline && <> · 서울 같은 업종 {row.baseline}%</>}
+          {[
+            row.low !== null && row.high !== null ? `범위 ${row.low}~${row.high}%` : null,
+            !row.usesBaseline && row.baseline !== null ? `서울 같은 업종 ${row.baseline}%` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <span
           className={cn(
