@@ -38,7 +38,7 @@
 
 ### 3. 조항 분석 — Azure OpenAI (Foundry Models)
 
-- **전송 항목:** 마스킹을 통과한 글만 보낸다. 형식은 `p{쪽}:l{줄}: {글}`이고, 시스템 지시(추출·위험 특약 기준)가 함께 간다. 마스킹에 실패하면 보내지 않는다(R6). 근거: `ai_core/contract/extract.py`의 `build_prompt`와 `risk.py`(SCRUM-138·139 브랜치). **실제 Azure OpenAI 연결 코드는 아직 없다**(`LlmClient` 프로토콜만 있음).
+- **전송 항목:** 마스킹을 통과한 글만 보낸다. 형식은 `p{쪽}:l{줄}: {글}`이고, 시스템 지시(추출·위험 특약 기준)가 함께 간다. 마스킹에 실패하면 보내지 않는다(R6). 근거: `ai_core/contract/extract.py`의 `build_prompt`와 `risk.py`(SCRUM-138·139). 실제 호출은 `ai_core/contract/llm_azure.py`(SCRUM-217)가 한다. 요청에 `store: false`를 넣어 응답을 평가·증류용으로 저장하지 않는다. 아래 남용 모니터링 보관과는 별개다. **백엔드 분석 작업에는 아직 연결하지 않았다**(SCRUM-142).
 - **업체:** "are NOT available to OpenAI or other providers of Models sold by Azure." [A1]
 - **처리 위치:** 배포 유형이 GlobalStandard다. 이 유형은 "May be processed in any Azure region." [T1] 저장 데이터는 "remains in the designated Azure geography."(한국) [T1][A2] **즉, 마스킹한 글이 국외에서 처리될 수 있다.**
 - **보유 기간:** 남용 모니터링 데이터 저장소는 리소스가 있는 지역(한국)에 있다. [A3] 확인한 문서에는 저장 **기간**이 없다. Modified abuse monitoring을 신청하면 저장하지 않는다. 단, 2026-11-01 이후 공개된 모델에는 이 신청을 없앨 예정이라고 한다. [A3] 우리 배포 모델 버전은 2026-03-17이다.
