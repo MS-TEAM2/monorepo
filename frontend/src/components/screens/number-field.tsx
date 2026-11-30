@@ -93,20 +93,25 @@ export function NumberField({
   const hasPresets = !!presets && presets.length > 0;
   // 값을 비우는 버튼. 입력 칸 바로 위 오른쪽에 둔다. 라벨 줄이 기본이고,
   // 추천 값 줄이 있으면 넓은 화면은 그 줄 끝에 둔다(휴대폰 폭은 추천 값이 한 줄을 다 쓰므로 라벨 줄에 남긴다)
-  const clearButton = (className?: string) =>
-    value !== "" && (
-      <button
-        type="button"
-        onClick={() => onChange("")}
-        className={cn(
-          "-my-2 -mr-2 size-11 shrink-0 items-center justify-center rounded-xl text-ink-400 transition-colors hover:text-brand",
-          className,
-        )}
-      >
-        <RotateCcw className="size-4" aria-hidden="true" />
-        <span className="sr-only">{label} 비우기</span>
-      </button>
-    );
+  // 값이 없을 때도 자리는 남겨 두고 숨긴다. 값을 넣는 순간 옆 설명이 줄바꿈되며 칸이 흔들리지 않게 한다
+  const isEmpty = value === "";
+  const clearButton = (className?: string) => (
+    <button
+      type="button"
+      onClick={() => onChange("")}
+      disabled={isEmpty}
+      aria-hidden={isEmpty || undefined}
+      tabIndex={isEmpty ? -1 : undefined}
+      className={cn(
+        "-my-2 -mr-2 size-11 shrink-0 items-center justify-center rounded-xl text-ink-400 transition-colors hover:text-brand",
+        isEmpty && "invisible",
+        className,
+      )}
+    >
+      <RotateCcw className="size-4" aria-hidden="true" />
+      <span className="sr-only">{label} 비우기</span>
+    </button>
+  );
   return (
     <div>
       <div className="mb-1.5 flex min-h-8 items-center gap-2">
