@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useSyncExter
 import { buildDongSummary, buildSurvival, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
+import { withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
 import { getSessionStatus } from "@/lib/session";
 import {
@@ -127,6 +128,8 @@ function toSaved(selection: Selection): StartupSelection {
     categoryIds: selection.categories.map((c) => c.id),
     radiusM: selection.radiusM,
     pin: selection.pinCenter,
+    dongName: selection.neighborhood.shortName,
+    guName: selection.neighborhood.gu,
   };
 }
 
@@ -189,7 +192,12 @@ function buildReport(selection: Selection, formState: FormState, rentMan: number
 }
 
 function selectionFrom(parsed: StartupSelection): Selection | null {
-  const neighborhood = NEIGHBORHOODS.find((n) => n.dongCode === parsed.dongCode);
+  const sample = NEIGHBORHOODS.find((n) => n.dongCode === parsed.dongCode);
+  // 지도에서 고른 행정동 이름이 있으면 예시 동 데이터에 그 이름을 입힌다 (SCRUM-219)
+  const neighborhood =
+    sample && parsed.dongName && parsed.guName
+      ? withRegion(sample, { dongName: parsed.dongName, guName: parsed.guName })
+      : sample;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
   if (!neighborhood || !category) return null;
   const categories = (parsed.categoryIds ?? [])

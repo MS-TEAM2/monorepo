@@ -21,6 +21,7 @@ function render(draft: EntryDraft = COMPLETE, applied = true) {
       onAnalyze: vi.fn(),
       picking: false,
       onPickingChange: vi.fn(),
+      onLocate: vi.fn(),
       applied,
       collapseKey: 0,
     }),

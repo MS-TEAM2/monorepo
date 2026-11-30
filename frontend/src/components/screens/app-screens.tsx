@@ -27,6 +27,7 @@ import {
   type EntryDraft,
 } from "@/lib/entry-draft";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
+import { lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
@@ -99,10 +100,36 @@ export function ExploreScreen() {
     if (collapsesPanel(action)) setCollapseKey((n) => n + 1);
   }
 
-  /** 지금 지도에 보이는 동에서 누른 위치를 관심 상권으로 삼는다. 실제 지도가 붙으면 좌표로 행정동을 찾는다(A04) */
+  // A04 응답은 늦게 온다. 그사이 바뀐 조건을 덮어쓰지 않도록 가장 최근 change 로 반영하고, 마지막 요청만 쓴다
+  const changeRef = useRef(change);
+  useEffect(() => {
+    changeRef.current = change;
+  });
+  const regionRequest = useRef(0);
+
+  /**
+   * 누른 위치의 행정동을 A04 로 찾아 관심 상권 이름으로 삼고 그 자리로 핀을 옮긴다 (SCRUM-219).
+   * 매장·요약은 지금 보던 예시 동 데이터를 그대로 쓴다. 서울 밖이면 옮기지 않고 안내한다.
+   * A04 를 부르지 못하면 이름은 그대로 두고 핀만 옮긴다.
+   */
+  function placeAt(base: Neighborhood, pin: Point) {
+    const request = ++regionRequest.current;
+    setLocateError(null);
+    void lookupRegion(base, pin).then((result) => {
+      if (request !== regionRequest.current) return;
+      if (result.kind === "outside") {
+        setLocateError(OUTSIDE_REGION_MESSAGE);
+        return;
+      }
+      const neighborhood = result.kind === "found" ? result.neighborhood : base;
+      changeRef.current({ neighborhood, pin }, "neighborhood");
+    });
+  }
+
+  /** 지금 지도에 보이는 동에서 누른 위치를 관심 상권으로 삼는다 */
   function pickOnMap(point: Point) {
     setPicking(false);
-    change({ neighborhood: shownNeighborhood, pin: point }, "neighborhood");
+    placeAt(shownNeighborhood, point);
   }
 
   /**
@@ -123,8 +150,8 @@ export function ExploreScreen() {
       pickOnMap(point);
       return;
     }
-    // 반영한 조건을 보고 있을 때는 누른 곳으로 중심을 바로 옮긴다
-    if (layers.stores) s.setPinCenter(point);
+    // 반영한 조건을 보고 있을 때는 누른 곳으로 중심을 옮기고 관심 상권 이름도 그곳 행정동으로 바꾼다
+    if (layers.stores) placeAt(shownNeighborhood, point);
   }
 
   // 위치 응답은 권한을 묻는 동안 늦게 온다. 그사이 저장된 선택이 되살아났거나
@@ -142,11 +169,15 @@ export function ExploreScreen() {
     let cancelled = false;
     void locateCurrent().then((result) => {
       if (cancelled || latest.current.skip || result.kind !== "found") return;
-      latest.current.applySelection({
-        neighborhood: result.neighborhood,
-        categories: [],
-        radiusM: DEFAULT_RADIUS_M,
-        pinCenter: result.pin,
+      // 관심 상권 이름은 A04 로 찾은 행정동으로 보여 준다. 찾지 못하면 가까운 예시 동 이름을 쓴다
+      return lookupRegion(result.neighborhood, result.pin).then((region) => {
+        if (cancelled || latest.current.skip || region.kind === "outside") return;
+        latest.current.applySelection({
+          neighborhood: region.kind === "found" ? region.neighborhood : result.neighborhood,
+          categories: [],
+          radiusM: DEFAULT_RADIUS_M,
+          pinCenter: result.pin,
+        });
       });
     });
     return () => {
@@ -161,7 +192,7 @@ export function ExploreScreen() {
     setPicking(false);
     void locateCurrent().then((result) => {
       setLocating(false);
-      if (result.kind === "found") change({ neighborhood: result.neighborhood, pin: result.pin }, "neighborhood");
+      if (result.kind === "found") placeAt(result.neighborhood, result.pin);
       else setLocateError(locateMessage(result.kind));
     });
   }
@@ -179,6 +210,8 @@ export function ExploreScreen() {
         // 지도를 길게 누르면 언제든 그 자리를 관심 상권으로 고른다 (specs/area-map R2)
         onLongPress={pickOnMap}
         onReset={() => {
+          // 아직 오지 않은 A04 응답이 초기화한 지도에 다시 핀을 꽂지 않게 한다
+          regionRequest.current += 1;
           s.clearSelection();
           setEdited(null);
           setAnalyzed(false);
@@ -226,6 +259,7 @@ export function ExploreScreen() {
         applied={applied !== null}
         picking={picking}
         onPickingChange={changePicking}
+        onLocate={(location) => placeAt(location.neighborhood, location.pin)}
         collapseKey={collapseKey}
         // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
         onExpand={() => setSummaryFoldKey((n) => n + 1)}
