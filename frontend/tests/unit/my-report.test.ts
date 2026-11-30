@@ -65,6 +65,13 @@ describe("분석기록 저장 (이 브라우저)", () => {
     expect(recordContract("needs_review", { storage: memoryStorage(), now: NOW }).diagnosis).toBeNull();
   });
 
+  it("예시 계약서로 남긴 기록은 sample 표시를 붙인다", () => {
+    const storage = memoryStorage();
+    recordContract("confirmed", { storage, now: NOW, sample: true });
+
+    expect(parseMyReports(readMyReportsRaw({ storage }), NOW).contracts[0]?.sample).toBe(true);
+  });
+
   it("모양이 틀린 저장값은 빈 목록이고, 비우면 키를 지운다", () => {
     expect(parseMyReports("{oops", NOW)).toEqual({ diagnoses: [], contracts: [] });
     const storage = memoryStorage();

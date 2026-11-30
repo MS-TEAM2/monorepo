@@ -1,17 +1,19 @@
 "use client";
 
-import { ArrowRight, Check, ChevronLeft, ClipboardCheck, Copy, Landmark, Scale, Upload } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark, Scale } from "lucide-react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { Mascot, MascotTip } from "@/components/mascot";
+import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { MascotTip } from "@/components/mascot";
 import { Reveal, useCountUp } from "@/components/motion";
-import { ProgressSteps } from "@/components/screens/diagnosis-progress";
+import { CheckCircle } from "@/components/screens/check-circle";
+import { ContractUpload } from "@/components/screens/contract-upload";
 import { INC, NumberField, type Increment } from "@/components/screens/number-field";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
 import { StepProgress } from "@/components/screens/step-progress";
 import { calcLoss, calcProfit, formatMan, formatManAmount } from "@/lib/mock/startup/calc";
-import { CONTRACT_STEPS, POLICIES, RISK_CLAUSES, createContractFields } from "@/lib/mock/startup/data";
+import { POLICIES, RISK_CLAUSES, createContractFields } from "@/lib/mock/startup/data";
 import type {
   AppliedContract,
   Category,
@@ -21,6 +23,7 @@ import type {
   FormState,
   Neighborhood,
 } from "@/lib/mock/startup/types";
+import { parseContractQuery } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 const STAGES: readonly ContractStage[] = ["upload", "review", "result"];
@@ -30,26 +33,7 @@ const STAGE_TITLES: Record<ContractStage, string> = {
   review: "뽑아낸 조건을 확인해 주세요",
   result: "계약서 조건을 반영했어요",
 };
-/** 화면에 보여 줄 분석 단계 이름 ("1. " 같은 번호는 목록이 붙인다) */
-const ANALYSIS_STEPS = CONTRACT_STEPS.map((step) => step.replace(/^\d+\.\s*/, ""));
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "application/pdf"];
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const LOW_CONFIDENCE = 0.7;
-
-const CONSENTS = [
-  {
-    title: "원본 글자 인식(OCR) 후 바로 삭제",
-    desc: "글자 인식은 가리기 전 원본으로 하고, 끝나면 삭제 요청을 보내 바로 지워요.",
-  },
-  {
-    title: "개인정보를 가린 뒤 외부 AI로 특약 분석",
-    desc: "이름·주민번호·계좌번호 등을 가린 글만 보내고, 문서 속 지시는 따르지 않아요.",
-  },
-  {
-    title: "원본은 보관하지 않아요",
-    desc: "분석이 끝나거나 실패·취소되면 서버의 원본을 바로 지우고, 지금 브라우저에서만 볼 수 있어요.",
-  },
-] as const;
 
 /** 계약서 항목별 더하기 버튼 */
 const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
@@ -60,6 +44,8 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
   raise: INC.pct,
   restore: INC.largeMan,
 };
+
+const noSubscribe = () => () => {};
 
 type ContractViewProps = {
   neighborhood: Neighborhood;
@@ -93,15 +79,20 @@ export function ContractView({
   onGoPolicy,
   onGoGuide,
 }: ContractViewProps) {
-  const [consents, setConsents] = useState<boolean[]>(() => CONSENTS.map(() => false));
-  const [uploadError, setUploadError] = useState("");
-  const [processing, setProcessing] = useState(false);
-  const [processingStep, setProcessingStep] = useState(-1);
-  const [fileName, setFileName] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [copyMessage, setCopyMessage] = useState("");
   const [showCopyBox, setShowCopyBox] = useState(false);
-  const allConsented = consents.every(Boolean);
+  const search = useSyncExternalStore(
+    noSubscribe,
+    () => window.location.search,
+    () => "",
+  );
+  const diagnosisId = parseContractQuery(new URLSearchParams(search))?.diagnosisId ?? null;
+
+  // 진단 결과에서 이어서 오면 이전에 보던 단계가 남아 있어도 올리기부터 시작한다
+  useEffect(() => {
+    if (diagnosisId) setContractStage("upload");
+  }, [diagnosisId, setContractStage]);
   const stageIndex = Math.max(0, STAGES.indexOf(contractStage));
 
   const goStage = (stage: ContractStage) => {
@@ -109,39 +100,10 @@ export function ContractView({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const startAnalysis = (name: string) => {
-    setUploadError("");
-    setFileName(name);
-    setProcessing(true);
-    setProcessingStep(0);
-    ANALYSIS_STEPS.forEach((_, index) => {
-      window.setTimeout(
-        () => {
-          setProcessingStep(index + 1);
-          if (index === ANALYSIS_STEPS.length - 1) {
-            window.setTimeout(() => {
-              setContractFields(createContractFields());
-              setProcessing(false);
-              goStage("review");
-            }, 300);
-          }
-        },
-        360 * (index + 1),
-      );
-    });
-  };
-
-  const handleFile = (file: File | undefined) => {
-    if (!file) return;
-    if (!ACCEPTED_TYPES.includes(file.type)) {
-      setUploadError("JPG, PNG, PDF 파일만 올릴 수 있어요. 올리려던 파일은 바로 지웠어요.");
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      setUploadError(`파일이 ${(file.size / 1048576).toFixed(1)}MB예요. 10MB 이하로 줄여 다시 올려 주세요.`);
-      return;
-    }
-    startAnalysis(file.name);
+  // 서버 분석 결과(A16)를 연결하기 전이라 조건·특약은 예시 계약서의 값이다
+  const showExample = () => {
+    setContractFields(createContractFields());
+    goStage("review");
   };
 
   const baseParams = useMemo(() => buildCostParams(null), [buildCostParams]);
@@ -174,7 +136,7 @@ export function ContractView({
 
   const brokerQuestions = useMemo(
     () =>
-      `[계약 전 중개사 확인 질문 · ${neighborhood.addr} · ${category.label}]\n` +
+      `[예시 데이터 · 계약 전 중개사 확인 질문 · ${neighborhood.addr} · ${category.label}]\n` +
       RISK_CLAUSES.map((clause, index) => `${index + 1}. (${clause.title}) ${clause.question}`).join("\n"),
     [neighborhood.addr, category.label],
   );
@@ -214,7 +176,11 @@ export function ContractView({
       <PageIntro
         eyebrow="계약서 검토"
         title={STAGE_TITLES[contractStage]}
-        description={`${neighborhood.name} · ${category.label} 진단 기준`}
+        description={
+          contractStage === "upload"
+            ? "사진이나 PDF로 올려 주세요"
+            : `${neighborhood.name} · ${category.label} 진단 기준`
+        }
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
           <button
@@ -229,97 +195,18 @@ export function ContractView({
 
       <StepProgress labels={STAGE_LABELS} step={stageIndex} />
 
+      {contractStage !== "upload" && (
+        <SampleDataNotice>
+          올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요. 판단에 쓰지 마세요.
+        </SampleDataNotice>
+      )}
+
       {contractStage === "upload" && (
         <section
           key="upload"
           className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
-          {processing ? (
-            <div role="status" aria-live="polite" aria-busy="true" className="space-y-4 text-center">
-              <Mascot
-                mood="thinking"
-                className="mx-auto size-24 motion-safe:animate-bounce [animation-duration:1.6s]"
-              />
-              <div>
-                <p className="text-lg font-extrabold text-foreground">계약서를 읽고 있어요</p>
-                <p className="mt-1 truncate text-sm text-ink-500">{fileName}</p>
-              </div>
-              <ProgressSteps steps={ANALYSIS_STEPS} done={processingStep} />
-            </div>
-          ) : (
-            <>
-              <MascotTip>계약서는 분석이 끝나면 바로 지워요. 아래 내용에 동의해야 올릴 수 있어요.</MascotTip>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-base font-extrabold text-foreground">계약서 개인정보 처리 동의</h2>
-                  <button
-                    type="button"
-                    onClick={() => setConsents(CONSENTS.map(() => !allConsented))}
-                    className="min-h-11 px-1 text-sm font-bold text-primary hover:underline"
-                  >
-                    {allConsented ? "모두 해제" : "모두 동의"}
-                  </button>
-                </div>
-                {CONSENTS.map((consent, index) => (
-                  <CheckRow
-                    key={consent.title}
-                    checked={consents[index] ?? false}
-                    onChange={(checked) => setConsents((prev) => prev.map((v, i) => (i === index ? checked : v)))}
-                    title={consent.title}
-                    desc={consent.desc}
-                  />
-                ))}
-                <p className="text-right text-xs text-ink-400">로그인 때 받은 이용약관 동의와는 따로 받아요.</p>
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  className={cn(
-                    "flex flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed p-6 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                    allConsented
-                      ? "cursor-pointer border-brand-light bg-primary-soft hover:bg-brand-100"
-                      : "cursor-not-allowed border-line-strong bg-muted",
-                  )}
-                >
-                  <Upload className={cn("size-7", allConsented ? "text-brand" : "text-ink-300")} aria-hidden="true" />
-                  <span className={cn("font-extrabold", allConsented ? "text-foreground" : "text-ink-400")}>
-                    계약서 사진이나 PDF 고르기
-                  </span>
-                  <span className="text-xs text-ink-500">
-                    {allConsented ? "눌러서 파일을 고르거나 카메라로 찍어요" : "위 내용에 동의하면 올릴 수 있어요"}
-                  </span>
-                  <input
-                    type="file"
-                    accept={ACCEPTED_TYPES.join(",")}
-                    disabled={!allConsented}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      handleFile(file);
-                    }}
-                    className="sr-only"
-                  />
-                </label>
-                <p className="text-right text-xs text-ink-400">JPG·PNG·PDF · 파일당 10MB · 최대 10쪽</p>
-              </div>
-
-              {uploadError && (
-                <p className="rounded-2xl border border-destructive-line bg-destructive-soft px-4 py-3 text-sm font-semibold text-destructive-700">
-                  {uploadError}
-                </p>
-              )}
-
-              <button
-                type="button"
-                disabled={!allConsented}
-                onClick={() => startAnalysis("예시_상가임대차계약서_공덕동.pdf")}
-                className="min-h-12 w-full rounded-2xl border border-input bg-card font-bold text-ink-700 transition-colors hover:border-brand-light hover:text-brand disabled:cursor-not-allowed disabled:text-ink-300"
-              >
-                계약서가 없어요 · 예시 계약서로 해 보기
-              </button>
-            </>
-          )}
+          <ContractUpload key={search} diagnosisId={diagnosisId} onShowExample={showExample} />
         </section>
       )}
 
@@ -741,52 +628,6 @@ function compareText(label: string, mine: string, contract: number | string | un
   if (contract === undefined || contract === "") return { label, mine, changed: false };
   const changed = String(contract) !== mine;
   return { label, mine, contract: String(contract), diff: changed ? "다름" : "같음", changed };
-}
-
-/** 동그란 체크와 제목·설명이 있는 동의 줄 */
-function CheckRow({
-  checked,
-  onChange,
-  title,
-  desc,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  title: string;
-  desc: string;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-colors select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        checked ? "border-brand-light bg-primary-soft" : "border-border bg-card",
-      )}
-    >
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
-      <CheckCircle checked={checked} />
-      <span className="min-w-0">
-        <span className="block text-sm font-bold text-foreground">{title}</span>
-        <span className="mt-0.5 block text-sm leading-relaxed text-ink-500">{desc}</span>
-      </span>
-    </label>
-  );
-}
-
-function CheckCircle({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-200",
-        checked ? "border-primary bg-primary text-primary-foreground" : "border-line-strong bg-card",
-      )}
-    >
-      <Check
-        className={cn("size-3.5 transition-transform duration-200", checked ? "scale-100" : "scale-0")}
-        strokeWidth={3}
-      />
-    </span>
-  );
 }
 
 /** 칸 아래 오른쪽의 "이 값 확인함" 체크 */

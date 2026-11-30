@@ -1,0 +1,276 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ContractConsentList,
+  ContractUpload,
+  DiagnosisTarget,
+  ExampleOffer,
+} from "@/components/screens/contract-upload";
+import { createContract } from "@/lib/api/contracts";
+import { getDiagnosis } from "@/lib/api/diagnoses";
+import { ApiError, errorKindFromStatus } from "@/lib/api/errors";
+import { findMock } from "@/lib/api/mock";
+import { CONTRACT_CONSENT_REFUSAL, CONTRACT_CONSENT_VERSION, CONTRACT_CONSENTS } from "@/lib/contract-consent";
+import {
+  addContractFiles,
+  buildContractForm,
+  canSubmitContract,
+  MAX_FILE_BYTES,
+  MAX_TOTAL_BYTES,
+  uploadFailure,
+  type DiagnosisLinkStatus,
+} from "@/lib/contract-upload";
+import { SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
+
+const file = (name: string, size = 1000, type = "image/jpeg") => ({ name, size, type });
+const apiError = (status: number, code: string | null = null) =>
+  new ApiError(errorKindFromStatus(status), status, code);
+
+describe("계약서 파일 검사 (R2)", () => {
+  it("JPG·PNG·PDF 를 고른 순서대로 붙인다", () => {
+    const first = [file("1.jpg")];
+    const next = [file("2.png", 1000, "image/png"), file("3.pdf", 1000, "application/pdf")];
+
+    const result = addContractFiles(first, next);
+
+    expect(result.error).toBeNull();
+    expect(result.files.map((item) => item.name)).toEqual(["1.jpg", "2.png", "3.pdf"]);
+  });
+
+  it.each([
+    ["지원하지 않는 형식", file("a.heic", 1000, "image/heic"), "JPG, PNG, PDF"],
+    ["빈 파일", file("a.jpg", 0), "빈 파일"],
+    ["10MB 초과", file("a.jpg", MAX_FILE_BYTES + 1), "10MB 이하"],
+  ])("%s은 함께 고른 파일까지 붙이지 않는다", (_, bad, message) => {
+    const result = addContractFiles([file("kept.jpg")], [file("ok.jpg"), bad]);
+
+    expect(result.files.map((item) => item.name)).toEqual(["kept.jpg"]);
+    expect(result.error).toContain(message);
+  });
+
+  it("파일당 10MB, 합계 20MB 까지는 받고 넘으면 거절한다", () => {
+    const two = [file("a.jpg", MAX_FILE_BYTES), file("b.jpg", MAX_TOTAL_BYTES - MAX_FILE_BYTES)];
+    expect(addContractFiles([], two).error).toBeNull();
+
+    const over = addContractFiles(two, [file("c.jpg", 1)]);
+    expect(over.files).toHaveLength(2);
+    expect(over.error).toContain("20MB");
+  });
+
+  it("10쪽까지만 받는다", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => file(`${i}.jpg`));
+    expect(addContractFiles([], ten).error).toBeNull();
+    expect(addContractFiles(ten, [file("11.jpg")]).error).toContain("10쪽");
+  });
+});
+
+describe("올리기 조건", () => {
+  const ready = { consents: [true, true, true], fileCount: 1, link: "none" as DiagnosisLinkStatus, submitting: false };
+
+  it("모두 동의하고 파일이 있어야 올린다", () => {
+    expect(canSubmitContract(ready)).toBe(true);
+    expect(canSubmitContract({ ...ready, link: "ready" })).toBe(true);
+  });
+
+  it.each([
+    ["하나라도 동의하지 않음", { consents: [true, false, true] }],
+    ["파일 없음", { fileCount: 0 }],
+    ["올리는 중", { submitting: true }],
+    ["진단 불러오는 중", { link: "loading" as const }],
+    ["진단 없음", { link: "not_found" as const }],
+    ["진단 불러오기 실패", { link: "error" as const }],
+  ])("%s이면 올리지 못한다", (_, change) => {
+    expect(canSubmitContract({ ...ready, ...change })).toBe(false);
+  });
+});
+
+describe("A15 전송 본문", () => {
+  const files = [
+    new File(["a"], "1.jpg", { type: "image/jpeg" }),
+    new File(["b"], "2.pdf", { type: "application/pdf" }),
+  ];
+
+  it("파일 순서와 동의 값을 담고, 진단이 없으면 diagnosis_id 를 보내지 않는다", () => {
+    const form = buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: null });
+
+    expect((form.getAll("files") as File[]).map((item) => item.name)).toEqual(["1.jpg", "2.pdf"]);
+    expect(form.get("consent_version")).toBe("contract-draft-2026-11");
+    expect(form.get("consented")).toBe("true");
+    expect(form.has("diagnosis_id")).toBe(false);
+  });
+
+  it("진단에서 오면 diagnosis_id 를 보낸다", () => {
+    const form = buildContractForm(files, { consentVersion: "v", diagnosisId: SAMPLE_DIAGNOSIS_ID });
+    expect(form.get("diagnosis_id")).toBe(SAMPLE_DIAGNOSIS_ID);
+  });
+});
+
+describe("올리기 실패", () => {
+  it("503 만 예시 결과를 제안한다", () => {
+    expect(uploadFailure(apiError(503, "service_unavailable"), { linked: false })).toEqual({ kind: "example" });
+  });
+
+  it.each([
+    [apiError(409, "contract_processing"), "이미 분석 중"],
+    [apiError(413, "file_too_large"), "너무 커요"],
+    [apiError(415, "unsupported_file"), "올릴 수 없는 형식"],
+    [apiError(422, "too_many_pages"), "쪽수"],
+    [apiError(422, "encrypted_file"), "암호"],
+    [apiError(422, "consent_required"), "동의 내용"],
+    [apiError(429, "rate_limited"), "요청이 많아요"],
+    [apiError(429), "요청이 많아요"],
+    [apiError(404, "not_found"), "찾을 수 없어요"],
+    [apiError(500), "잠시 후"],
+    [new ApiError("network", null), "인터넷 연결"],
+  ])("그 밖의 오류는 사유만 알린다: %s", (error, title) => {
+    const failure = uploadFailure(error, { linked: false });
+
+    expect(failure.kind).toBe("message");
+    expect(failure.kind === "message" && failure.title).toContain(title);
+  });
+
+  it("진단을 연결해 올렸는데 404 면 진단이 없는 것으로 본다", () => {
+    expect(uploadFailure(apiError(404, "not_found"), { linked: true })).toEqual({ kind: "diagnosis_not_found" });
+  });
+});
+
+describe("API 호출", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("A15 는 multipart 로 보내고 JSON Content-Type 을 붙이지 않는다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ detail: "준비 중", code: "service_unavailable" }), { status: 503 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const form = new FormData();
+
+    const error = await createContract(form).catch((reason: unknown) => reason);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/v1\/contracts$/);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(form);
+    expect(init.headers).not.toHaveProperty("Content-Type");
+    expect(uploadFailure(error, { linked: false })).toEqual({ kind: "example" });
+  });
+
+  it("A15 예시 응답은 로그인하면 503, 아니면 401 이다", () => {
+    const handler = findMock("POST", "/api/v1/contracts");
+    const call = (authenticated: boolean) => () =>
+      handler?.({ method: "POST", path: "/api/v1/contracts", query: new URLSearchParams(), body: null, authenticated });
+
+    expect(call(true)).toThrow(expect.objectContaining({ status: 503 }));
+    expect(call(false)).toThrow(expect.objectContaining({ status: 401 }));
+  });
+
+  it("A11 은 진단 ID 로 부른다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(SAMPLE_DIAGNOSIS_DETAIL)));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getDiagnosis(SAMPLE_DIAGNOSIS_ID)).resolves.toEqual(SAMPLE_DIAGNOSIS_DETAIL);
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(new RegExp(`/api/v1/diagnoses/${SAMPLE_DIAGNOSIS_ID}$`));
+  });
+
+  it("A11 예시 응답은 예시 진단만 돌려주고 나머지는 404 다", () => {
+    const call = (id: string) => () => {
+      const path = `/api/v1/diagnoses/${id}`;
+      return findMock(
+        "GET",
+        path,
+      )?.({
+        method: "GET",
+        path,
+        query: new URLSearchParams(),
+        body: undefined,
+        authenticated: true,
+      });
+    };
+
+    expect(call(SAMPLE_DIAGNOSIS_ID)()).toEqual(SAMPLE_DIAGNOSIS_DETAIL);
+    expect(call("other")).toThrow(expect.objectContaining({ status: 404 }));
+  });
+});
+
+describe("동의 문구 (R1, SCRUM-201)", () => {
+  const text = JSON.stringify(CONTRACT_CONSENTS);
+
+  it.each(["가리기 전", "한국 지역", "24시간", "삭제", "한국 밖", "가린 글만", "30일", "연결만 풀려요", "확인 중"])(
+    "'%s' 를 알린다",
+    (phrase) => expect(text).toContain(phrase),
+  );
+
+  it("거부할 수 있고 거부하면 무엇을 못 하는지 알린다", () => {
+    expect(CONTRACT_CONSENT_REFUSAL).toContain("동의하지 않을 수 있어요");
+    expect(CONTRACT_CONSENT_REFUSAL).toContain("올려 검토할 수 없어요");
+  });
+
+  it("초안임과 버전을 화면에 표시한다", () => {
+    const markup = renderToStaticMarkup(
+      createElement(ContractConsentList, { checked: [false, false, false], onChange: vi.fn() }),
+    );
+    expect(markup).toContain("초안 · 법률 검토 전");
+    expect(markup).toContain(CONTRACT_CONSENT_VERSION);
+    expect(markup.match(/type="checkbox"/g)).toHaveLength(3);
+  });
+});
+
+describe("S06 화면", () => {
+  it("동의 전에는 파일 선택·촬영·올리기를 막고 예시 계약서만 열 수 있다", () => {
+    const markup = renderToStaticMarkup(createElement(ContractUpload, { diagnosisId: null, onShowExample: vi.fn() }));
+    const inputs = markup.match(/<input[^>]*type="file"[^>]*>/g) ?? [];
+
+    expect(inputs).toHaveLength(2);
+    expect(inputs.every((input) => input.includes('disabled=""'))).toBe(true);
+    expect(inputs.filter((input) => input.includes('capture="environment"'))).toHaveLength(1);
+    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>계약서 올리기<\/button>/);
+    expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>계약서가 없어요/);
+    expect(markup).toContain("파일당 10MB · 합계 20MB · 최대 10쪽");
+    expect(markup).not.toContain("예시 결과 보기");
+  });
+
+  it("분석을 쓸 수 없으면 예시 데이터임을 알리고 버튼으로만 넘어간다", () => {
+    const onShowExample = vi.fn();
+    const markup = renderToStaticMarkup(createElement(ExampleOffer, { onShowExample }));
+
+    expect(markup).toContain("예시 데이터");
+    expect(markup).toContain("올린 파일은 분석되지 않았어요");
+    expect(markup).toContain("예시 결과 보기");
+    expect(onShowExample).not.toHaveBeenCalled();
+  });
+
+  const target = (status: DiagnosisLinkStatus) =>
+    renderToStaticMarkup(
+      createElement(DiagnosisTarget, {
+        status,
+        diagnosis: status === "ready" ? SAMPLE_DIAGNOSIS_DETAIL : null,
+        sample: false,
+        onRetry: vi.fn(),
+        onUnlink: vi.fn(),
+      }),
+    );
+
+  it("연결할 진단의 주소·업종·입력 월세를 보여 준다", () => {
+    const markup = target("ready");
+
+    expect(markup).toContain(SAMPLE_DIAGNOSIS_DETAIL.address);
+    expect(markup).toContain("카페");
+    expect(markup).toContain("250만");
+    expect(markup).toContain("별도");
+  });
+
+  it("진단이 없으면 연결 없이 올리기를, 불러오지 못하면 다시 시도도 제공한다", () => {
+    expect(target("none")).toBe("");
+    expect(target("not_found")).toContain("연결 없이 올리기");
+    expect(target("not_found")).not.toContain("다시 불러오기");
+    expect(target("error")).toContain("다시 불러오기");
+  });
+});
