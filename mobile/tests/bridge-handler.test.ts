@@ -17,11 +17,7 @@ import { handleBridgeMessage } from "../src/lib/bridge-handler";
 const authMessage = (url = "https://api.example.com/api/v1/auth/google/start") => {
   const startUrl = new URL(url);
   if (startUrl.search === "") {
-    startUrl.search = new URLSearchParams({
-      client: "app",
-      code_challenge: "A".repeat(43),
-      terms_version: "v1",
-    }).toString();
+    startUrl.search = new URLSearchParams({ client: "app", code_challenge: "A".repeat(43) }).toString();
   }
   return {
     id: "auth-1",
