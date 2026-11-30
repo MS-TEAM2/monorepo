@@ -1,7 +1,9 @@
 import { apiRequest } from "./client";
 import { ApiError } from "./errors";
 import type { components } from "./schema";
+import { readTermsAgreed } from "@/lib/consent";
 import { clearSession } from "@/lib/session";
+import { TERMS_VERSION } from "@/lib/terms";
 
 /**
  * A02 DELETE /api/v1/users/me/data (Notion API 명세서 3장). 로그인 필요.
@@ -73,4 +75,27 @@ export async function withdraw(
     }
     throw error;
   }
+}
+
+// ---- 로그인 직후 약관 동의 (A28 terms_agreed, A34) ----
+
+/**
+ * A28 의 terms_agreed 로 동의가 필요한지 본다 (Notion API 명세서 A28, SCRUM-211).
+ * openapi.yaml 에 terms_agreed 가 들어오면(SCRUM-209) Me 타입으로 바로 읽도록 바꾼다.
+ */
+export async function fetchTermsAgreed(signal?: AbortSignal): Promise<boolean> {
+  return readTermsAgreed(await getMe(signal));
+}
+
+/**
+ * A34 POST /api/v1/users/me/consent. 약관·개인정보 처리방침·만 14세 이상 확인을 묶어 동의한다.
+ * 422 terms_outdated 면 화면의 약관 버전이 서버의 현재 버전과 다르다. 200 은 A28 과 같은 응답이다.
+ * 경로와 요청은 Notion API 명세서 A34 기준이며 openapi.yaml 반영(SCRUM-209) 전이다.
+ */
+export const agreeTerms = (version: string = TERMS_VERSION) =>
+  apiRequest<Me>("/api/v1/users/me/consent", { method: "POST", body: { terms_version: version } });
+
+/** A34 가 422 terms_outdated 를 줬는지 */
+export function isTermsOutdated(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "terms_outdated";
 }

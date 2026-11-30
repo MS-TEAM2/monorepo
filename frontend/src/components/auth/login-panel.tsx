@@ -3,27 +3,16 @@
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 
 import { SocialLoginButton } from "@/components/auth/social-login-button";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
 import { completeLogin, prepareLogin } from "@/lib/api/auth";
 import { isMockMode } from "@/lib/api/mock";
 import { callApp, getAppInfo, isInApp } from "@/lib/bridge";
 import { LOGIN_ERROR_COPY, parseCallbackQuery, type LoginError, type LoginProvider } from "@/lib/auth";
 import { takeLoginReturn } from "@/lib/return-to";
-import {
-  forgetTermsAgreement,
-  hasAgreedTerms,
-  PRIVACY_HREF,
-  rememberTermsAgreement,
-  TERMS_HREF,
-  TERMS_VERSION,
-} from "@/lib/terms";
-
-const noSubscribe = () => () => {};
+import { PRIVACY_HREF, TERMS_HREF } from "@/lib/terms";
 
 type LoginPanelProps = {
   /** 로그인에 실패하고 돌아온 경우의 오류 (로그인 화면의 주소 쿼리) */
@@ -33,32 +22,21 @@ type LoginPanelProps = {
 };
 
 /**
- * 로그인 본문. 약관 동의와 만 14세 이상 확인 뒤 구글·카카오 로그인을 시작한다 (스펙 R1·R4·R8).
+ * 로그인 본문. 구글·카카오 로그인을 시작한다 (스펙 R1·R4).
+ * 약관 동의는 로그인 직후 신규 가입자에게만 받는다(ConsentGate, SCRUM-211).
  * 로그인 화면(S13)과 하단 로그인 창이 함께 쓴다. 돌아갈 주소는 여는 쪽이 saveLoginReturn 으로 먼저 기억한다.
  */
 export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
-  const termsId = useId();
-  const ageId = useId();
-  const [agreed, setAgreed] = useState(false);
-  const [over14, setOver14] = useState(false);
   const [pending, setPending] = useState<LoginProvider | null>(null);
   const [localError, setLocalError] = useState<LoginError | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const error = localError ?? (dismissed ? null : initialError);
   const router = useRouter();
 
-  // 이 브라우저에서 같은 버전에 동의했으면 다시 묻지 않는다 (API 명세서 A26)
-  const remembered = useSyncExternalStore(
-    noSubscribe,
-    () => hasAgreedTerms(),
-    () => false,
-  );
-  const consented = remembered || (agreed && over14);
-  const ready = consented && pending === null;
+  const ready = pending === null;
 
   async function start(provider: LoginProvider) {
-    if (!consented) return;
-    rememberTermsAgreement();
+    if (!ready) return;
     setPending(provider);
     setLocalError(null);
     setDismissed(true);
@@ -97,7 +75,6 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
       }
       const callbackResult = parseCallbackQuery(callback.searchParams);
       if (callbackResult.kind === "error") {
-        if (callbackResult.error === "terms_outdated") forgetTermsAgreement();
         setLocalError(callbackResult.error);
         setPending(null);
         return;
@@ -135,55 +112,7 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
         </div>
       )}
 
-      {remembered ? (
-        <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-          이 브라우저에서 이용약관·개인정보 처리방침(버전 {TERMS_VERSION})에 동의하고 만 14세 이상임을 확인했어요.{" "}
-          <Link href={TERMS_HREF} className="text-primary underline underline-offset-2">
-            이용약관 보기
-          </Link>
-        </p>
-      ) : (
-        <fieldset className="flex flex-col gap-1 rounded-xl border bg-card p-2">
-          <legend className="sr-only">로그인 전 확인</legend>
-          <div className="flex min-h-11 items-start gap-3 px-2 py-2">
-            <Checkbox
-              id={termsId}
-              checked={agreed}
-              onCheckedChange={(value) => setAgreed(value === true)}
-              className="mt-0.5"
-            />
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={termsId} className="text-base leading-snug font-semibold">
-                이용약관과 개인정보 처리방침에 동의해요 (필수)
-              </Label>
-              <p className="flex gap-3 text-sm">
-                <Link href={TERMS_HREF} className="text-primary underline underline-offset-2">
-                  이용약관 보기
-                </Link>
-                <Link href={PRIVACY_HREF} className="text-primary underline underline-offset-2">
-                  개인정보 처리방침 보기
-                </Link>
-              </p>
-            </div>
-          </div>
-          <div className="flex min-h-11 items-start gap-3 px-2 py-2">
-            <Checkbox
-              id={ageId}
-              checked={over14}
-              onCheckedChange={(value) => setOver14(value === true)}
-              className="mt-0.5"
-            />
-            <Label htmlFor={ageId} className="text-base leading-snug font-semibold">
-              만 14세 이상이에요 (필수)
-            </Label>
-          </div>
-        </fieldset>
-      )}
-
       <div className="flex flex-col gap-2">
-        {!consented ? (
-          <p className="text-center text-sm text-muted-foreground">두 항목을 모두 확인하면 로그인할 수 있어요.</p>
-        ) : null}
         {(["kakao", "google"] as const).map((provider) => (
           <SocialLoginButton
             key={provider}
@@ -194,6 +123,18 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
           />
         ))}
       </div>
+
+      <p className="text-center text-sm text-muted-foreground">
+        처음 로그인하면{" "}
+        <Link href={TERMS_HREF} className="text-primary underline underline-offset-2">
+          이용약관
+        </Link>
+        ·
+        <Link href={PRIVACY_HREF} className="text-primary underline underline-offset-2">
+          개인정보 처리방침
+        </Link>{" "}
+        동의를 받아요.
+      </p>
     </div>
   );
 }

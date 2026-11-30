@@ -71,17 +71,15 @@ export function takeVerifier({ storage = defaultStorage() }: { storage?: Session
   }
 }
 
-/** A26 GET /api/v1/auth/{provider}/start. 브라우저가 직접 연다 */
+/**
+ * A26 GET /api/v1/auth/{provider}/start. 브라우저가 직접 연다.
+ * 약관 동의는 로그인 직후 동의 단계(A34)에서 받으므로 terms_version 을 보내지 않는다(API 명세서 A26, 2026-11-30 변경).
+ */
 export function loginStartUrl(
   provider: LoginProvider,
-  {
-    baseUrl,
-    codeChallenge,
-    termsVersion,
-    client = "web",
-  }: { baseUrl: string; codeChallenge: string; termsVersion: string; client?: "web" | "app" },
+  { baseUrl, codeChallenge, client = "web" }: { baseUrl: string; codeChallenge: string; client?: "web" | "app" },
 ): string {
-  const params = new URLSearchParams({ client, code_challenge: codeChallenge, terms_version: termsVersion });
+  const params = new URLSearchParams({ client, code_challenge: codeChallenge });
   return `${baseUrl.replace(/\/+$/, "")}/api/v1/auth/${provider}/start?${params.toString()}`;
 }
 

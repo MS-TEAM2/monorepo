@@ -14,10 +14,13 @@ function SheetContent({
   className,
   children,
   side = "right",
+  hideClose = false,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   /** adaptive: 휴대폰 폭(앱·모바일 웹)은 아래에서 올라오는 창, 640px 이상은 화면 가운데 모달 */
   side?: "top" | "right" | "bottom" | "left" | "adaptive";
+  /** 반드시 끝내야 하는 단계(예: 약관 동의)처럼 닫기 버튼을 두지 않을 때 */
+  hideClose?: boolean;
 }) {
   return (
     <SheetPrimitive.Portal>
@@ -41,10 +44,12 @@ function SheetContent({
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className="absolute top-3 right-3 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-primary-soft hover:text-primary-hover">
-          <XIcon className="size-5" />
-          <span className="sr-only">닫기</span>
-        </SheetPrimitive.Close>
+        {hideClose ? null : (
+          <SheetPrimitive.Close className="absolute top-3 right-3 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-primary-soft hover:text-primary-hover">
+            <XIcon className="size-5" />
+            <span className="sr-only">닫기</span>
+          </SheetPrimitive.Close>
+        )}
       </SheetPrimitive.Content>
     </SheetPrimitive.Portal>
   );

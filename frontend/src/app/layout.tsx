@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
 import { AuthGuard } from "@/components/auth/auth-guard";
+import { ConsentGate } from "@/components/auth/consent-gate";
 import { LoginRequiredProvider } from "@/components/auth/login-required";
 import { BOTTOM_TAB_BAR_SPACE, BottomTabBar } from "@/components/layout/bottom-tab-bar";
 import { StartupProvider } from "@/components/screens/startup-provider";
@@ -44,7 +45,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <LoginRequiredProvider>
               <SiteHeader navigation={HEADER_NAV_ITEMS} />
               <div className={cn("flex flex-1 flex-col", BOTTOM_TAB_BAR_SPACE)}>
-                <AuthGuard>{children}</AuthGuard>
+                <AuthGuard>
+                  <ConsentGate>{children}</ConsentGate>
+                </AuthGuard>
               </div>
               <BottomTabBar />
             </LoginRequiredProvider>
