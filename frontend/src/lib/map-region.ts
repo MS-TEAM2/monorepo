@@ -1,3 +1,4 @@
+import { getGeocoder } from "@/lib/address/geocoder";
 import { isMockMode } from "@/lib/api/mock";
 import { resolveRegion, type RegionResolve } from "@/lib/api/regions";
 import { mapPointToLatLng } from "@/lib/mock/startup/geo";
@@ -31,6 +32,13 @@ export type RegionLookup =
   | { kind: "failed" };
 
 type Resolver = (lat: number, lng: number) => Promise<RegionResolve>;
+/** 좌표의 주소. 얻지 못하면 null */
+type Reverser = (lat: number, lng: number) => Promise<string | null>;
+
+/** 주소를 얻지 못한 위치의 이름 (기획서 S02 `길게 누른 위치`) */
+export function fallbackPinAddress(neighborhood: Pick<Neighborhood, "name">): string {
+  return `${neighborhood.name} 선택 위치`;
+}
 
 /**
  * 예시 응답 모드에서는 상권 지도의 예시 동 중 가까운 곳 이름을 쓴다.
@@ -48,16 +56,29 @@ function defaultResolver(): Resolver {
   return isMockMode() ? resolveSampleMapRegion : resolveRegion;
 }
 
+function defaultReverser(): Reverser {
+  const geocoder = getGeocoder();
+  return (lat, lng) => geocoder.reverse(lat, lng);
+}
+
 /**
  * 지도에서 누른 곳(예시 동 기준 좌표)의 행정동을 A04 로 찾아 관심 상권 이름으로 쓴다.
- * 지도 클릭·지도에서 선택·길게 누르기·현재 위치가 함께 쓴다. 실제 API 모드에서만 A04 를 부른다.
+ * 지도 클릭·지도에서 선택·길게 누르기·현재 위치·주소 검색이 함께 쓴다. 실제 API 모드에서만 A04 를 부른다.
+ * 위치의 주소(pinAddress)는 검색으로 고른 주소를 쓰고, 없으면 카카오 좌표→주소 변환으로 얻는다(SCRUM-94).
+ * 얻지 못하면 `행정동명 선택 위치`로 둔다. label 은 검색 후보로 고른 관심 상권 이름이다.
  */
 export async function lookupRegion(
   base: Neighborhood,
   pin: Point,
-  resolve: Resolver = defaultResolver(),
+  {
+    address,
+    label,
+    resolve = defaultResolver(),
+    reverse = defaultReverser(),
+  }: { address?: string; label?: string; resolve?: Resolver; reverse?: Reverser } = {},
 ): Promise<RegionLookup> {
   const { lat, lng } = mapPointToLatLng(pin, base);
+  const pinAddress = address ? Promise.resolve(address) : reverse(lat, lng).catch(() => null);
   let region: RegionResolve;
   try {
     region = await resolve(lat, lng);
@@ -66,7 +87,27 @@ export async function lookupRegion(
   }
   if (!region.supported) return { kind: "outside" };
   if (!region.dong_name || !region.gu_name) return { kind: "failed" };
-  return { kind: "found", neighborhood: withRegion(base, { dongName: region.dong_name, guName: region.gu_name }) };
+  const neighborhood = withRegion(base, { dongName: region.dong_name, guName: region.gu_name });
+  return {
+    kind: "found",
+    neighborhood: {
+      ...neighborhood,
+      pinAddress: (await pinAddress) ?? fallbackPinAddress(neighborhood),
+      // 지도에서 다시 고르면 이전 검색 이름을 지운다
+      pinLabel: label,
+    },
+  };
+}
+
+/** 관심 상권에 보여 줄 이름. 검색으로 고른 이름이 있으면 그것, 없으면 행정동 이름 */
+export function areaLabel(neighborhood: Pick<Neighborhood, "shortName" | "pinLabel">): string {
+  return neighborhood.pinLabel ?? neighborhood.shortName;
+}
+
+/** 검색 후보의 관심 상권 이름. 상호는 상호명, 주소는 `서울 OO구`를 뗀 주소 */
+export function candidateLabel(item: { kind: "address" | "place"; name?: string; address: string }): string {
+  if (item.kind === "place" && item.name) return item.name;
+  return item.address.replace(/^서울(특별시)?\s+\S+구\s+/, "") || item.address;
 }
 
 export const OUTSIDE_REGION_MESSAGE = "서울 밖은 아직 분석할 수 없어요. 서울 안에서 골라 주세요.";

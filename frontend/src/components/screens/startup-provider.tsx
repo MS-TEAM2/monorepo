@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useSyncExter
 import { buildDongSummary, buildSurvival, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
-import { withRegion } from "@/lib/map-region";
+import { fallbackPinAddress, withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
 import { getSessionStatus } from "@/lib/session";
 import {
@@ -130,6 +130,8 @@ function toSaved(selection: Selection): StartupSelection {
     pin: selection.pinCenter,
     dongName: selection.neighborhood.shortName,
     guName: selection.neighborhood.gu,
+    ...(selection.neighborhood.pinAddress ? { address: selection.neighborhood.pinAddress } : {}),
+    ...(selection.neighborhood.pinLabel ? { label: selection.neighborhood.pinLabel } : {}),
   };
 }
 
@@ -194,10 +196,18 @@ function buildReport(selection: Selection, formState: FormState, rentMan: number
 function selectionFrom(parsed: StartupSelection): Selection | null {
   const sample = NEIGHBORHOODS.find((n) => n.dongCode === parsed.dongCode);
   // 지도에서 고른 행정동 이름이 있으면 예시 동 데이터에 그 이름을 입힌다 (SCRUM-219)
-  const neighborhood =
+  const named =
     sample && parsed.dongName && parsed.guName
       ? withRegion(sample, { dongName: parsed.dongName, guName: parsed.guName })
       : sample;
+  // 고른 위치의 주소도 되살린다 (SCRUM-94)
+  const neighborhood = named
+    ? {
+        ...named,
+        ...(parsed.address ? { pinAddress: parsed.address } : {}),
+        ...(parsed.label ? { pinLabel: parsed.label } : {}),
+      }
+    : named;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
   if (!neighborhood || !category) return null;
   const categories = (parsed.categoryIds ?? [])
@@ -313,7 +323,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         // 로그인한 사용자의 진단은 분석기록에 남긴다 (예시 화면이라 이 브라우저에만, lib/my-report)
         if (options?.record && getSessionStatus() === "logged_in") {
           recordDiagnosis({
-            address: `${neighborhood.name} 선택 위치`,
+            address: neighborhood.pinAddress ?? fallbackPinAddress(neighborhood),
             category_id: category.id,
             dong_name: neighborhood.shortName,
             snapshot: { selection: toSaved(selection), form: formState, rentMan: rent },

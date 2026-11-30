@@ -23,6 +23,10 @@ export type Neighborhood = {
   gu: string;
   shortName: string;
   addr: string;
+  /** 지도·검색으로 고른 위치의 주소 (카카오, 없으면 `행정동명 선택 위치`). 예시 동을 그대로 고르면 없다 (SCRUM-94) */
+  pinAddress?: string;
+  /** 검색 후보를 골라 정한 관심 상권 이름 (상호명이나 짧은 주소). 지도에서 고르면 없다 (SCRUM-94) */
+  pinLabel?: string;
   tag: string;
   lat: number;
   lng: number;

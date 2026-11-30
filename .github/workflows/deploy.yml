@@ -38,6 +38,8 @@ jobs:
           NEXT_PUBLIC_AUTH_MODE: live
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
           NEXT_PUBLIC_NAVER_MAP_CLIENT_ID: ${{ vars.NAVER_MAP_CLIENT_ID }}
+          # 카카오 주소·상호 검색(services 라이브러리만). 브라우저에 노출되는 JavaScript 키이며 카카오 콘솔에 웹 도메인을 등록해 제한한다 (SCRUM-94)
+          NEXT_PUBLIC_KAKAO_JS_KEY: ${{ vars.KAKAO_JS_KEY }}
       - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
