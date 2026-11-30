@@ -122,8 +122,15 @@ export function ExploreScreen() {
         radiusStats={s.radiusStats}
         layers={layers}
         pinMovable={picking || layers.stores}
-        onGoDiagnose={() => go("diagnose")}
-        onGoContract={() => go("contract")}
+        // 상권 요약에서 보고 있던 업종으로 진단·계약서를 채운다 (업종을 여러 개 골랐을 때 SCRUM-212)
+        onGoDiagnose={(category) => {
+          s.setCategory(category);
+          go("diagnose");
+        }}
+        onGoContract={(category) => {
+          s.setCategory(category);
+          go("contract");
+        }}
         dongLocked={session !== "logged_in"}
         // 선택값은 StartupProvider 가 탭 저장소에 두므로 지금 화면 주소만 기억하면 된다
         onLogin={() => router.push(loginRequiredHref(pathname))}
