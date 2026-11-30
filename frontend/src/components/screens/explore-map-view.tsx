@@ -58,6 +58,8 @@ type ExploreMapViewProps = {
   dongLocked?: boolean;
   /** 잠긴 행정동 지표를 보려고 로그인하러 간다. 로그인 후 지금 선택값으로 돌아온다 */
   onLogin?: () => void;
+  /** 바뀌면 접어 둔 상권 요약 창을 펼치고 다시 올라오게 한다. 분석하기를 누를 때마다 바뀐다 (SCRUM-213) */
+  summaryKey?: number;
 };
 
 /**
@@ -82,6 +84,7 @@ export function ExploreMapView({
   onGoContract,
   dongLocked = false,
   onLogin,
+  summaryKey = 0,
 }: ExploreMapViewProps) {
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -134,6 +137,11 @@ export function ExploreMapView({
     );
   const [listOpen, setListOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(true);
+  const [seenSummaryKey, setSeenSummaryKey] = useState(summaryKey);
+  if (seenSummaryKey !== summaryKey) {
+    setSeenSummaryKey(summaryKey);
+    setSummaryOpen(true);
+  }
   const radiusPx = radiusM * MAP_SCALE;
   const clientId = naverMapClientId();
   const [naverFailed, setNaverFailed] = useState(false);
@@ -605,7 +613,10 @@ export function ExploreMapView({
             </div>
           )}
           {layers.summary && (
-            <div className="absolute z-20 left-2.5 right-2.5 bottom-2.5 md:right-auto md:left-4 md:bottom-4 md:w-[440px] md:max-w-[calc(100%-32px)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300">
+            <div
+              key={summaryKey}
+              className="absolute z-20 left-2.5 right-2.5 bottom-2.5 md:right-auto md:left-4 md:bottom-4 md:w-[440px] md:max-w-[calc(100%-32px)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
+            >
               <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-lifted">
                 <button
                   type="button"
