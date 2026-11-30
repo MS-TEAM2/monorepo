@@ -3,12 +3,14 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import NoReturn
 
 from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import UserSession
+from app.config import settings
 from app.contracts.models import Contract, ContractFile
 from app.diagnoses.models import Diagnosis
 from app.errors import AppError
@@ -23,7 +25,7 @@ async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
     try:
         user = (
             await db.execute(
-                select(User.provider, User.created_at).where(
+                select(User.provider, User.terms_version, User.created_at).where(
                     User.id == user_id, User.deletion_requested_at.is_(None)
                 )
             )
@@ -34,7 +36,18 @@ async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
     if user is None:
         # 인증한 뒤에 탈퇴한 경우다.
         raise AppError(401, "unauthorized", "로그인이 만료됐습니다", {"WWW-Authenticate": "Bearer"})
-    return MeResponse(id=user_id, provider=user.provider, created_at=user.created_at)
+    return MeResponse(
+        id=user_id,
+        provider=user.provider,
+        # 설정 목록의 마지막 값이 현재 약관 버전이다.
+        terms_agreed=user.terms_version == settings.terms_versions[-1],
+        created_at=user.created_at,
+    )
+
+
+async def agree_terms() -> NoReturn:
+    # A34의 동의 기록은 SCRUM-210에서 채운다.
+    raise AppError(503, "service_unavailable", "약관 동의를 아직 처리할 수 없습니다")
 
 
 async def delete_me(db: AsyncSession, store: TempFileStore, user_id: uuid.UUID) -> bool:
