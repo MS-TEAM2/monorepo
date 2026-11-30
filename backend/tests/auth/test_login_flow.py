@@ -255,6 +255,22 @@ def test_start_makes_new_state_and_nonce_each_time(client):
 
 
 @BOTH
+@pytest.mark.parametrize("client_type", ["web", "app"])
+def test_start_without_terms_version_logs_in_unagreed(
+    client, store, providers, provider, client_type
+):
+    """새 웹은 `terms_version` 없이 시작하고, 동의는 로그인 뒤 A34에서 받는다."""
+    state = begin(client, providers, provider, client=client_type, terms_version=None)
+    [row] = store.attempts.values()
+    assert row["terms_version"] is None
+
+    _, query = location(callback(client, provider, state=state, code="provider-code"))
+
+    assert set(query) == {"code"}
+    assert store.users[(provider, SUBJECT)] == {"terms_version": None}
+
+
+@BOTH
 def test_released_app_request_with_terms_version_still_works(client, store, provider):
     """이미 배포된 앱은 A26에 `terms_version`을 계속 보낸다."""
     url, _ = location(start(client, provider, client="app"))
@@ -271,7 +287,6 @@ def test_released_app_request_with_terms_version_still_works(client, store, prov
         ({"code_challenge": "short"}, "invalid_request"),
         ({"code_challenge": "!" * 43}, "invalid_request"),
         ({"code_challenge": CHALLENGE + "\n"}, "invalid_request"),
-        ({"terms_version": None}, "invalid_request"),
         ({"terms_version": ""}, "invalid_request"),
         ({"terms_version": "old"}, "terms_outdated"),
     ],

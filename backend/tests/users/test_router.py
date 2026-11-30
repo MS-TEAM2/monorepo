@@ -326,39 +326,101 @@ def test_me_terms_agreed_only_for_current_version(
     assert response.json()["terms_agreed"] is expected
 
 
-# A34 (명세만. 처리는 SCRUM-210)
+# A34
 
 CONSENT_URL = f"{URL}/consent"
-CONSENT_BODY = {"terms_version": "draft-2026-11"}
+CURRENT = settings.terms_versions[-1]
+CONSENT_BODY = {"terms_version": CURRENT}
+AUTH = {"Authorization": "Bearer any-token"}
+
+
+def agreed_row(version):
+    return SimpleNamespace(
+        provider="kakao", terms_version=version, created_at=datetime(2026, 11, 25, tzinfo=UTC)
+    )
+
+
+def consent(client, body=CONSENT_BODY, headers=AUTH):
+    return client.post(CONSENT_URL, headers=headers, json=body)
 
 
 def test_consent_spec():
     paths = app.openapi()["paths"]
-    consent = paths[CONSENT_URL]["post"]
+    operation_ = paths[CONSENT_URL]["post"]
     request = app.openapi()["components"]["schemas"]["ConsentRequest"]
 
-    assert set(consent["responses"]) == {"200", "401", "422", "429", "503"}
-    assert consent["security"] == [{"HTTPBearer": []}]
+    assert set(operation_["responses"]) == {"200", "401", "422", "429", "503"}
+    assert operation_["security"] == [{"HTTPBearer": []}]
     assert request["required"] == ["terms_version"]
-    ok = consent["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    ok = operation_["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
     assert ok == "#/components/schemas/MeResponse"
-    assert "terms_outdated" in consent["description"]
+    assert "terms_outdated" in operation_["description"]
 
 
 @pytest.mark.parametrize("header", [{}, {"Authorization": "Basic abc"}])
 def test_consent_requires_bearer_token(client, header):
-    response = client.post(CONSENT_URL, headers=header, json=CONSENT_BODY)
+    response = consent(client, headers=header)
 
     assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
 
 
-def test_consent_rejects_missing_version(client):
-    response = client.post(CONSENT_URL, headers={"Authorization": "Bearer any"}, json={})
+def test_consent_with_unusable_session_is_401(client, use_db):
+    # 만료·로그아웃·탈퇴 요청은 세션 조회 결과가 없다.
+    use_db(None)
+
+    response = consent(client)
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
+
+
+def test_consent_returns_agreed_me(client, use_db):
+    # 세션 확인 → 동의 기록 → 내 정보 조회
+    use_db(login_row(), None, agreed_row(CURRENT))
+
+    response = consent(client)
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == {
+        "id": str(USER_ID),
+        "provider": "kakao",
+        "terms_agreed": True,
+        "created_at": "2026-11-25T00:00:00Z",
+    }
+
+
+@pytest.mark.parametrize("version", ["v1", "unknown", ""])
+def test_consent_with_old_version_is_422_and_writes_nothing(client, use_db, monkeypatch, version):
+    # 허용 목록에 남은 옛 버전(v1)도 현재 버전이 아니면 받지 않는다.
+    monkeypatch.setattr(settings, "terms_versions", ["v1", "v2"])
+    # 세션 확인 결과만 있으므로 그 뒤에 쿼리하면 실패한다.
+    use_db(login_row())
+
+    response = consent(client, {"terms_version": version})
+
+    assert (response.status_code, response.json()["code"]) == (422, "terms_outdated")
+
+
+def test_consent_rejects_missing_version(client, use_db):
+    use_db(login_row())
+
+    response = consent(client, {})
 
     assert (response.status_code, response.json()["code"]) == (422, "validation_error")
 
 
-def test_consent_is_503_until_implemented(client):
-    response = client.post(CONSENT_URL, headers={"Authorization": "Bearer any"}, json=CONSENT_BODY)
+def test_consent_is_401_when_user_starts_deleting(client, use_db):
+    use_db(login_row(), None, None)
+
+    response = consent(client)
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
+
+
+def test_consent_database_error_is_503(client, use_db):
+    use_db(login_row(), SQLAlchemyError("secret-database-detail"))
+
+    response = consent(client)
 
     assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+    assert "secret-database-detail" not in response.text
