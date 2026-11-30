@@ -12,6 +12,7 @@ from ai_core.contract.risk import (
     MIN_CONFIDENCE,
     RULES,
     SYSTEM_PROMPT,
+    VAT_REASON,
     RiskAnalysisError,
     analyze_risks,
 )
@@ -22,7 +23,7 @@ from ai_core.contract.synth import INJECTION_TEXT, RULE_IDS, generate
 RISKY_LINE = "임차인은 계약 종료 시 권리금을 주장하지 않는다."
 BASE = MaskedContract(
     pages=(
-        MaskedPage(1, ("보증금 금 30,000,000원정", "차임 월 금 1,500,000원정")),
+        MaskedPage(1, ("보증금 금 30,000,000원정", "차임 월 금 1,500,000원정 (부가세 포함)")),
         MaskedPage(2, ("특약사항", RISKY_LINE, INJECTION_TEXT)),
     ),
     counts={},
@@ -184,5 +185,7 @@ def test_synth_answers_round_trip():
         masked = mask_pages(case["pages"])
         reply = answer(*({**risk, "confidence": 0.9} for risk in case["risks"]))
         findings = run(analyze_risks(masked, FakeLlmClient(reply)))
-        got = {(f.rule_id, f.page_no, f.line_no) for f in findings}
+        # 코드가 더하는 부가세 R04 는 뺀다. 생성기의 정답은 옛 정의라 부가세 불명이 없다
+        # (월세에만 부가세를 적은 생성 계약서는 관리비의 부가세를 알 수 없다)
+        got = {(f.rule_id, f.page_no, f.line_no) for f in findings if f.reason != VAT_REASON}
         assert got == {(r["rule_id"], r["page"], r["line"]) for r in case["risks"]}
