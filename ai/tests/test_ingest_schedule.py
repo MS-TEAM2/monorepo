@@ -14,6 +14,7 @@ import pytest
 from ai_core.ingest import schedule
 from ai_core.ingest.area_stats import SourceError
 from ai_core.ingest.licenses import FetchError
+from ai_core.ingest.load import LoadSummary
 
 ENGINE = object()
 
@@ -131,7 +132,7 @@ def daily(monkeypatch):
 
     def load(engine, source, result):
         loaded.append(source.dataset)
-        return types.SimpleNamespace(run_id=uuid.uuid4(), rows=1)
+        return LoadSummary(uuid.uuid4(), 1, 0, 0)  # 실제 반환 형식 그대로
 
     monkeypatch.setattr(schedule, "load_stores", load)
     return state
