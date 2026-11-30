@@ -158,8 +158,29 @@ export type RiskClause = {
   question: string;
 };
 
+/** 입력 칸 종류. 없으면 numeric 에 따라 숫자·글자 칸이다 */
+export type ContractFieldKind = "date" | "vat" | "termination" | "restoration";
+
+export type YesNo = "" | "yes" | "no";
+
+/** 중도해지·원상복구의 나머지 항목 (A17 객체 값). 입력 칸의 글자 그대로 둔다 */
+export type ContractFieldDetail = {
+  allowed?: YesNo;
+  noticeMonths?: string;
+  coversRent?: YesNo;
+  scope?: string;
+};
+
 export type ContractField = {
   key: string;
+  kind?: ContractFieldKind;
+  /** 근거가 있는 쪽 (A16 page_no) */
+  page?: number | null;
+  /** 신뢰도 정보가 없으면 true */
+  confUnknown?: boolean;
+  /** 서버가 값을 비워 보내 직접 입력해야 하면 true (A16) */
+  needsInput?: boolean;
+  detail?: ContractFieldDetail;
   label: string;
   unit: string;
   numeric: boolean;

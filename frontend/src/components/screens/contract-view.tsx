@@ -1,17 +1,30 @@
 "use client";
 
 import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark, Scale } from "lucide-react";
-import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import { Reveal, useCountUp } from "@/components/motion";
-import { CheckCircle } from "@/components/screens/check-circle";
+import { ContractPreview } from "@/components/screens/contract-preview";
+import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
-import { INC, NumberField, type Increment } from "@/components/screens/number-field";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
 import { StepProgress } from "@/components/screens/step-progress";
+import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
+import { isMockMode } from "@/lib/api/mock";
+import { categoryLabel } from "@/lib/categories";
+import {
+  appliedFromFields,
+  buildTermsRequest,
+  contractPeriod,
+  diagnosisHeadline,
+  formatPeriod,
+  penaltyOverlap,
+  penaltySummary,
+} from "@/lib/contract-terms";
+import type { ContractDraft } from "@/lib/contract-upload";
 import { calcLoss, calcProfit, formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import { POLICIES, RISK_CLAUSES, createContractFields } from "@/lib/mock/startup/data";
 import type {
@@ -27,25 +40,14 @@ import { parseContractQuery } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 const STAGES: readonly ContractStage[] = ["upload", "review", "result"];
-const STAGE_LABELS = ["계약서 올리기", "조건 확인", "반영 결과"] as const;
 const STAGE_TITLES: Record<ContractStage, string> = {
   upload: "계약서를 올려 주세요",
   review: "뽑아낸 조건을 확인해 주세요",
   result: "계약서 조건을 반영했어요",
 };
-const LOW_CONFIDENCE = 0.7;
-
-/** 계약서 항목별 더하기 버튼 */
-const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
-  deposit: INC.largeMan,
-  rent: INC.monthlyMan,
-  mgmt: INC.monthlyMan,
-  term: INC.months,
-  raise: INC.pct,
-  restore: INC.largeMan,
-};
-
 const noSubscribe = () => () => {};
+/** 진단 입력에는 계약 기간이 없어 비교표에서 가정하는 값 */
+const ASSUMED_TERM_MONTHS = 24;
 
 type ContractViewProps = {
   neighborhood: Neighborhood;
@@ -56,6 +58,9 @@ type ContractViewProps = {
   setContractStage: (stage: ContractStage) => void;
   contractFields: ContractField[];
   setContractFields: (update: ContractField[] | ((previous: ContractField[]) => ContractField[])) => void;
+  /** 올리기에서 넘긴 파일과 연결 진단. 분석기록에서 열었으면 null */
+  contractDraft: ContractDraft | null;
+  setContractDraft: (draft: ContractDraft) => void;
   appliedContract: AppliedContract | null;
   setAppliedContract: (contract: AppliedContract | null) => void;
   onGoReport: () => void;
@@ -73,6 +78,8 @@ export function ContractView({
   setContractStage,
   contractFields,
   setContractFields,
+  contractDraft,
+  setContractDraft,
   appliedContract,
   setAppliedContract,
   onGoReport,
@@ -100,11 +107,16 @@ export function ContractView({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // 서버 분석 결과(A16)를 연결하기 전이라 조건·특약은 예시 계약서의 값이다
-  const showExample = () => {
+  // 이 화면의 조건·특약·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다
+  const showExample = (draft: ContractDraft) => {
     setContractFields(createContractFields());
+    setContractDraft(draft);
+    setReviewError("");
     goStage("review");
   };
+
+  const diagnosis = useContractDiagnosis(contractStage === "upload" ? null : (contractDraft?.diagnosisId ?? null));
+  const headline = contractDraft ? diagnosisHeadline(diagnosis) : "분석기록에서 다시 연 결과예요";
 
   const baseParams = useMemo(() => buildCostParams(null), [buildCostParams]);
   const contractParams = useMemo<CostParams>(() => {
@@ -123,9 +135,7 @@ export function ContractView({
         appliedContract.term !== undefined
           ? Math.max(0, Number(appliedContract.term) - baseParams.exitMonth)
           : baseParams.remainingObligationMonths,
-      penaltyOverlapsRent:
-        (appliedContract.penalty !== undefined && String(appliedContract.penalty).includes("잔여")) ||
-        baseParams.penaltyOverlapsRent,
+      penaltyOverlapsRent: penaltyOverlap(appliedContract, baseParams.penaltyOverlapsRent),
       restorationKrw: toKrw(appliedContract.restore, baseParams.restorationKrw),
     };
   }, [baseParams, appliedContract]);
@@ -134,12 +144,11 @@ export function ContractView({
   const baseLoss = useMemo(() => calcLoss(baseParams), [baseParams]);
   const contractLoss = useMemo(() => calcLoss(contractParams), [contractParams]);
 
-  const brokerQuestions = useMemo(
-    () =>
-      `[예시 데이터 · 계약 전 중개사 확인 질문 · ${neighborhood.addr} · ${category.label}]\n` +
-      RISK_CLAUSES.map((clause, index) => `${index + 1}. (${clause.title}) ${clause.question}`).join("\n"),
-    [neighborhood.addr, category.label],
-  );
+  const questionTarget =
+    diagnosis.kind === "ready" ? ` · ${diagnosis.address} · ${categoryLabel(diagnosis.categoryId)}` : "";
+  const brokerQuestions =
+    `[예시 데이터 · 계약 전 중개사 확인 질문${questionTarget}]\n` +
+    RISK_CLAUSES.map((clause, index) => `${index + 1}. (${clause.title}) ${clause.question}`).join("\n");
   const copyQuestions = async () => {
     try {
       if (!navigator.clipboard) throw Error("Clipboard unavailable");
@@ -151,36 +160,33 @@ export function ContractView({
     }
   };
 
-  const updateField = (index: number, patch: Partial<ContractField>) => {
-    setContractFields((fields) => fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
-    setReviewError("");
-  };
-  const confirmedCount = contractFields.filter((f) => f.ok && String(f.input ?? "").trim() !== "").length;
-
   const applyContract = () => {
-    const applied: AppliedContract = {};
-    contractFields.forEach((field) => {
-      const value = String(field.input ?? "").trim();
-      if (field.ok && value !== "") applied[field.key] = field.numeric ? Math.max(0, Number(value)) : value;
-    });
-    if (Object.keys(applied).length === 0) {
-      setReviewError("손익에 반영할 조건의 '이 값 확인함'을 하나 이상 체크해 주세요.");
+    // 예시 계약서도 서버(A17)와 같은 필수 조건·값 검사를 한다
+    const { error } = buildTermsRequest(contractFields);
+    if (error) {
+      setReviewError(error);
       return;
     }
-    setAppliedContract(applied);
+    setAppliedContract(appliedFromFields(contractFields));
     goStage("result");
   };
+
+  const appliedPeriod =
+    typeof appliedContract?.start === "string" && typeof appliedContract.end === "string"
+      ? contractPeriod(appliedContract.start, appliedContract.end)
+      : null;
+  const appliedTerm = appliedPeriod
+    ? `${formatPeriod(appliedPeriod)} (${appliedContract?.start} ~ ${appliedContract?.end})`
+    : appliedContract?.term !== undefined
+      ? `${appliedContract.term}개월`
+      : undefined;
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <PageIntro
         eyebrow="계약서 검토"
         title={STAGE_TITLES[contractStage]}
-        description={
-          contractStage === "upload"
-            ? "사진이나 PDF로 올려 주세요"
-            : `${neighborhood.name} · ${category.label} 진단 기준`
-        }
+        description={contractStage === "upload" ? "사진이나 PDF로 올려 주세요" : headline}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
           <button
@@ -193,11 +199,12 @@ export function ContractView({
         }
       />
 
-      <StepProgress labels={STAGE_LABELS} step={stageIndex} />
+      <StepProgress labels={CONTRACT_STAGE_LABELS} step={stageIndex} />
 
       {contractStage !== "upload" && (
         <SampleDataNotice>
-          올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요. 판단에 쓰지 마세요.
+          올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
+          {contractDraft?.diagnosisId && isMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
         </SampleDataNotice>
       )}
 
@@ -206,121 +213,36 @@ export function ContractView({
           key="upload"
           className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
-          <ContractUpload key={search} diagnosisId={diagnosisId} onShowExample={showExample} />
+          <ContractUpload
+            key={search}
+            diagnosisId={diagnosisId}
+            onShowExample={showExample}
+            onAccepted={setContractDraft}
+          />
         </section>
       )}
 
       {contractStage === "review" && (
-        <section
-          key="review"
-          className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
-        >
-          <MascotTip>
-            신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 채운 뒤 <strong className="font-bold">이 값 확인함</strong>을
-            체크한 조건만 손익에 반영해요.
-          </MascotTip>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                setContractFields((fields) =>
-                  fields.map((field) => ({ ...field, ok: String(field.input ?? "").trim() !== "" })),
-                );
+        <>
+          <ContractPreview source="example" files={contractDraft?.files ?? []} />
+          <section
+            key="review"
+            className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
+          >
+            <ContractTermsForm
+              fields={contractFields}
+              onChange={(update) => {
+                setContractFields(update);
                 setReviewError("");
               }}
-              className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
-            >
-              값 있는 항목 모두 확인
-            </button>
-          </div>
-
-          <ul className="space-y-3">
-            {contractFields.map((field, index) => {
-              const low = field.conf < LOW_CONFIDENCE;
-              const badge = (
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-xs font-bold tabular-nums",
-                    low ? "bg-warning-soft text-warning-700" : "bg-success-soft text-success-700",
-                  )}
-                >
-                  신뢰도 {Math.round(field.conf * 100)}%{low ? " · 직접 입력" : ""}
-                </span>
-              );
-              const confirm = (
-                <ConfirmCheck checked={field.ok} onChange={(checked) => updateField(index, { ok: checked })} />
-              );
-              return (
-                <Reveal
-                  as="li"
-                  key={field.key}
-                  delay={index * 50}
-                  className={cn(
-                    "rounded-2xl border p-4",
-                    low ? "border-warning-line bg-warning-soft" : field.ok ? "border-success-line" : "border-border",
-                  )}
-                >
-                  {field.numeric ? (
-                    <NumberField
-                      label={field.label}
-                      unit={field.unit}
-                      value={field.input}
-                      onChange={(value) => updateField(index, { input: value })}
-                      badge={badge}
-                      increments={FIELD_INCREMENTS[field.key]}
-                      placeholder={low ? "원문 보고 입력" : undefined}
-                      hint={`원문: “${field.src}”`}
-                    >
-                      {confirm}
-                    </NumberField>
-                  ) : (
-                    <TextField
-                      label={field.label}
-                      value={field.input}
-                      onChange={(value) => updateField(index, { input: value })}
-                      badge={badge}
-                      placeholder={low ? "원문 보고 입력" : undefined}
-                      hint={`원문: “${field.src}”`}
-                    >
-                      {confirm}
-                    </TextField>
-                  )}
-                </Reveal>
-              );
-            })}
-          </ul>
-
-          {reviewError && (
-            <p className="rounded-2xl border border-destructive-line bg-destructive-soft px-4 py-3 text-sm font-semibold text-destructive-700">
-              {reviewError}
-            </p>
-          )}
-
-          <div className="space-y-2">
-            <p className="text-right text-sm text-ink-500 tabular-nums">
-              {contractFields.length}개 중 <strong className="text-primary">{confirmedCount}개</strong> 반영 준비
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => goStage("upload")}
-                className="flex min-h-12 items-center justify-center gap-1 rounded-2xl border border-input bg-card px-4 font-bold text-ink-600"
-              >
-                <ChevronLeft className="size-5" aria-hidden="true" />
-                이전
-              </button>
-              <button
-                type="button"
-                onClick={applyContract}
-                className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-              >
-                <ClipboardCheck className="size-4" aria-hidden="true" />
-                확인한 조건 반영하기
-              </button>
-            </div>
-          </div>
-        </section>
+              error={reviewError}
+              submitLabel="확인한 조건 반영하기"
+              onSubmit={applyContract}
+              backLabel="이전"
+              onBack={() => goStage("upload")}
+            />
+          </section>
+        </>
       )}
 
       {contractStage === "result" && appliedContract && (
@@ -358,14 +280,18 @@ export function ContractView({
             </ul>
             {contractParams.penaltyOverlapsRent && (
               <p className="text-right text-xs text-ink-500">
-                계약서의 “잔여 기간 차임 전액 위약금”은 남은 월세와 같은 돈이라 한 번만 더했어요. 인상률은 2년 차부터
-                반영해요.
+                위약금과 남은 월세는 겹치는 부담으로 보고 큰 값만 더했어요. 인상률은 2년 차부터 반영해요.
               </p>
             )}
           </section>
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
             <h2 className="font-extrabold text-foreground">내 입력과 계약서 조건 비교</h2>
+            <p className="text-xs text-ink-500">
+              ‘내 입력’과 위의 손익은 지금 화면의 입력값({neighborhood.name} · {category.label}) 기준이에요. 연결한
+              진단의 값으로 계산한 것이 아니에요.
+              {typeof appliedContract.penalty === "number" && " 위약금 금액은 이 손익 계산에 넣지 않았어요."}
+            </p>
             <ul className="divide-y divide-border">
               {[
                 compareMan("보증금", Number(formState.depositMan) || 0, appliedContract.deposit),
@@ -373,15 +299,11 @@ export function ContractView({
                 compareMan("월 관리비", Number(formState.maintenanceMan) || 0, appliedContract.mgmt),
                 compareText("월세 부가세", formState.rentVatSeparate ? "별도" : "포함", appliedContract.vat),
                 compareNumber("연 인상률", Number(formState.annualEscalationPct) || 0, appliedContract.raise, "%"),
-                compareText(
-                  "계약 기간",
-                  "24개월 (가정)",
-                  appliedContract.term !== undefined ? `${appliedContract.term}개월` : undefined,
-                ),
+                comparePeriod(appliedTerm, appliedContract.term, appliedPeriod?.days ?? 0),
                 compareText(
                   "중도해지 위약금",
                   formatManAmount(Number(formState.penaltyMan) || 0),
-                  appliedContract.penalty,
+                  penaltySummary(appliedContract),
                 ),
                 compareMan("원상복구비", Number(formState.restorationMan) || 0, appliedContract.restore),
               ].map((row) => (
@@ -624,66 +546,16 @@ function compareNumber(label: string, mine: number, contract: number | string | 
   };
 }
 
+/** 계약 기간은 날짜가 붙은 글자가 아니라 개월 수로 비교한다. 내 입력은 24개월 가정이다 */
+function comparePeriod(contract: string | undefined, months: number | string | undefined, days: number): CompareRow {
+  const row = { label: "계약 기간", mine: `${ASSUMED_TERM_MONTHS}개월 (가정)` };
+  if (contract === undefined) return { ...row, changed: false };
+  const changed = Number(months) !== ASSUMED_TERM_MONTHS || days !== 0;
+  return { ...row, contract, diff: changed ? "다름" : "같음", changed };
+}
+
 function compareText(label: string, mine: string, contract: number | string | undefined): CompareRow {
   if (contract === undefined || contract === "") return { label, mine, changed: false };
   const changed = String(contract) !== mine;
   return { label, mine, contract: String(contract), diff: changed ? "다름" : "같음", changed };
-}
-
-/** 칸 아래 오른쪽의 "이 값 확인함" 체크 */
-function ConfirmCheck({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
-      <CheckCircle checked={checked} />
-      <span className={cn("text-sm font-bold", checked ? "text-primary" : "text-ink-600")}>이 값 확인함</span>
-    </label>
-  );
-}
-
-/** 글자 조건(부가세, 위약금 등) 입력 칸. NumberField와 같은 모양이다. */
-function TextField({
-  label,
-  value,
-  onChange,
-  badge,
-  placeholder,
-  hint,
-  children,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  badge?: ReactNode;
-  placeholder?: string;
-  hint?: string;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  const hintId = `${id}-hint`;
-  return (
-    <div>
-      <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-1.5">
-        <label htmlFor={id} className="text-base font-bold text-ink-700">
-          {label}
-        </label>
-        {badge}
-      </div>
-      <input
-        id={id}
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        aria-describedby={hint ? hintId : undefined}
-        className="h-12 w-full rounded-2xl border border-line-strong bg-secondary px-4 text-right text-base font-bold text-foreground placeholder:font-medium placeholder:text-ink-300 focus:border-brand-light focus:outline-none"
-      />
-      {hint && (
-        <p id={hintId} className="mt-1.5 text-right text-xs text-ink-400">
-          {hint}
-        </p>
-      )}
-      {children && <div className="text-right">{children}</div>}
-    </div>
-  );
 }

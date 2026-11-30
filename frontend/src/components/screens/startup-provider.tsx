@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useSyncExter
 
 import { buildDongSummary, buildSurvival, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import type { ContractDraft } from "@/lib/contract-upload";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
 import { getSessionStatus } from "@/lib/session";
 import {
@@ -74,6 +75,9 @@ export type StartupState = {
   setContractStage: (stage: ContractStage) => void;
   contractFields: ContractField[];
   setContractFields: Setter<ContractField[]>;
+  /** 올리기에서 넘긴 파일과 연결 진단. 저장하지 않는다. 분석기록에서 열었으면 null */
+  contractDraft: ContractDraft | null;
+  setContractDraft: (draft: ContractDraft | null) => void;
   appliedContract: AppliedContract | null;
   setAppliedContract: (contract: AppliedContract | null) => void;
   resetAll: () => void;
@@ -229,6 +233,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [contractStage, setContractStage] = useState<ContractStage>("upload");
   const [contractFields, setContractFields] = useState<ContractField[]>([]);
   const [appliedContract, setAppliedContract] = useState<AppliedContract | null>(null);
+  const [contractDraft, setContractDraft] = useState<ContractDraft | null>(null);
 
   const stores = useMemo(() => storesFor(neighborhood, categories), [neighborhood, categories]);
   const radiusStats = useMemo(() => radiusStatsFor(stores, pinCenter, radiusM), [stores, pinCenter, radiusM]);
@@ -320,13 +325,15 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setContractStage,
       contractFields,
       setContractFields,
+      contractDraft,
+      setContractDraft,
       appliedContract,
       setAppliedContract: (contract) => {
         setAppliedContract(contract);
         // 계약서 검토를 마쳐 손익에 반영하면 분석기록에 남긴다
         if (contract && getSessionStatus() === "logged_in") {
           recordContract("confirmed", {
-            // 서버 분석(A16) 연결 전에는 예시 계약서의 값이라 분석기록에 `예시 데이터`로 표시한다
+            // 이 상태에는 예시 계약서의 값만 담는다. 실제 계약(A16)은 이 브라우저에 저장하지 않는다
             sample: true,
             snapshot: {
               fields: contractFields,
@@ -340,6 +347,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setReport(null);
         setContractStage("upload");
         setContractFields([]);
+        setContractDraft(null);
         setAppliedContract(null);
         setUsedExample(false);
         setExampleConfirmed(false);
@@ -348,6 +356,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       openContract: (snapshot) => {
         if (snapshot.diagnosis) restoreDiagnosis(snapshot.diagnosis);
         setContractFields(snapshot.fields);
+        setContractDraft(null);
         setAppliedContract(snapshot.applied);
         setContractStage("result");
       },
@@ -363,6 +372,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       startNewContract: () => {
         setContractStage("upload");
         setContractFields([]);
+        setContractDraft(null);
         setAppliedContract(null);
       },
     }),
@@ -389,6 +399,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       initialRentMan,
       contractStage,
       contractFields,
+      contractDraft,
       appliedContract,
       selection,
       restoreDiagnosis,

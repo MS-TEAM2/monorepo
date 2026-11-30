@@ -13,6 +13,7 @@ import {
   INITIAL_PIN,
   NEIGHBORHOODS,
 } from "@/lib/mock/startup/data";
+import { appliedFromFields, upgradeContractFields } from "@/lib/contract-terms";
 import type { AppliedContract, ContractField, FormState } from "@/lib/mock/startup/types";
 import type { SessionStorageLike } from "@/lib/session";
 import { toSelection, type StartupSelection } from "@/lib/startup-selection";
@@ -308,16 +309,6 @@ export function sampleReports(now: Date = new Date()): MyReports {
   };
 }
 
-/** 손익에 반영할 계약 조건. 확인한 항목 중 값이 있는 것만 넣는다 (계약서 검토 화면의 반영 규칙과 같다) */
-export function appliedFromFields(fields: readonly ContractField[]): AppliedContract {
-  const applied: AppliedContract = {};
-  for (const field of fields) {
-    const value = String(field.input ?? "").trim();
-    if (field.ok && value !== "") applied[field.key] = field.numeric ? Math.max(0, Number(value)) : value;
-  }
-  return applied;
-}
-
 /**
  * 기록을 다시 열 때 쓸 진단 입력. 저장한 값이 있으면 그대로, 없으면(예전·예시 기록) 기록의 동·업종과 예시 입력값을 쓴다.
  * 동을 찾지 못하면 첫 예시 동으로 연다.
@@ -343,7 +334,8 @@ export function diagnosisSnapshotFor(record: DiagnosisRecord): DiagnosisSnapshot
 
 /** 계약서 기록을 다시 열 때 쓸 값. 저장한 값이 없으면 예시 계약서를 모두 확인한 것으로 연다 */
 export function contractSnapshotFor(record: ContractRecord, reports: MyReports): ContractSnapshot {
-  if (record.snapshot) return record.snapshot;
+  // 계약 기간(개월) 칸을 쓰던 예전 기록은 지금 칸 구성으로 바꿔 연다
+  if (record.snapshot) return { ...record.snapshot, fields: upgradeContractFields(record.snapshot.fields) };
   const fields = createContractFields().map((field) => ({
     ...field,
     ok: true,

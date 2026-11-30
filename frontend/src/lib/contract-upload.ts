@@ -15,6 +15,15 @@ export const MAX_PAGES = 10;
 
 export type UploadFile = { name: string; size: number; type: string };
 
+/** 올리기에서 조건 확인으로 넘기는 값. 파일은 미리보기용으로 메모리에만 둔다 (R10) */
+export type ContractDraft = {
+  files: readonly File[];
+  /** 연결한 진단. 연결 없이 올렸으면 null */
+  diagnosisId: string | null;
+  /** A15 가 접수한 계약. 예시 계약서면 null */
+  contractId: string | null;
+};
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))}KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
