@@ -10,6 +10,7 @@ import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
 import type { SelectedAddress } from "@/lib/address/select";
 import { matchSampleNeighborhood } from "@/lib/diagnose-location";
+import { REQUIRED_FIELDS, validateCostForm, type CostField } from "@/lib/diagnosis-costs";
 import { formatCount, formatManAmount } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { Category, DongSummary, FormState, Neighborhood, RadiusM, RadiusStats } from "@/lib/mock/startup/types";
@@ -54,6 +55,13 @@ const SALES_INC = [
   { label: "+500만원", amount: 500 },
 ] as const;
 const FIRST_PROFIT_PAGE = 1;
+/** 화면마다 검사하는 칸. 오류가 있으면 그 화면에서 다음으로 가지 않는다 */
+const PAGE_FIELDS: readonly (readonly CostField[])[] = [
+  ["areaM2"],
+  ["rentMan", "maintenanceMan", "depositMan"],
+  ["laborMan", "otherFixedMan", "variableCostRate", "expectedSalesMan"],
+  ["keyMoneyMan", "facilityCostMan"],
+];
 const OPERATING_PAGE = 2;
 
 /** S04 진단 입력. 생존진단·손익진단 탭과 3단계로 나눠 한 화면의 입력 칸을 줄인다. */
@@ -85,15 +93,21 @@ export function DiagnosisInputView({
   const matched = address ? matchSampleNeighborhood(address, NEIGHBORHOODS) : null;
   const locationBlocked = picking && (matched === null || pickedCategory === null);
 
-  const rentValue = Number(formState.rentMan);
-  const variableRate = Number(formState.variableCostRate);
-  const rentInvalid = formState.rentMan === "" || Number.isNaN(rentValue) || rentValue <= 0;
-  const variableInvalid =
-    formState.variableCostRate === "" || Number.isNaN(variableRate) || variableRate < 0 || variableRate > 95;
+  // 검증 규칙은 lib/diagnosis-costs (기획서 S04). 빈 필수 칸은 칸 아래가 아니라 다음 버튼 아래에 모아 알린다
+  const errors = validateCostForm(formState);
+  const fieldError = (key: CostField) => (formState[key].trim() === "" ? undefined : errors[key]);
   const exampleUnconfirmed = usedExample && !exampleConfirmed;
+  const pageInvalid = PAGE_FIELDS.map((fields) => fields.some((key) => errors[key] !== undefined));
+  // 빈 필수 칸이 있으면 다음 버튼 아래에 한 줄로 알린다. 어느 칸인지는 `필수` 표시로 보인다
+  const hasMissing = (PAGE_FIELDS[page] ?? []).some((key) => key in REQUIRED_FIELDS && formState[key].trim() === "");
 
-  const pageBlocked = [locationBlocked, rentInvalid, variableInvalid || exampleUnconfirmed, false];
-  const canRun = !rentInvalid && !variableInvalid && !exampleUnconfirmed && !isRunning;
+  const pageBlocked = [
+    locationBlocked || pageInvalid[0],
+    pageInvalid[1],
+    pageInvalid[2] || exampleUnconfirmed,
+    pageInvalid[3],
+  ];
+  const canRun = !pageInvalid.some(Boolean) && !exampleUnconfirmed && !isRunning;
   const current = PAGES[page] ?? PAGES[0];
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -187,6 +201,7 @@ export function DiagnosisInputView({
                   max={1000}
                   value={formState.areaM2}
                   onChange={(value) => updateField("areaM2", value)}
+                  error={fieldError("areaM2")}
                   placeholder={`예: ${Math.round((areaMin + areaMax) / 2)}`}
                   note={
                     areaPyeong && (
@@ -225,7 +240,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.rentMan}
                     onChange={(value) => updateField("rentMan", value)}
-                    error={formState.rentMan !== "" && rentInvalid ? "월세는 1만원 이상으로 적어 주세요." : undefined}
+                    error={fieldError("rentMan")}
                     labelAside={
                       <label className="-my-1.5 inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none">
                         <input
@@ -246,6 +261,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.maintenanceMan}
                     onChange={(value) => updateField("maintenanceMan", value)}
+                    error={fieldError("maintenanceMan")}
                   />
                   <NumberField
                     label="보증금"
@@ -255,6 +271,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.depositMan}
                     onChange={(value) => updateField("depositMan", value)}
+                    error={fieldError("depositMan")}
                     description="손익 계산에는 쓰지 않고, 돌려받는다고 가정해요."
                   />
                 </>
@@ -264,19 +281,23 @@ export function DiagnosisInputView({
                 <>
                   <NumberField
                     label="월 인건비"
+                    required
                     isExample={isExample("laborMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.laborMan}
                     onChange={(value) => updateField("laborMan", value)}
+                    error={fieldError("laborMan")}
                   />
                   <NumberField
                     label="기타 고정비"
+                    required
                     isExample={isExample("otherFixedMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.otherFixedMan}
                     onChange={(value) => updateField("otherFixedMan", value)}
+                    error={fieldError("otherFixedMan")}
                     description="통신비, 보험료, 소모품처럼 매달 나가는 돈이에요."
                   />
                   <NumberField
@@ -289,9 +310,7 @@ export function DiagnosisInputView({
                     value={formState.variableCostRate}
                     onChange={(value) => updateField("variableCostRate", value)}
                     description="매출에서 재료비 등으로 나가는 비율이에요. 0~95%"
-                    error={
-                      formState.variableCostRate !== "" && variableInvalid ? "0에서 95 사이로 적어 주세요." : undefined
-                    }
+                    error={fieldError("variableCostRate")}
                   />
                   <NumberField
                     label="예상 월매출"
@@ -301,6 +320,7 @@ export function DiagnosisInputView({
                     increments={SALES_INC}
                     value={formState.expectedSalesMan}
                     onChange={(value) => updateField("expectedSalesMan", value)}
+                    error={fieldError("expectedSalesMan")}
                     description="비워 두면 손익분기 매출만 계산하고, 월손익·감당 가능한 월세·예상 손실은 보여 주지 않아요."
                   >
                     <button
@@ -344,6 +364,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.keyMoneyMan}
                     onChange={(value) => updateField("keyMoneyMan", value)}
+                    error={fieldError("keyMoneyMan")}
                   />
                   <NumberField
                     label="시설·인테리어비"
@@ -352,6 +373,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.facilityCostMan}
                     onChange={(value) => updateField("facilityCostMan", value)}
+                    error={fieldError("facilityCostMan")}
                   />
                 </>
               )}
@@ -395,6 +417,7 @@ export function DiagnosisInputView({
               {address && !matched ? "예시 데이터가 있는 주소를 골라 주세요." : "주소와 업종을 골라 주세요."}
             </p>
           )}
+          {hasMissing && <p className="mt-2 text-center text-sm text-ink-500">필수 항목을 입력해 주세요.</p>}
           {page === OPERATING_PAGE && exampleUnconfirmed && (
             <p className="mt-2 text-center text-sm text-warning-700">
               예시값을 확인했다고 체크해야 다음으로 갈 수 있어요.
