@@ -4,6 +4,8 @@ import items from "@/lib/checklist/items.json";
 import { publishedEntries, validateChecklist } from "@/lib/checklist/validate";
 
 const TODAY = "2026-11-27";
+/** items.json 의 가장 늦은 확인일 */
+const FILE_DATE = "2026-11-30";
 
 /** 검사를 통과하는 항목 하나 */
 function validEntry(): Record<string, unknown> {
@@ -25,20 +27,33 @@ function errorsOf(entry: Record<string, unknown>): string[] {
   return validateChecklist([entry], { today: TODAY }).errors;
 }
 
-describe("체크리스트 예시 파일", () => {
+describe("체크리스트 항목 파일", () => {
   it("형식 검사를 통과한다", () => {
-    const result = validateChecklist(items, { today: TODAY });
+    const result = validateChecklist(items, { today: FILE_DATE });
     expect(result.errors).toEqual([]);
     expect(result.items.length).toBeGreaterThan(0);
   });
 
   it("시기 세 가지를 모두 담고 있다", () => {
-    const phases = new Set(validateChecklist(items, { today: TODAY }).items.map((item) => item.phase));
+    const phases = new Set(validateChecklist(items, { today: FILE_DATE }).items.map((item) => item.phase));
     expect([...phases].sort()).toEqual(["개업 전후", "계약 전", "영업신고 전"].sort());
   });
 
-  it("원문 대조 전 예시라 공개 항목이 없다 (R4)", () => {
-    expect(publishedEntries(validateChecklist(items, { today: TODAY }).items)).toEqual([]);
+  it("원문과 대조한 11개만 공개하고 예시 2개는 뺀다 (R4)", () => {
+    const published = publishedEntries(validateChecklist(items, { today: FILE_DATE }).items);
+    expect(published.map((item) => item.id)).toEqual([
+      "building-use",
+      "fire-safety-certificate",
+      "lpg-inspection",
+      "hygiene-education",
+      "health-certificate",
+      "facility-standards",
+      "business-report",
+      "business-registration",
+      "origin-label",
+      "labor-contract",
+      "social-insurance",
+    ]);
   });
 });
 

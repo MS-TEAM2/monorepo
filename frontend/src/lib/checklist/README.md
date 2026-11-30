@@ -23,11 +23,10 @@
 
 ## 지금 들어 있는 항목
 
-화면 시안의 예시를 옮긴 것이다. 출처는 담당 기관 사이트이고 모두 `verified: false`다.
+모두 13개다.
 
-- **예시의 `checkedAt`은 형식 검사를 통과시키려고 넣은 임시값이다.** 누군가 원문을 확인한 날이 아니다.
-- 화면 시안에 있던 면적 기준, 신고 기한 같은 수치는 원문으로 확인하지 않아 빼 두었다.
-- 법령 원문 대조와 출처·확인일 채우기는 SCRUM-164에서 한다. 원문을 확인하면 그날 날짜로 `checkedAt`을 바꾸고 `verified`를 `true`로 한다.
+- **11개 (`verified: true`):** `specs/opening-checklist/sources.md`의 대조 기록을 옮기고 담당자가 확인한 항목이다. `checkedAt`은 담당자 확인일이다.
+- **`franchise-disclosure`, `lease-contract` (`verified: false`):** 화면 시안의 예시다. 출처는 담당 기관 사이트이고, **`checkedAt`은 형식 검사를 통과시키려고 넣은 임시값**이라 원문을 확인한 날이 아니다.
 
 ## 확인
 
