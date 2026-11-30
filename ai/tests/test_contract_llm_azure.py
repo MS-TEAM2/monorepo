@@ -259,3 +259,33 @@ def test_live_extract_and_analyze():
     assert terms["early_termination"].value is not None
     assert terms["restoration"].value["scope"]
     assert any(finding.line_no == 4 for finding in findings)
+
+
+ZERO_PAGES = [
+    [
+        "시험용 가상 문서",
+        "임대차 중에 임차인은 2개월 전에 알리고 위약금 없이 계약을 해지할 수 있다.",
+        "월 차임은 계약기간 동안 인상하지 않는다.",
+    ]
+]
+
+
+@needs_live
+def test_live_zero_without_digit():
+    """숫자 없이 적힌 0 이 실제 답에서도 남는지 확인한다 (SCRUM-221)."""
+    from azure.identity.aio import DefaultAzureCredential
+
+    masked = mask_pages(ZERO_PAGES)
+
+    async def scenario():
+        async with DefaultAzureCredential() as credential:
+            async with AzureOpenAiClient(
+                os.environ[llm_azure.ENDPOINT_ENV],
+                os.environ[llm_azure.DEPLOYMENT_ENV],
+                credential,
+            ) as llm:
+                return await extract_terms(masked, llm)
+
+    terms = run(scenario())
+    assert terms["early_termination"].value["penalty_amount"] == 0
+    assert terms["annual_increase_rate"].value == 0
