@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ContractView } from "@/components/screens/contract-view";
 import { appliedFromFields } from "@/lib/contract-terms";
 import type { ContractDraft } from "@/lib/contract-upload";
+import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { CATEGORIES, createContractFields, INITIAL_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { CostParams } from "@/lib/mock/startup/types";
 
@@ -61,6 +62,8 @@ function renderResult(draft: ContractDraft | null, endDate = "2028-12-31") {
 const periodRow = (html: string) => html.slice(html.indexOf(">계약 기간<"), html.indexOf(">중도해지 위약금<"));
 
 const NO_LINK: ContractDraft = { files: [], diagnosisId: null, contractId: null };
+const LINKED: ContractDraft = { ...NO_LINK, diagnosisId: SAMPLE_DIAGNOSIS_ID };
+const COMPARISON_TEXTS = ["내 입력과 계약서 조건 비교", "손익 전후 변화", "손익분기 매출", "계산 가정"];
 
 describe("S08 예시 결과 화면", () => {
   it("연결이 없으면 화면의 선택값 대신 연결 없음을 상단에 보여 준다", () => {
@@ -68,21 +71,44 @@ describe("S08 예시 결과 화면", () => {
 
     expect(html).toContain("진단 연결 없음");
     expect(html).not.toContain("진단 기준</p>");
-    expect(html).toContain("지금 화면의 입력값");
   });
 
   it("분석기록에서 열면 그렇게 알린다", () => {
     expect(renderResult(null)).toContain("분석기록에서 다시 연 결과예요");
   });
 
+  it("연결한 진단이 있으면 조건 차이 → 손익 → 가정·보증금 안내 순서다", () => {
+    const html = renderResult(LINKED);
+    const positions = [
+      ...COMPARISON_TEXTS,
+      "보증금을 돌려받지 못하면 손실이 더 커질 수 있어요",
+      "생존확률은 바뀌지 않아요",
+      "꼭 확인할 특약",
+    ].map((text) => html.indexOf(text));
+
+    expect(positions).not.toContain(-1);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it.each([
+    ["진단에 연결되지 않은 계약", NO_LINK, "진단에 연결되지 않은 계약이에요"],
+    ["분석기록에서 다시 연 결과", null, "진단 연결을 확인할 수 없어요"],
+  ])("%s은 전후 비교를 숨기고 특약은 보여 준다", (_name, draft, reason) => {
+    const html = renderResult(draft);
+
+    expect(html).toContain(reason);
+    expect(html).toContain("꼭 확인할 특약");
+    for (const hidden of COMPARISON_TEXTS) expect(html).not.toContain(hidden);
+  });
+
   it("계약 기간은 개월 수가 같으면 같음으로 비교한다", () => {
-    const row = periodRow(renderResult(NO_LINK));
+    const row = periodRow(renderResult(LINKED));
 
     expect(row).toContain("24개월 (2027-01-01 ~ 2028-12-31)");
     expect(row).toContain("같음");
   });
 
   it.each(["2027-12-31", "2029-01-15"])("종료일이 %s 이면 다름으로 비교한다", (endDate) => {
-    expect(periodRow(renderResult(NO_LINK, endDate))).toContain("다름");
+    expect(periodRow(renderResult(LINKED, endDate))).toContain("다름");
   });
 });

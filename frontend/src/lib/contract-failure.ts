@@ -1,4 +1,4 @@
-/** 계약 조회(A16)·조건 저장(A17) 실패를 화면에서 어떻게 알릴지 정한다 */
+/** 계약 조회(A16)·조건 저장(A17)·손익 반영(A18) 실패를 화면에서 어떻게 알릴지 정한다 */
 
 import { ApiError, ERROR_COPY, toErrorKind } from "@/lib/api/errors";
 
@@ -50,4 +50,43 @@ export function saveFailure(error: unknown): FailureMessage {
   }
   const { title, description } = ERROR_COPY[toErrorKind(error)];
   return { title, description };
+}
+
+export type ApplyFailure =
+  /** 409 contract_not_linked: 연결이 풀렸다. 보이던 비교를 지우고 알린다 */
+  | { kind: "unlinked" }
+  /** 409 contract_not_confirmed·contract_failed, 404: 계약 상태가 바뀌었다. 비교를 지우고 그 상태를 보여 준다 */
+  | { kind: "needs_review" }
+  | { kind: "failed" }
+  | { kind: "not_found" }
+  /** 입력과 이전 결과를 그대로 두고 알린다 */
+  | ({ kind: "message" } & FailureMessage);
+
+export function applyFailure(error: unknown): ApplyFailure {
+  const message = (copy: FailureMessage): ApplyFailure => ({ kind: "message", ...copy });
+  if (error instanceof ApiError) {
+    if (error.code === "contract_not_linked") return { kind: "unlinked" };
+    if (error.code === "contract_not_confirmed") return { kind: "needs_review" };
+    if (error.code === "contract_failed") return { kind: "failed" };
+    if (error.status === 404) return { kind: "not_found" };
+    if (error.status === 503) {
+      return message({
+        title: "지금은 계산할 수 없어요",
+        description: "입력한 값은 그대로예요. 잠시 후 다시 눌러 주세요.",
+      });
+    }
+    // 종료 조건이 범위 밖이거나, 확인한 연 인상률이 100% 라 계산할 수 없다
+    if (error.status === 422) {
+      return message({
+        title: "계산할 수 없는 값이 있어요",
+        description: "종료 조건을 확인해 주세요. 확인한 연 인상률이 100%면 조건 확인에서 고쳐야 해요.",
+      });
+    }
+    if (error.status === 429) return message(RATE_LIMITED);
+    if (error.code === "terms_not_agreed") {
+      return message({ title: "약관 동의가 필요해요", description: "약관에 동의한 뒤 다시 눌러 주세요." });
+    }
+  }
+  const { title, description } = ERROR_COPY[toErrorKind(error)];
+  return message({ title, description });
 }

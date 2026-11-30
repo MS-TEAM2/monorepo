@@ -23,7 +23,7 @@ import {
   type ContractTerm,
   type TermKey,
 } from "@/lib/contract-terms";
-import { SAMPLE_CONTRACT_ID, sampleContractDetail } from "@/lib/mock/contracts";
+import { resetSampleContracts, SAMPLE_CONTRACT_ID, sampleContractDetail } from "@/lib/mock/contracts";
 import { createContractFields } from "@/lib/mock/startup/data";
 import type { ContractField } from "@/lib/mock/startup/types";
 
@@ -373,6 +373,7 @@ describe("A16·A17 호출과 예시 응답", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    resetSampleContracts();
   });
 
   it("실제 모드에서는 계약 ID 로 조회하고 조건을 PATCH 로 보낸다", async () => {

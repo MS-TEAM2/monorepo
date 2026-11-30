@@ -327,7 +327,8 @@ function Labeled({
   );
 }
 
-function YesNoSelect({
+/** 모름·예·아니오 고르기. 반영 결과(S08)의 종료 조건도 같이 쓴다 */
+export function YesNoSelect({
   label,
   yes,
   no,
