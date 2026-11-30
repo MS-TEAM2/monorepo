@@ -224,6 +224,10 @@ LIVE_PAGES = [
         "보증금은 금 12,000,000원으로 한다.",
         "월 차임은 금 900,000원으로 한다.",
         "임차인이 기간 중에 해지하면 남은 기간의 차임 전부를 위약금으로 낸다.",
+        "차임의 부가가치세는 별도로 한다.",
+        "임대차 기간은 2027년 3월 1일부터 2029년 2월 28일까지로 한다.",
+        "차임은 매년 5% 인상한다.",
+        "임대차가 끝나면 임차인은 설치한 시설을 철거하여 원상으로 회복한다.",
     ]
 ]
 
@@ -247,5 +251,11 @@ def test_live_extract_and_analyze():
     # 연결과 응답 해석만 확인한다. 품질은 SCRUM-141 에서 잰다. 아래는 답을 실제로 해석했는지 보는
     # 최소 확인이다 (빈 JSON 이어도 해석 함수는 성공하기 때문)
     assert terms["deposit"].value == 12_000_000
-    assert terms["rent"].value == 900_000
+    assert terms["monthly_rent"].value == 900_000
+    assert terms["rent_vat_included"].value is False
+    assert terms["start_date"].value == "2027-03-01"
+    assert terms["end_date"].value == "2029-02-28"
+    assert terms["annual_increase_rate"].value == 0.05
+    assert terms["early_termination"].value is not None
+    assert terms["restoration"].value["scope"]
     assert any(finding.line_no == 4 for finding in findings)

@@ -326,6 +326,8 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         // 계약서 검토를 마쳐 손익에 반영하면 분석기록에 남긴다
         if (contract && getSessionStatus() === "logged_in") {
           recordContract("confirmed", {
+            // 서버 분석(A16) 연결 전에는 예시 계약서의 값이라 분석기록에 `예시 데이터`로 표시한다
+            sample: true,
             snapshot: {
               fields: contractFields,
               applied: contract,

@@ -231,7 +231,12 @@ export function recordDiagnosis(
 /** 계약서 검토를 마치면 남긴다. 가장 최근 진단에 연결한다(없으면 연결 없음) */
 export function recordContract(
   status: ContractStatus,
-  { storage = defaultStorage(), now = new Date(), snapshot }: Options & { snapshot?: ContractSnapshot } = {},
+  {
+    storage = defaultStorage(),
+    now = new Date(),
+    snapshot,
+    sample = false,
+  }: Options & { snapshot?: ContractSnapshot; sample?: boolean } = {},
 ): ContractRecord {
   const current = parseMyReports(readMyReportsRaw({ storage }), now);
   const latest = current.diagnoses[0];
@@ -241,6 +246,7 @@ export function recordContract(
     diagnosis: latest ? { id: latest.id, address: latest.address, category_id: latest.category_id } : null,
     ...stamp(now),
     ...(snapshot ? { snapshot } : {}),
+    ...(sample ? { sample } : {}),
   };
   write({ ...current, contracts: [record, ...current.contracts] }, storage);
   return record;

@@ -19,6 +19,12 @@ export type DiagnosisList = { items: DiagnosisListItem[]; next_cursor: string | 
 export const listDiagnoses = (options: { limit?: number; cursor?: string } = {}) =>
   apiRequest<DiagnosisList>("/api/v1/diagnoses", { query: { limit: options.limit, cursor: options.cursor } });
 
+/** A11 GET /api/v1/diagnoses/{diagnosis_id}. 로그인 필요. 없거나 만료·다른 사용자의 진단은 404 */
+export type DiagnosisDetail = components["schemas"]["DiagnosisDetailResponse"];
+
+export const getDiagnosis = (diagnosisId: string) =>
+  apiRequest<DiagnosisDetail>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}`);
+
 export type SimulationCreateRequest = components["schemas"]["SimulationCreateRequest"];
 export type SimulationResponse = components["schemas"]["SimulationResponse"];
 
