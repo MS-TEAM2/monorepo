@@ -102,7 +102,7 @@ def _within_radius(lat: float, lng: float, radius: int):
     return conditions, func.ST_Distance(location, center)
 
 
-async def _requested_categories(db: AsyncSession, requested: list[str] | None) -> list[str]:
+async def requested_categories(db: AsyncSession, requested: list[str] | None) -> list[str]:
     """요청한 업종을 순서대로 중복 없이. 없으면 사용 중인 업종 전체. 모르는 업종은 422."""
     active = list(
         (
@@ -162,7 +162,7 @@ async def list_stores(
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
 
     try:
-        requested = await _requested_categories(db, categories)
+        requested = await requested_categories(db, categories)
         in_radius, distance = _within_radius(lat, lng, radius)
         conditions = (Store.status == "open", Store.category_id.in_(requested), *in_radius)
 
@@ -253,7 +253,7 @@ async def radius_stats(
     지금 폐업했어도 세고, 폐업 수는 폐업일로 센다. 서울 밖 판정은 요약 API(SCRUM-113)가 한다.
     """
     try:
-        (category,) = await _requested_categories(db, [category])
+        (category,) = await requested_categories(db, [category])
         in_radius, _ = _within_radius(lat, lng, radius)
         same_category = (Store.category_id == category, *in_radius)
         base_date = await _stores_base_date(db, [category])

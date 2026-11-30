@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_ROOT / "backend" / ".env", extra="ignore")
 
     model_path: Path = REPO_ROOT / "ai" / "artifacts" / "model.joblib"
+    # 생존 진단 모델(A09). 파일이 없으면 확률 없이 손익만 준다.
+    # 해시 확인(SCRUM-214)을 마치기 전에는 배포 이미지에 이 파일을 넣지 않는다.
+    survival_model_path: Path = REPO_ROOT / "ai" / "artifacts" / "survival.joblib"
     cors_origins: list[str] = ["http://localhost:3000"]
     # 휴대폰 앱에서 PC의 개발 서버(192.168.x.x:3000)를 열 때만 쓴다. 배포 환경에는 넣지 않는다.
     cors_origin_regex: str | None = None

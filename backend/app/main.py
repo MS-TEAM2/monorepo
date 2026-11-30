@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from ai_core.predict import load_model
+from ai_core.predict import load_model, load_survival_model
 from app.access_log import AccessLogMiddleware, configure_access_log
 from app.auth.router import router as auth_router
 from app.config import settings
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
     # 모델은 별도 엔드포인트 없이 이 컨테이너 안에서 서빙한다 (상시 과금 방지).
     path = settings.model_path
     app.state.model = load_model(path) if path.exists() else None
+    app.state.survival_model = load_survival_model(settings.survival_model_path)
     engine = create_engine(settings.database_url) if settings.database_url else None
     app.state.session_factory = create_session_factory(engine) if engine else None
     try:
