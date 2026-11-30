@@ -52,7 +52,7 @@ def test_without_model_returns_unavailable_without_probabilities(tmp_path):
         replace(QUERY, area_sqm=0),
         replace(QUERY, area_sqm=float("nan")),
         replace(QUERY, area_sqm=1000.1),
-        replace(QUERY, location_history=LocationHistory(-1, 0, 0, 0)),
+        replace(QUERY, location_history=LocationHistory(-1, 0, 0)),
     ],
 )
 def test_invalid_query_raises_value_error(query):
@@ -129,7 +129,7 @@ def test_each_point_follows_method_and_scope_rules(index, change):
 
 
 def test_valid_location_input_is_accepted():
-    query = replace(QUERY, area_sqm=33.0, location_history=LocationHistory(4, 1, 1, 0))
+    query = replace(QUERY, area_sqm=33.0, location_history=LocationHistory(4, 1, 1))
     assert predict_survival(FixedModel(EXAMPLE_SURVIVAL_RESULT), query).available is True
 
 

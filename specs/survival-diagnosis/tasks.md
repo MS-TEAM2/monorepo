@@ -17,7 +17,7 @@
 - [ ] SCRUM-119 [AI] 로지스틱 우선 평가와 LightGBM 비교·보정 (선행: SCRUM-117, SCRUM-118)
   - 완료 조건: 동 분리·연도 순서 검증, 2025년 시험 1회, AUC(12개월 이진 라벨의 C-index)·Brier·보정 실측값과 교체 판정을 ML 실험 DB에 기록
 - [ ] SCRUM-120 [AI] 요인 설명과 최종 모델 추론 연결 (선행: SCRUM-119)
-  - 완료 조건: 요인 각 최대 3개, 기준선이면 빈 배열, 값마다 method·scope 반환, 면적 없음·팝업성 위치는 기준선
+  - 완료 조건: 요인 각 최대 3개, 기준선이면 빈 배열, 값마다 method·scope 반환, 면적·자리 이력이 없으면 기준선
 - [ ] SCRUM-122 [BE] 진단·모델 테이블 마이그레이션 추가 (선행: SCRUM-174, SCRUM-97)
   - 완료 조건: `diagnoses`·`simulations`·`model_versions` 적용·되돌리기와 사용자 외래 키 확인
 - [ ] SCRUM-124 [BE] 진단 생성·목록·조회 API 구현 (선행: SCRUM-103, SCRUM-115, SCRUM-122, SCRUM-123, SCRUM-181)

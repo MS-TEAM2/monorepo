@@ -44,7 +44,6 @@ class LocationHistory:
     spot_open_total: int  # 같은 자리에서 개업한 외식 매장 수
     spot_open_1y: int  # 그중 최근 1년 개업 수
     spot_early_close: int  # 그중 1년 안에 폐업한 수
-    nearby_open_1y_100m: int  # 100m 안 같은 업종의 최근 1년 개업 수 (팝업성 위치 판정용)
 
 
 @dataclass(frozen=True)
@@ -149,7 +148,7 @@ class SurvivalResult:
 
 
 class SurvivalModel(Protocol):
-    """기준선(SCRUM-117)과 ML 모델(SCRUM-120)이 따를 형태."""
+    """기준선(`baseline.py`)과 서비스 모델(`model.py`)이 따르는 형태."""
 
     version: str
 
