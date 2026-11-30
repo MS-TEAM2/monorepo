@@ -1,4 +1,4 @@
-"""실제 PostGIS에서 계약 조회(A16)와 조건 확인(A17)을 확인한다.
+"""실제 PostGIS에서 계약 조회(A16), 조건 확인(A17), 조건 반영(A18)을 확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.contracts import service
-from app.contracts.schemas import ContractTermsUpdateRequest
+from app.contracts.schemas import ContractApplyRequest, ContractTermsUpdateRequest
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
@@ -425,3 +425,180 @@ def test_concurrent_updates_both_apply(database_url):
 
     values = confirmed_values(database_url, contract_id)
     assert (values["deposit"][0], values["management_fee"][0]) == (1, 2)
+
+
+# A18 계약 조건 반영
+
+COSTS = {
+    "deposit": 30_000_000,
+    "monthly_rent": 2_500_000,
+    "rent_vat_included": False,
+    "management_fee": 300_000,
+    "labor_cost": 3_000_000,
+    "other_fixed_cost": 1_200_000,
+    "variable_cost_rate": 0.4,
+    "expected_monthly_sales": 13_000_000,
+    "key_money": 0,
+    "facility_cost": 0,
+}
+SURVIVAL = {"available": True, "model_version": "example-v1", "points": [], "reason": None}
+
+
+def confirmed_contract(url, values: dict, status="confirmed", **kwargs):
+    """분석이 끝난 계약을 만들고 `values`만 확인값으로 둔다. 진단 입력은 COSTS다."""
+    execute(
+        url,
+        "UPDATE diagnoses SET cost_input = CAST(:costs AS jsonb), "
+        "survival_result = CAST(:survival AS jsonb)",
+        costs=json.dumps(COSTS),
+        survival=json.dumps(SURVIVAL),
+    )
+    contract_id = add_contract(url, status=status, **kwargs)
+    for key, value in values.items():
+        execute(
+            url,
+            "UPDATE contract_terms SET confirmed_value = CAST(:value AS jsonb), "
+            "confirmed_at = now() WHERE contract_id = :id AND term_key = :key",
+            id=contract_id,
+            key=key,
+            value=json.dumps(value),
+        )
+    return contract_id
+
+
+def apply(url, contract_id, user_id=OWNER, **exit_values):
+    body = ContractApplyRequest.model_validate(
+        {"exit": {"month": 12, "obligation_months": 6, "restoration_cost": 5_000_000} | exit_values}
+    )
+    return run(url, lambda db: service.apply_contract(db, user_id, contract_id, body))
+
+
+def contract_simulations(url, contract_id):
+    return execute(
+        url,
+        "SELECT id, diagnosis_id, source, inputs, break_even_sales, monthly_profit, "
+        "affordable_rent, estimated_loss, assumptions, comparison FROM simulations "
+        "WHERE contract_id = :id ORDER BY created_at",
+        id=contract_id,
+    )
+
+
+def test_apply_saves_contract_simulation(database_url):
+    contract_id = confirmed_contract(database_url, {**FULL, "deposit": 35_000_000})
+
+    result = apply(database_url, contract_id)
+
+    assert (result.before.break_even_sales, result.after.break_even_sales) == (
+        11_666_667,
+        12_000_000,
+    )
+    assert (result.before.estimated_loss, result.after.estimated_loss) == (21_800_000, 23_000_000)
+    assert [c.term_key for c in result.term_changes] == [
+        "deposit",
+        "monthly_rent",
+        "start_date",
+        "end_date",
+    ]
+    [row] = contract_simulations(database_url, contract_id)
+    assert (row["id"], row["diagnosis_id"], row["source"]) == (
+        result.simulation_id,
+        DIAGNOSIS,
+        "contract",
+    )
+    assert (row["break_even_sales"], row["monthly_profit"], row["affordable_rent"]) == (
+        12_000_000,
+        600_000,
+        3_300_000,
+    )
+    assert row["estimated_loss"] == 23_000_000
+    assert row["inputs"]["applied_terms"] == ["monthly_rent"]
+    assert row["inputs"]["costs"]["monthly_rent"] == 2_700_000
+    assert row["comparison"]["after"] == result.after.model_dump(mode="json")
+    assert row["assumptions"] == result.assumptions
+    # A16은 같은 값을 application으로 보여 준다.
+    assert get(database_url, contract_id).application == result
+
+
+def test_apply_uses_only_confirmed_values(database_url):
+    # 추출값(월세 270만)은 있지만 확인하지 않았다. 확인한 것은 기간뿐이다.
+    contract_id = confirmed_contract(
+        database_url, {"start_date": "2026-12-01", "end_date": "2028-11-30"}
+    )
+
+    result = apply(database_url, contract_id)
+
+    assert result.after == result.before
+    assert result.after.monthly_rent == 2_500_000
+    [row] = contract_simulations(database_url, contract_id)
+    assert row["inputs"]["applied_terms"] == []
+    assert row["inputs"]["costs"] == COSTS
+
+
+def test_apply_keeps_survival_and_diagnosis(database_url):
+    contract_id = confirmed_contract(database_url, FULL)
+    query = "SELECT cost_input, survival_result, factors, model_version_id FROM diagnoses"
+    [before] = execute(database_url, query)
+
+    apply(database_url, contract_id)
+
+    [after] = execute(database_url, query)
+    assert dict(after) == dict(before)
+    assert after["survival_result"] == SURVIVAL
+
+
+def test_applying_twice_keeps_both_and_detail_shows_latest(database_url):
+    contract_id = confirmed_contract(database_url, FULL)
+
+    apply(database_url, contract_id)
+    latest = apply(database_url, contract_id, month=24)
+
+    assert len(contract_simulations(database_url, contract_id)) == 2
+    detail = get(database_url, contract_id)
+    assert detail.application.simulation_id == latest.simulation_id
+    assert detail.application.exit.month == 24
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        ("processing", "contract_not_confirmed"),
+        ("needs_review", "contract_not_confirmed"),
+        ("failed", "contract_failed"),
+    ],
+)
+def test_unconfirmed_contract_is_409(database_url, status, code):
+    contract_id = confirmed_contract(database_url, {}, status=status)
+
+    assert error_of(lambda: apply(database_url, contract_id)) == (409, code)
+    assert contract_simulations(database_url, contract_id) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None,
+        "UPDATE diagnoses SET deletion_requested_at = now()",
+        "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
+    ],
+)
+def test_unlinked_contract_is_409(database_url, change):
+    if change is None:
+        contract_id = confirmed_contract(database_url, FULL, diagnosis_id=None)
+    else:
+        contract_id = confirmed_contract(database_url, FULL)
+        execute(database_url, change)
+
+    assert error_of(lambda: apply(database_url, contract_id)) == (409, "contract_not_linked")
+    assert contract_simulations(database_url, contract_id) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "user_id", "days"),
+    [("canceling", OWNER, 30), ("confirmed", OTHER, 30), ("confirmed", OWNER, -1)],
+)
+def test_hidden_contract_apply_is_404(database_url, status, user_id, days):
+    contract_id = confirmed_contract(database_url, FULL, status=status, user_id=user_id, days=days)
+
+    assert error_of(lambda: apply(database_url, contract_id))[0] == 404
+    assert error_of(lambda: apply(database_url, uuid.uuid4()))[0] == 404
+    assert contract_simulations(database_url, contract_id) == []

@@ -126,9 +126,9 @@ async def update_terms(
     ),
 )
 async def apply_contract(
-    token: BearerToken, contract_id: UUID, body: ContractApplyRequest
+    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractApplyRequest
 ) -> ContractApplication:
-    return await service.apply_contract()
+    return await service.apply_contract(db, user.user_id, contract_id, body)
 
 
 @router.delete(

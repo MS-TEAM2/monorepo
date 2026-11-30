@@ -486,7 +486,7 @@ def signed_in():
 
 @pytest.fixture
 def reached(monkeypatch):
-    """A16·A17 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
+    """A16–A18 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
     calls: list[str] = []
 
     def stub(name):
@@ -496,7 +496,7 @@ def reached(monkeypatch):
 
         return fake
 
-    for name in ("get_contract", "update_terms"):
+    for name in ("get_contract", "update_terms", "apply_contract"):
         monkeypatch.setattr(service, name, stub(name))
     return calls
 
@@ -644,8 +644,9 @@ def test_apply_exit_matches_simulation_exit():
         {"exit": {**EXIT, "restoration_cost": None, "penalty_covers_remaining_rent": None}},
     ],
 )
-def test_valid_apply_is_not_implemented_yet(client, payload):
+def test_valid_apply_reaches_the_service(client, signed_in, reached, payload):
     assert_stub(client.post(APPLY, json=payload, headers=AUTH))
+    assert reached == ["apply_contract"]
 
 
 @pytest.mark.parametrize(
@@ -666,11 +667,11 @@ def test_valid_apply_is_not_implemented_yet(client, payload):
         {"exit": EXIT, "overrides": {"monthly_rent": 1}},
     ],
 )
-def test_invalid_apply_is_rejected(client, payload):
+def test_invalid_apply_is_rejected(client, signed_in, payload):
     assert_invalid(client.post(APPLY, json=payload, headers=AUTH))
 
 
-def test_apply_validation_error_does_not_echo_input(client):
+def test_apply_validation_error_does_not_echo_input(client, signed_in):
     payload = {"exit": {**EXIT, "restoration_cost": 987_654_321_987}}
 
     response = client.post(APPLY, json=payload, headers={"Authorization": "Bearer secret-token"})
