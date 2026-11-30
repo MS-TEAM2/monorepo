@@ -138,6 +138,49 @@ az ml compute create -n cpu-cluster --type AmlCompute --size Standard_DS2_v2 \
 - **Managed Online Endpoint는 만들지 않는다**(24시간 과금). 모델은 백엔드 이미지에 넣는다.
 - 노트북용 컴퓨트 인스턴스를 만들었다면 자동 종료 스케줄을 반드시 건다.
 
+## 5-1. 수집 예약 실행 (SCRUM-169)
+
+Container Apps Job 두 개가 백엔드 이미지(`ai_core`와 Azure SDK가 모두 들어 있다)로 수집을 한 번 실행하고 끝난다. AX 담당 승인 뒤에 만든다(`RG=rg-jjcs-prod-krc`, 환경 `cae-jjcs`). 아래 명령은 실행해 보지 못했다. cron은 UTC다.
+
+| Job | cron (UTC) | 한국 시간 | 하는 일 |
+| --- | --- | --- | --- |
+| `job-jjcs-ingest-daily` | `0 18 * * *` | 매일 03:00 | 인허가 3종 (`python -m ai_core.ingest.schedule daily`) |
+| `job-jjcs-ingest-weekly` | `0 18 * * 0` | 매주 월 03:00 | 상권분석서비스 3종, 새 분기만 (`... schedule weekly`) |
+
+- 실패하면 `ingest_runs`에 `failed`와 오류 종류가 남고, 직전 성공본은 그대로다. 종료 코드가 1이므로 Job 실행 이력에도 실패로 보인다. 다시 실행해도 중복은 생기지 않는다.
+- 상권분석서비스 원천 파일은 **사람이 분기마다** Blob `raw` 컨테이너의 `서울시_상권분석서비스/` 아래에 올린다(`01_OA-22172/*.zip`, `02_OA-22175/*.zip`, `03_OA-22178/*.csv`). 새 분기가 없으면 매주 실행해도 `up_to_date`로 끝난다.
+- 관리 ID는 API가 쓰는 사용자 할당 ID `id-jjcs-api`를 그대로 쓴다. 이미 `kv-jjcs`의 Key Vault Secrets User와 저장소의 Storage Blob Data Contributor가 있어 새 역할 부여가 필요 없다. `DefaultAzureCredential`이 이 ID를 쓰도록 `AZURE_CLIENT_ID`에 그 클라이언트 ID를 넣는다.
+- 필요한 것: Key Vault의 `database-url`, `seoul-openapi-key`(서울시 정식 인증키, 발급·담당자 미정), Blob `raw` 컨테이너(`stjjcsdata`), `regions`의 행정동 경계(`python -m ai_core.ingest.boundaries`).
+
+```bash
+IMAGE=ghcr.io/ms-team2/monorepo/backend:latest
+RAW_URL=https://stjjcsdata.blob.core.windows.net
+MI=$(az identity show -n id-jjcs-api -g $RG --query id -o tsv)
+MI_CLIENT=$(az identity show -n id-jjcs-api -g $RG --query clientId -o tsv)
+
+az containerapp job create -n job-jjcs-ingest-daily -g $RG --environment cae-jjcs \
+  --trigger-type Schedule --cron-expression "0 18 * * *" \
+  --replica-timeout 1800 --replica-retry-limit 0 --replica-completion-count 1 --parallelism 1 \
+  --image $IMAGE --cpu 0.5 --memory 1.0Gi --mi-user-assigned $MI \
+  --secrets database-url=keyvaultref:<비밀 URL>,identityref:$MI \
+            seoul-openapi-key=keyvaultref:<비밀 URL>,identityref:$MI \
+  --env-vars DATABASE_URL=secretref:database-url SEOUL_OPENAPI_KEY=secretref:seoul-openapi-key \
+            AZURE_CLIENT_ID=$MI_CLIENT \
+  --command python --args "-m" "ai_core.ingest.schedule" "daily"
+
+az containerapp job create -n job-jjcs-ingest-weekly -g $RG --environment cae-jjcs \
+  --trigger-type Schedule --cron-expression "0 18 * * 0" \
+  --replica-timeout 3600 --replica-retry-limit 0 --replica-completion-count 1 --parallelism 1 \
+  --image $IMAGE --cpu 1.0 --memory 2.0Gi --mi-user-assigned $MI \
+  --secrets database-url=keyvaultref:<비밀 URL>,identityref:$MI \
+  --env-vars DATABASE_URL=secretref:database-url AZURE_CLIENT_ID=$MI_CLIENT \
+  --command /bin/sh --args "-c" \
+  "python -m app.jobs.download_raw --account-url $RAW_URL --container raw --prefix 서울시_상권분석서비스/ --dest /tmp/stats && python -m ai_core.ingest.schedule weekly --stats-dir /tmp/stats"
+```
+
+- 재시도는 끄고(`--replica-retry-limit 0`) 다음 주기에 다시 한다. 실패한 실행은 이력에 남는다.
+- 바로 실행해 확인하려면 `az containerapp job start -n <Job 이름> -g $RG`. 결과는 `ingest_runs`의 최근 행과 Job 실행 이력으로 본다.
+
 ## 6. GitHub Actions OIDC
 
 ```bash
