@@ -1,31 +1,43 @@
-"""상권 탐색 업무 규칙. A03·A04는 SCRUM-100, A05는 SCRUM-102, A07 반경 지표는 SCRUM-111에서
-구현했다. A07 행정동 지표와 라우트 연결은 SCRUM-113."""
+"""상권 탐색 업무 규칙. A03·A04는 SCRUM-100, A05는 SCRUM-102, A07 반경 지표는 SCRUM-111,
+A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 제한은 SCRUM-183."""
 
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn
 
 from sqlalchemy import Integer, Numeric, cast, extract, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.data_status.models import IngestRun
+from app.diagnoses.calculations import round_half_away
 from app.errors import AppError
-from app.explore.models import Category, CategoryMapping, Geography, Region, Store
+from app.explore.models import (
+    Category,
+    CategoryMapping,
+    Geography,
+    Region,
+    RegionCodeMapping,
+    RegionPopulation,
+    RegionSale,
+    RegionStoreStat,
+    StatRegion,
+    Store,
+)
 from app.explore.schemas import (
+    AreaRegion,
+    AreaSummaryResponse,
     CategoryCount,
     CategoryItem,
     CategoryListResponse,
     CountValue,
+    DongStats,
     RadiusStats,
     RegionResolveResponse,
+    SourceRegion,
     StoreItem,
     StoreListResponse,
 )
-
-
-def _not_implemented() -> NoReturn:
-    raise AppError(503, "service_unavailable", "상권 탐색 기능을 아직 사용할 수 없습니다")
 
 
 def _database_error() -> AppError:
@@ -291,6 +303,292 @@ async def radius_stats(
     )
 
 
-async def get_area_summary() -> NoReturn:
-    # 반경 집계는 SCRUM-111, 행정동 지표는 SCRUM-113에서 채운다.
-    _not_implemented()
+# --- A07 행정동 지표 ---
+
+STORE_STATS, SALES, POPULATION = "region_store_stats", "region_sales", "region_population"
+TIME_KEYS = ("00_06", "06_11", "11_14", "14_17", "17_21", "21_24")
+AGE_KEYS = ("10", "20", "30", "40", "50", "60_plus")
+# SCRUM-110 확인: 추정매출은 분기(3개월) 합계, 유동인구는 일평균의 3배다.
+QUARTER_MONTHS = 3
+SALES_UNIT_VERIFIED = True
+# 값이 없을 때 `missing`에 넣는 DongStats 필드
+NULLABLE_DONG_FIELDS = (
+    "population_quarter",
+    "floating_population",
+    "population_by_time",
+    "population_by_age",
+    "population_per_store",
+    "avg_sales_per_store",
+    "open_rate",
+    "close_rate",
+    "franchise_ratio",
+)
+
+
+@dataclass(frozen=True)
+class Quarters:
+    quarter: str
+    population_quarter: str | None
+    population_reference_only: bool
+
+
+def choose_quarters(latest: dict[str, str], population_suspended: bool) -> Quarters | None:
+    """점포·추정매출·유동인구 수집이 모두 성공한 가장 최근 분기. 동마다 고르지 않는다.
+
+    `latest`는 자료별 마지막 성공 분기다. 유동인구가 중단됐으면 분기는 점포·매출로 고르고
+    유동인구는 마지막 정상 분기를 참고로만 쓴다. 고를 수 없으면 None이다.
+    """
+    stores, sales, population = latest.get(STORE_STATS), latest.get(SALES), latest.get(POPULATION)
+    if stores is None or sales is None:
+        return None
+    quarter = min(stores, sales)
+    if population_suspended:
+        return Quarters(quarter, population, population_reference_only=True)
+    if population is None:
+        return None
+    quarter = min(quarter, population)
+    return Quarters(quarter, quarter, population_reference_only=False)
+
+
+def daily_average(value: int) -> int:
+    """원천 유동인구(일평균의 3배)를 화면의 일평균으로 바꾼다."""
+    return round_half_away(value, QUARTER_MONTHS)
+
+
+def _ratio(numerator: int | None, denominator: int) -> float | None:
+    if numerator is None or denominator <= 0:
+        return None
+    return numerator / denominator
+
+
+def _sum_keys(rows: list[dict], keys: tuple[str, ...]) -> dict[str, int] | None:
+    """원천 동 여러 곳의 JSON 값을 키별로 더해 일평균으로 바꾼다. 값이 하나라도 없으면 None."""
+    total = dict.fromkeys(keys, 0)
+    for row in rows:
+        for key in keys:
+            value = row.get(key)
+            if value is None:
+                return None
+            total[key] += value
+    return {key: daily_average(value) for key, value in total.items()}
+
+
+@dataclass(frozen=True)
+class StoreStatRow:
+    similar_store_count: int
+    franchise_count: int
+    opened_count: int | None
+    closed_count: int | None
+    open_rate: float | None
+    close_rate: float | None
+
+
+@dataclass(frozen=True)
+class PopulationRow:
+    total: int
+    by_time: dict
+    by_age: dict
+
+
+def combine_dong_values(
+    store_stats: list[StoreStatRow],
+    sales_amounts: list[int],
+    population: list[PopulationRow],
+    same_quarter: bool,
+) -> dict:
+    """원천 동의 값을 현재 행정동 하나의 값으로 만든다.
+
+    합쳐진 동(원천 여러 곳)은 건수·금액·인구를 더하고 비율을 다시 계산한다. 원천이 한 곳이면
+    개업·폐업률은 원천 값을 그대로 쓴다. 점포당 값의 분모는 프랜차이즈를 포함한
+    `similar_store_count`다. 행이 없는 원천 동은 0으로 본다(서울시는 점포가 없으면 줄을 만들지
+    않는다).
+    """
+    similar = sum(row.similar_store_count for row in store_stats)
+    if len(store_stats) == 1:
+        (row,) = store_stats
+        open_rate, close_rate = row.open_rate, row.close_rate
+    else:
+        opened = [row.opened_count for row in store_stats]
+        closed = [row.closed_count for row in store_stats]
+        open_rate = _ratio(None if None in opened else sum(opened), similar)
+        close_rate = _ratio(None if None in closed else sum(closed), similar)
+    franchise_ratio = (
+        _ratio(sum(row.franchise_count for row in store_stats), similar) if store_stats else None
+    )
+
+    avg_sales = None
+    if SALES_UNIT_VERIFIED and sales_amounts and similar > 0:
+        avg_sales = round_half_away(sum(sales_amounts), similar * QUARTER_MONTHS)
+
+    floating = by_time = by_age = per_store = None
+    if population:
+        raw_total = sum(row.total for row in population)
+        floating = daily_average(raw_total)
+        by_time = _sum_keys([row.by_time for row in population], TIME_KEYS)
+        by_age = _sum_keys([row.by_age for row in population], AGE_KEYS)
+        if same_quarter and similar > 0:
+            per_store = round_half_away(raw_total, similar * QUARTER_MONTHS)
+
+    return {
+        "floating_population": floating,
+        "population_by_time": by_time,
+        "population_by_age": by_age,
+        "population_per_store": per_store,
+        "avg_sales_per_store": avg_sales,
+        "sales_unit_verified": SALES_UNIT_VERIFIED,
+        "open_rate": open_rate,
+        "close_rate": close_rate,
+        "franchise_ratio": franchise_ratio,
+    }
+
+
+def missing_dong_fields(stats: DongStats) -> list[str]:
+    return [name for name in NULLABLE_DONG_FIELDS if getattr(stats, name) is None]
+
+
+async def _latest_quarters(db: AsyncSession) -> dict[str, str]:
+    rows = await db.execute(
+        select(IngestRun.dataset, func.max(IngestRun.base_quarter))
+        .where(
+            IngestRun.status == "succeeded",
+            IngestRun.base_quarter.is_not(None),
+            IngestRun.dataset.in_((STORE_STATS, SALES, POPULATION)),
+        )
+        .group_by(IngestRun.dataset)
+    )
+    return {dataset: quarter for dataset, quarter in rows.tuples()}
+
+
+def _float(value) -> float | None:
+    return None if value is None else float(value)
+
+
+async def dong_stats(
+    db: AsyncSession, dong_code: str, category: str, *, population_suspended: bool
+) -> DongStats | None:
+    """A07 `dong_stats`. 현재 행정동을 매핑표로 상권 자료의 동에 연결해 계산한다.
+
+    고를 분기가 없거나, 매핑이 없거나, 그 분기에 이 동의 자료가 전혀 없으면 None이다.
+    나뉜 동(split)은 분동 전 통합 값을 그대로 준다.
+    """
+    try:
+        quarters = choose_quarters(await _latest_quarters(db), population_suspended)
+        if quarters is None:
+            return None
+        quarter = quarters.quarter
+        mappings = (
+            await db.execute(
+                select(RegionCodeMapping.source_code, StatRegion.name, RegionCodeMapping.relation)
+                .join(StatRegion, StatRegion.source_code == RegionCodeMapping.source_code)
+                .where(
+                    RegionCodeMapping.dong_code == dong_code,
+                    RegionCodeMapping.valid_from <= quarter,
+                    (RegionCodeMapping.valid_to.is_(None))
+                    | (RegionCodeMapping.valid_to >= quarter),
+                )
+                .order_by(RegionCodeMapping.source_code)
+            )
+        ).all()
+        if not mappings:
+            return None
+        codes = [row.source_code for row in mappings]
+
+        store_stats = [
+            StoreStatRow(
+                similar_store_count=row.similar_store_count,
+                franchise_count=row.franchise_count,
+                opened_count=row.opened_count,
+                closed_count=row.closed_count,
+                open_rate=_float(row.open_rate),
+                close_rate=_float(row.close_rate),
+            )
+            for row in await db.scalars(
+                select(RegionStoreStat).where(
+                    RegionStoreStat.quarter == quarter,
+                    RegionStoreStat.source_code.in_(codes),
+                    RegionStoreStat.category_id == category,
+                )
+            )
+        ]
+        sales = list(
+            await db.scalars(
+                select(RegionSale.raw_sales_amount).where(
+                    RegionSale.quarter == quarter,
+                    RegionSale.source_code.in_(codes),
+                    RegionSale.category_id == category,
+                )
+            )
+        )
+        population = []
+        if quarters.population_quarter is not None:
+            population = [
+                PopulationRow(total=row.total, by_time=row.by_time, by_age=row.by_age)
+                for row in await db.scalars(
+                    select(RegionPopulation).where(
+                        RegionPopulation.quarter == quarters.population_quarter,
+                        RegionPopulation.source_code.in_(codes),
+                    )
+                )
+            ]
+    except SQLAlchemyError:
+        raise _database_error() from None
+
+    if not (store_stats or sales or population):
+        return None
+    return DongStats(
+        source_regions=[SourceRegion(code=row.source_code, name=row.name) for row in mappings],
+        relation="merged" if len(mappings) > 1 else mappings[0].relation,
+        quarter=quarter,
+        population_quarter=quarters.population_quarter,
+        population_reference_only=quarters.population_reference_only,
+        **combine_dong_values(
+            store_stats,
+            sales,
+            population,
+            same_quarter=quarters.population_quarter == quarter,
+        ),
+    )
+
+
+async def get_area_summary(
+    db: AsyncSession,
+    lat: float,
+    lng: float,
+    radius: int,
+    category: str,
+    *,
+    logged_in: bool,
+    population_suspended: bool | None = None,
+) -> AreaSummaryResponse:
+    """A07. 반경 값과 행정동 값을 단위별로 나눠 담는다.
+
+    로그인 전에는 행정동 값을 계산하지 않는다.
+    """
+    region = await find_region(db, lat, lng)
+    if region is None:
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+    radius_result = await radius_stats(db, lat, lng, radius, category)
+    area_region = AreaRegion(
+        dong_code=region.dong_code, dong_name=region.dong_name, gu_name=region.gu_name
+    )
+    if not logged_in:
+        return AreaSummaryResponse(
+            region=area_region,
+            radius_stats=radius_result,
+            dong_stats=None,
+            missing=[],
+            locked=["dong_stats"],
+        )
+
+    if population_suspended is None:
+        population_suspended = settings.population_suspended
+    stats = await dong_stats(
+        db, region.dong_code, category, population_suspended=population_suspended
+    )
+    return AreaSummaryResponse(
+        region=area_region,
+        radius_stats=radius_result,
+        dong_stats=stats,
+        missing=["dong_stats"] if stats is None else missing_dong_fields(stats),
+        locked=[],
+    )
