@@ -3,7 +3,7 @@
 import { Calculator } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { YesNoSelect } from "@/components/screens/contract-terms-form";
+import { YesNoChoice } from "@/components/screens/contract-terms-form";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { MAX_EXIT_MONTH, type ExitForm, type ExitFormErrors } from "@/lib/contract-apply";
 
@@ -83,7 +83,7 @@ export function ContractExitForm({
           note={decimalNote(form.penalty)}
           error={errors.penalty}
         />
-        <YesNoSelect
+        <YesNoChoice
           label="위약금에 남은 월세·관리비 포함"
           yes="포함"
           no="별도"

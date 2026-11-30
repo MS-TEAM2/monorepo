@@ -136,6 +136,30 @@ export function contractPeriod(start: string, end: string): { months: number; da
   return { months, days: Math.round((until - addMonths(from, months)) / DAY_MS) };
 }
 
+/** 날짜 칸에 적는 대로 YYYY-MM-DD 로 만든다. 숫자만 남겨 8자리까지 받는다 */
+export function formatDateInput(raw: string): string {
+  // 붙여 넣은 2027.1.5 처럼 구분자가 있고 자릿수가 모자란 날짜는 0 을 채운다
+  const pasted = /^\s*(\d{4})[./]\s*(\d{1,2})[./]\s*(\d{1,2})\.?\s*$/.exec(raw);
+  const digits = pasted
+    ? `${pasted[1]}${pasted[2]?.padStart(2, "0")}${pasted[3]?.padStart(2, "0")}`
+    : raw.replace(/\D/g, "").slice(0, 8);
+  // 끝에 `-` 를 미리 붙이지 않아야 지우기가 막히지 않는다
+  return [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)].filter(Boolean).join("-");
+}
+
+/** 시작일부터 `years` 년 계약의 종료일. 시작일이 날짜가 아니면 null */
+export function endDateAfter(start: string, years: number): string | null {
+  const from = parseDate(start);
+  return from === null ? null : new Date(addMonths(from, years * 12) - DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 계약 기간을 계산할 수 없는 이유. 아직 다 적지 않았으면 null */
+export function periodProblem(start: string, end: string): string | null {
+  if ([start, end].some((text) => text.length >= 10 && parseDate(text) === null)) return "날짜를 확인해 주세요.";
+  const complete = parseDate(start) !== null && parseDate(end) !== null;
+  return complete && !contractPeriod(start, end) ? "종료일은 시작일보다 뒤여야 해요." : null;
+}
+
 export function formatPeriod({ months, days }: { months: number; days: number }): string {
   if (days === 0) return `${months}개월`;
   return months === 0 ? `${days}일` : `${months}개월 ${days}일`;
@@ -200,6 +224,51 @@ function parseField(field: ContractField): Parsed {
 /** 확인 체크를 했고 값이 있는 칸만 확인한 것으로 본다 */
 export const isConfirmed = (field: ContractField) => field.ok && hasFieldValue(field);
 
+/** 조건 확인(S07)의 카드. 기획서의 조건 8개이고, 계약 기간 카드만 칸이 둘(시작일·종료일)이다 */
+export function termCards(fields: readonly ContractField[]): ContractField[][] {
+  const cards: ContractField[][] = [];
+  for (const field of fields) {
+    const last = cards.at(-1);
+    if (field.kind === "date" && last?.[0]?.kind === "date") last.push(field);
+    else cards.push([field]);
+  }
+  return cards;
+}
+
+/** 카드의 칸에 모두 값이 있어야 확인할 수 있다 */
+const cardHasValue = (card: readonly ContractField[]) => card.every(hasFieldValue);
+
+export function confirmAllCards(fields: readonly ContractField[]): ContractField[] {
+  return termCards(fields).flatMap((card) => {
+    const ok = cardHasValue(card);
+    return card.map((field) => ({ ...field, ok }));
+  });
+}
+
+/** 진행 카운트. 값이 없는 카드는 확인할 것이 없어 분모에 넣지 않고 따로 센다 */
+export function confirmationProgress(fields: readonly ContractField[]) {
+  const cards = termCards(fields);
+  const filled = cards.filter(cardHasValue);
+  return {
+    total: filled.length,
+    confirmed: filled.filter((card) => card.every(isConfirmed)).length,
+    empty: cards.length - filled.length,
+  };
+}
+
+/** 손익 계산(A18)에 쓰지 않는 세부 조건 중 값이 있는 것. 화면은 입력 칸을 접고 이 줄로 보여 준다 */
+export function detailSummary({ kind, detail }: ContractField): string | null {
+  const scope = detail?.scope?.trim();
+  if (kind === "restoration") return scope ? `범위: ${scope}` : null;
+  if (kind !== "termination") return null;
+  const notice = detail?.noticeMonths?.trim();
+  const parts = [
+    detail?.allowed === "yes" ? "중도해지 가능" : detail?.allowed === "no" ? "중도해지 불가" : null,
+    notice ? `${notice}개월 전 통보` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /**
  * "확인한 조건 반영하기"의 A17 본문. 확인하지 않은 칸은 null(확인 취소)로 보낸다.
  * 서버가 422 로 거절할 값이면 보내지 않고 사유를 돌려준다. 예시 계약서도 같은 검사를 한다.
@@ -212,7 +281,7 @@ export function buildTermsRequest(
     (field) => !field || !isConfirmed(field),
   );
   if (missing.length > 0) {
-    return fail("월세, 계약 시작일, 계약 종료일은 값을 채우고 '이 값 확인함'을 체크해 주세요.");
+    return fail("월세와 계약 기간(시작일·종료일)은 값을 채우고 '이 값 확인함'을 체크해 주세요.");
   }
   const terms: TermsUpdateRequest["terms"] = [];
   for (const spec of FIELD_SPECS) {
