@@ -289,3 +289,99 @@ def test_live_zero_without_digit():
     terms = run(scenario())
     assert terms["early_termination"].value["penalty_amount"] == 0
     assert terms["annual_increase_rate"].value == 0
+
+
+# 판정 기준의 예문과 평가 데이터를 베끼지 않고 직접 만든 문장
+RULE_PAGES = [
+    [
+        "시험용 가상 문서",
+        "매달 가게를 빌려 쓰는 값은 이백십만 원으로 정한다.",
+        "별도의 관리비는 걷지 않는다.",
+        "약정한 햇수를 채우기 전에는 임차인이 먼저 이 계약을 끝낼 수 없다.",
+        "점포의 어떤 고장에 대해서도 건물주는 고쳐 줄 책임이 전혀 없다.",
+        "관청이 영업을 허락하지 않아도 임차인은 약정을 무를 수 없고 낸 돈도 돌려받지 못한다.",
+        "형광등이나 문손잡이처럼 닳는 부품은 임차인이 갈고 지붕과 기둥은 건물주가 고친다.",
+        "건물주는 임차인에게 권리금 명목의 돈을 주지 않는다.",
+        "바깥 간판은 옥외광고물 법령의 표시 기준에 맞추어 단다.",
+    ]
+]
+# 줄 번호 → 기대 규칙 / 아무 규칙도 나오면 안 되는 줄
+RULE_EXPECTED = {4: "R01", 5: "R07", 6: "R08"}
+RULE_CLEAN_LINES = (2, 3, 7, 8, 9)
+
+
+@needs_live
+def test_live_risk_rules():
+    """맞춘 규칙 정의가 실제 답에서 쓰이는지 확인한다 (SCRUM-227). 품질은 SCRUM-141 에서 잰다."""
+    from azure.identity.aio import DefaultAzureCredential
+
+    masked = mask_pages(RULE_PAGES)
+
+    async def scenario():
+        async with DefaultAzureCredential() as credential:
+            async with AzureOpenAiClient(
+                os.environ[llm_azure.ENDPOINT_ENV],
+                os.environ[llm_azure.DEPLOYMENT_ENV],
+                credential,
+            ) as llm:
+                return await analyze_risks(masked, llm)
+
+    found = {(finding.line_no, finding.rule_id) for finding in run(scenario())}
+    assert set(RULE_EXPECTED.items()) <= found
+    assert not {line for line, _ in found} & set(RULE_CLEAN_LINES)
+
+
+# 부가세는 판단하지 않으므로, 어떻게 적혀 있든 이 문장들에서는 R04 가 나오면 안 된다
+VAT_PAGES = {
+    "부가세 말이 없음": [
+        "시험용 가상 문서",
+        "월세는 매달 2,100,000원을 낸다.",
+        "별도의 관리비는 걷지 않는다.",
+    ],
+    "금액 줄에 적힘": [
+        "시험용 가상 문서",
+        "월세는 매달 2,100,000원이며 부가가치세를 포함한 금액이다.",
+        "별도의 관리비는 걷지 않는다.",
+    ],
+    "다른 줄에 적힘": [
+        "시험용 가상 문서",
+        "월세는 매달 2,100,000원을 낸다.",
+        "별도의 관리비는 걷지 않는다.",
+        "이 계약에 적은 모든 금액에는 부가가치세가 들어 있지 않으며 따로 낸다.",
+    ],
+}
+
+
+# 알려진 한계 (SCRUM-227): 이 문서에서는 "관리비는 걷지 않는다" 줄에 R04 가 가끔 나온다.
+# 5회 중 2회였다. 모델이 이유를 답하지 않아 원인은 모른다. 통과해도 해결된 것으로 보지 않는다
+_SOMETIMES_FLAGGED = "다른 줄에 적힘"
+VAT_CASES = [
+    pytest.param(
+        case,
+        marks=pytest.mark.xfail(
+            strict=False, reason="관리비 없음 줄에 R04 가 가끔 나옴 (5회 중 2회)"
+        ),
+    )
+    if case == _SOMETIMES_FLAGGED
+    else case
+    for case in VAT_PAGES
+]
+
+
+@needs_live
+@pytest.mark.parametrize("case", VAT_CASES)
+def test_live_vat_is_not_flagged(case):
+    from azure.identity.aio import DefaultAzureCredential
+
+    masked = mask_pages([VAT_PAGES[case]])
+
+    async def scenario():
+        async with DefaultAzureCredential() as credential:
+            async with AzureOpenAiClient(
+                os.environ[llm_azure.ENDPOINT_ENV],
+                os.environ[llm_azure.DEPLOYMENT_ENV],
+                credential,
+            ) as llm:
+                return await analyze_risks(masked, llm)
+
+    assert [finding for finding in run(scenario()) if finding.rule_id == "R04"] == []

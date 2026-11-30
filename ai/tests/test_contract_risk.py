@@ -59,7 +59,61 @@ def test_all_rules_have_texts():
     assert tuple(RULES) == RULE_IDS
     for rule in RULES.values():
         assert rule.reason and rule.check_points and rule.question.endswith("?")
-        assert "위법" not in rule.reason + rule.question  # 단정하지 않는다 (R9)
+        shown = rule.name + rule.reason + rule.question + "".join(rule.check_points)
+        for word in ("위법", "불법", "무효"):  # 단정하지 않는다 (R9)
+            assert word not in shown
+        assert f"- {rule.rule_id} {rule.name}: {rule.criterion}" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "name", "severity"),
+    [
+        ("R01", "중도해지 불가·위약금", "high"),
+        ("R02", "원상복구 범위", "high"),
+        ("R03", "월세 인상", "high"),
+        ("R04", "관리비 불명확·임의 조정", "medium"),
+        ("R05", "권리금 회수 제한", "high"),
+        ("R06", "계약갱신 요구 제한", "high"),
+        ("R07", "수선비 전가·수선 책임 면제", "medium"),
+        ("R08", "업종·시설 제한·인허가 책임", "medium"),
+    ],
+)
+def test_rule_names_and_severity_follow_criteria(rule_id, name, severity):
+    assert (RULES[rule_id].name, RULES[rule_id].severity) == (name, severity)
+    [finding] = run(analyze_risks(BASE, FakeLlmClient(answer(item(rule_id)))))
+    assert (finding.severity, finding.question) == (severity, RULES[rule_id].question)
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "phrases"),
+    [
+        ("R01", ["중도해지를 금지", "3개월분을 넘"]),
+        ("R02", ["이전 임차인", "통상적인 사용", "기준 없이"]),
+        ("R03", ["연 5%를 넘", "일방적으로"]),
+        ("R04", ["공실이나 미납분", "마음대로", "관리비가 없다고"]),
+        ("R05", ["신규 임차인 주선을 금지", "지급하지 않는다는 말만"]),
+        ("R06", ["10년", "임대인의 동의"]),
+        ("R07", ["어떤 수선 책임도", "고의·과실"]),
+        ("R08", ["인허가", "간판", "업종"]),
+    ],
+)
+def test_criteria_cover_confirmed_conditions(rule_id, phrases):
+    for phrase in phrases:
+        assert phrase in RULES[rule_id].criterion
+
+
+def test_prompt_has_common_principles_and_r04_asks_for_itemized_fee():
+    for phrase in ("적힌 문장만", "조항이 아예 없는 것은", "예외를 정한 문장"):
+        assert phrase in SYSTEM_PROMPT
+    assert "항목별" in RULES["R04"].question
+
+
+def test_vat_is_not_judged_or_shown():
+    """부가세 불명은 LLM 이 판단하지 않는다. R04 문구도 부가세를 말하지 않는다 (SCRUM-227)."""
+    assert "부가세 포함 여부는 판단하지 않는다" in SYSTEM_PROMPT
+    rule = RULES["R04"]
+    shown = rule.name + rule.criterion + rule.reason + rule.question + "".join(rule.check_points)
+    assert "부가세" not in shown and "부가가치세" not in shown
 
 
 @pytest.mark.parametrize(
