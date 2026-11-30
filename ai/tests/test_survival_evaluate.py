@@ -166,7 +166,9 @@ def test_select_prefers_lower_mean_brier_and_breaks_ties_with_spot():
     assert evaluate.select(stages(0.1, 0.1)) == "logistic_spot"
 
 
-@pytest.mark.parametrize(("dev", "final", "replace"), [(True, True, True), (False, True, False)])
+@pytest.mark.parametrize(
+    ("dev", "final", "replace"), [(True, True, True), (False, True, False), (True, False, False)]
+)
 def test_replacement_needs_dev_and_final(data, monkeypatch, dev, final, replace):
     stage = {"models": {"logistic_spot": {"passes": final}}}
     monkeypatch.setattr(evaluate, "year_split", lambda *a: stage)
