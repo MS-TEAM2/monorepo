@@ -91,8 +91,10 @@ describe("entriesToShow", () => {
     expect(result.sample).toBe(true);
   });
 
-  it("지금 항목 파일은 실제 모드에서 공개할 항목이 없다", () => {
-    const { items: parsed } = validateChecklist(items, { today: "2026-11-29" });
-    expect(entriesToShow(parsed, { sampleMode: false }).entries).toEqual([]);
+  it("지금 항목 파일은 실제 모드에서 대조한 항목 11개를 보인다", () => {
+    const { items: parsed } = validateChecklist(items, { today: "2026-11-30" });
+    const { entries } = entriesToShow(parsed, { sampleMode: false });
+    expect(entries).toHaveLength(11);
+    expect(entries.every((e) => e.verified)).toBe(true);
   });
 });

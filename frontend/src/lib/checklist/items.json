@@ -3,15 +3,23 @@
     "id": "building-use",
     "phase": "계약 전",
     "title": "건축물 용도 확인",
-    "description": "영업하려는 신고 종류가 가능한 용도인지 건축물대장으로 확인해요.",
+    "description": "건축물대장의 용도가 영업에 맞는지 확인해요. 다르면 용도변경 허가·신고나 건축물대장 기재내용 변경 신청이 필요해요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "모든 영업자" },
-    "source": { "name": "정부24", "url": "https://www.gov.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
+    "condition": {
+      "text": "모든 영업자. 일반음식점은 제2종 근린생활시설이에요. 휴게음식점·제과점은 같은 건축물에서 그 용도로 쓰는 바닥면적 합계가 300㎡ 미만이면 제1종, 300㎡ 이상이면 제2종 근린생활시설이에요."
+    },
+    "source": {
+      "name": "건축법 시행령 별표 1",
+      "url": "https://www.law.go.kr/법령/건축법시행령/제3조의5"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
     "jurisdictionCheck": true,
-    "link": { "label": "정부24", "url": "https://www.gov.kr" }
+    "link": {
+      "label": "정부24",
+      "url": "https://www.gov.kr"
+    }
   },
   {
     "id": "franchise-disclosure",
@@ -20,11 +28,20 @@
     "description": "가맹본부는 정보공개서를 준 날부터 14일이 지나야 계약할 수 있어요. 가맹사업거래 사이트에서 등록 여부도 확인해요.",
     "tag": "조건부",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "프랜차이즈 가맹점으로 여는 경우", "keys": ["franchise"] },
-    "source": { "name": "공정거래위원회 가맹사업거래", "url": "https://franchise.ftc.go.kr" },
+    "condition": {
+      "text": "프랜차이즈 가맹점으로 여는 경우",
+      "keys": ["franchise"]
+    },
+    "source": {
+      "name": "공정거래위원회 가맹사업거래",
+      "url": "https://franchise.ftc.go.kr"
+    },
     "checkedAt": "2026-11-27",
     "verified": false,
-    "link": { "label": "가맹사업거래", "url": "https://franchise.ftc.go.kr" }
+    "link": {
+      "label": "가맹사업거래",
+      "url": "https://franchise.ftc.go.kr"
+    }
   },
   {
     "id": "lease-contract",
@@ -33,113 +50,216 @@
     "description": "권리금 계약서는 임대차 계약서와 따로 작성해요. 서명 전에 계약 조건을 검토해 보세요.",
     "tag": "권장",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "모든 영업자" },
-    "source": { "name": "국가법령정보센터", "url": "https://www.law.go.kr" },
+    "condition": {
+      "text": "모든 영업자"
+    },
+    "source": {
+      "name": "국가법령정보센터",
+      "url": "https://www.law.go.kr"
+    },
     "checkedAt": "2026-11-27",
     "verified": false,
     "action": "contract"
   },
   {
+    "id": "fire-safety-certificate",
+    "phase": "계약 전",
+    "title": "다중이용업소 해당 여부·안전시설 설치 가능 여부 확인",
+    "description": "대상이면 안전시설등을 설치하기 전에 소방서에 신고해요. 완비증명서는 관할 소방서에 신청해 현장 확인을 받은 뒤 발급받고, 지자체에 영업신고할 때 제출해요.",
+    "tag": "조건부",
+    "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
+    "condition": {
+      "text": "영업장 바닥면적 합계가 100㎡ 이상(지하층은 66㎡ 이상)인 경우. 지상 1층이나 지상과 직접 접하는 층이고 주된 출입구가 건물 밖 지면과 바로 연결되면 제외해요(내부계단으로 연결된 복층은 제외되지 않아요).",
+      "keys": ["big"]
+    },
+    "source": {
+      "name": "다중이용업소법 시행령 제2조",
+      "url": "https://www.law.go.kr/법령/다중이용업소의안전관리에관한특별법시행령/제2조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "jurisdictionCheck": true
+  },
+  {
+    "id": "lpg-inspection",
+    "phase": "계약 전",
+    "title": "LPG 사용시설 완성검사",
+    "description": "완성검사에 합격해야 시설을 쓸 수 있고, 영업신고 때 신고관청이 완성검사증명서를 확인해요.",
+    "tag": "조건부",
+    "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
+    "condition": {
+      "text": "LPG를 쓰면서 액화석유가스 특정사용자에 해당하는 경우",
+      "keys": ["lpg"]
+    },
+    "source": {
+      "name": "액화석유가스법 제44조",
+      "url": "https://www.law.go.kr/법령/액화석유가스의안전관리및사업법/제44조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "jurisdictionCheck": true
+  },
+  {
     "id": "hygiene-education",
     "phase": "영업신고 전",
-    "title": "식품위생교육 이수",
-    "description": "신규 영업자는 영업신고 전에 위생교육을 받아요.",
+    "title": "식품위생교육 6시간 이수",
+    "description": "영업 전에 미리 집합교육을 받아요. 부득이하면 영업을 시작한 뒤에 받을 수 있어요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "모든 영업자" },
-    "source": { "name": "식품안전나라", "url": "https://www.foodsafetykorea.go.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false
+    "condition": {
+      "text": "모든 영업자. 조리사·영양사·위생사 면허가 있으면 면제돼요. 교육받은 업종과 같은 업종이거나 휴게음식점·일반음식점·제과점 사이에서 업종을 바꾸면 다시 받지 않아도 돼요(해당 연도 정기교육은 받아요)."
+    },
+    "source": {
+      "name": "식품위생법 제41조",
+      "url": "https://www.law.go.kr/법령/식품위생법/제41조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true
   },
   {
     "id": "health-certificate",
     "phase": "영업신고 전",
-    "title": "건강진단결과서(보건증)",
-    "description": "보건소에서 검사받고 결과서는 정부24에서 발급해요. 음식을 다루는 사람은 모두 필요해요.",
+    "title": "건강진단(장티푸스·파라티푸스·폐결핵)",
+    "description": "영업 시작 전(종업원은 일하기 전)에 받아요. 매년 받아야 하고 유효기간은 1년이에요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "음식을 다루는 모든 사람" },
-    "source": { "name": "정부24", "url": "https://www.gov.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "정부24", "url": "https://www.gov.kr" }
+    "condition": {
+      "text": "식품을 조리·판매하는 일에 직접 종사하는 영업자와 종업원. 완전 포장된 식품만 운반·판매하는 사람은 제외해요."
+    },
+    "source": {
+      "name": "식품위생법 제40조",
+      "url": "https://www.law.go.kr/법령/식품위생법/제40조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "정부24",
+      "url": "https://www.gov.kr"
+    }
   },
   {
-    "id": "fire-safety-certificate",
+    "id": "facility-standards",
     "phase": "영업신고 전",
-    "title": "소방시설 완비증명서",
-    "description": "다중이용업소에 해당하면 영업신고 전에 관할 소방서에서 받아요.",
-    "tag": "조건부",
+    "title": "업종별 시설기준 갖추기",
+    "description": "영업장을 다른 용도와 분리·구획·구분하고 조리·세척·손 씻는 시설, 식기 소독시설, 냉장·냉동시설, 급수시설, 화장실을 갖춰요. 공동화장실이 있는 건물 등은 화장실을 따로 두지 않을 수 있어요.",
+    "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "영업장 면적이 다중이용업소 기준 이상인 경우", "keys": ["big"] },
-    "source": { "name": "국가법령정보센터", "url": "https://www.law.go.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
+    "condition": {
+      "text": "모든 영업자. 조리장은 손님이 볼 수 있는 구조여야 해요(같은 건물에 조리장을 둔 제과점이나 CCTV로 실시간 볼 수 있으면 제외). 휴게음식점·제과점은 객실을 둘 수 없어요(투명 칸막이는 제외)."
+    },
+    "source": {
+      "name": "식품위생법 시행규칙 제36조·별표 14",
+      "url": "https://www.law.go.kr/법령/식품위생법시행규칙/제36조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
     "jurisdictionCheck": true
   },
   {
     "id": "business-report",
-    "phase": "영업신고 전",
+    "phase": "개업 전후",
     "title": "영업신고",
-    "description": "서류를 갖춰 구청 위생과에 가거나 정부24에서 온라인으로 신청해요.",
+    "description": "영업에 필요한 시설을 갖춘 뒤 구청에 신고해요. 식품접객업은 신고 후 1개월 이내에 시설 확인을 받아요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "모든 영업자" },
-    "source": { "name": "정부24", "url": "https://www.gov.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "정부24", "url": "https://www.gov.kr" }
+    "condition": {
+      "text": "모든 영업자"
+    },
+    "source": {
+      "name": "식품위생법 제37조",
+      "url": "https://www.law.go.kr/법령/식품위생법/제37조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "정부24",
+      "url": "https://www.gov.kr"
+    }
   },
   {
     "id": "business-registration",
     "phase": "개업 전후",
     "title": "사업자등록",
-    "description": "영업신고증을 들고 세무서나 홈택스에서 신청해요. 일반·간이과세자 중에서 골라요.",
+    "description": "사업 개시일부터 20일 이내에 세무서에 신청해요. 사업 개시 전에도 신청할 수 있어요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "모든 영업자" },
-    "source": { "name": "홈택스", "url": "https://www.hometax.go.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "홈택스", "url": "https://www.hometax.go.kr" }
+    "condition": {
+      "text": "모든 영업자"
+    },
+    "source": {
+      "name": "부가가치세법 제8조",
+      "url": "https://www.law.go.kr/법령/부가가치세법/제8조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "홈택스",
+      "url": "https://www.hometax.go.kr"
+    }
   },
   {
     "id": "origin-label",
     "phase": "개업 전후",
     "title": "원산지 표시",
-    "description": "메뉴판과 게시판에 주요 재료의 원산지를 표시해요.",
+    "description": "대상 재료를 조리해 팔거나 제공(배달 포함)할 때 원산지를 표시해요.",
     "tag": "법적 의무",
     "reportTypes": ["일반음식점", "휴게음식점"],
-    "condition": { "text": "음식을 조리해 파는 영업자" },
-    "source": { "name": "국립농산물품질관리원", "url": "https://www.naqs.go.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "농산물품질관리원", "url": "https://www.naqs.go.kr" }
+    "condition": {
+      "text": "쇠고기·돼지고기·닭고기·오리고기·양고기·염소고기, 밥·죽·누룽지의 쌀, 배추김치의 배추·고춧가루, 두부류·콩비지·콩국수의 콩, 지정 수산물 20종, 수족관의 살아있는 수산물을 조리해 판매·제공하는 경우"
+    },
+    "source": {
+      "name": "원산지표시법 제5조",
+      "url": "https://www.law.go.kr/법령/농수산물의원산지표시등에관한법률/제5조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "농산물품질관리원",
+      "url": "https://www.naqs.go.kr"
+    }
   },
   {
     "id": "labor-contract",
     "phase": "개업 전후",
-    "title": "근로계약서 작성·교부",
-    "description": "근무 시간, 임금, 휴일을 적어 서면으로 나눠 가져요.",
+    "title": "근로조건 서면 명시",
+    "description": "임금(구성·계산·지급 방법), 소정근로시간, 휴일, 연차 유급휴가를 적은 서면을 줘요.",
     "tag": "조건부",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "직원이나 아르바이트를 쓰는 경우", "keys": ["staff"] },
-    "source": { "name": "고용노동부", "url": "https://www.moel.go.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "고용노동부", "url": "https://www.moel.go.kr" }
+    "condition": {
+      "text": "근로자를 고용하는 경우. 상시 4명 이하 사업장에도 적용해요.",
+      "keys": ["staff"]
+    },
+    "source": {
+      "name": "근로기준법 제17조",
+      "url": "https://www.law.go.kr/법령/근로기준법/제17조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "고용노동부",
+      "url": "https://www.moel.go.kr"
+    }
   },
   {
     "id": "social-insurance",
     "phase": "개업 전후",
-    "title": "4대보험 취득신고",
-    "description": "직원을 고용하면 4대보험 취득신고를 해요.",
+    "title": "4대 보험 확인",
+    "description": "법령마다 제외 대상(1개월 미만 일용근로자 등)이 있으니 공단에 확인해요.",
     "tag": "조건부",
     "reportTypes": ["일반음식점", "휴게음식점", "제과점"],
-    "condition": { "text": "직원이나 아르바이트를 쓰는 경우", "keys": ["staff"] },
-    "source": { "name": "4대사회보험 정보연계센터", "url": "https://www.4insure.or.kr" },
-    "checkedAt": "2026-11-27",
-    "verified": false,
-    "link": { "label": "4대사회보험", "url": "https://www.4insure.or.kr" }
+    "condition": {
+      "text": "근로자를 1명 이상 고용하는 경우. 고용·산재보험은 근로자를 쓰는 모든 사업, 국민연금은 1명 이상 근로자를 쓰는 사업장(18세 이상 60세 미만), 건강보험은 모든 사업장의 근로자와 사용자가 대상이에요.",
+      "keys": ["staff"]
+    },
+    "source": {
+      "name": "고용보험법 제8조",
+      "url": "https://www.law.go.kr/법령/고용보험법/제8조"
+    },
+    "checkedAt": "2026-11-30",
+    "verified": true,
+    "link": {
+      "label": "4대사회보험",
+      "url": "https://www.4insure.or.kr"
+    }
   }
 ]
