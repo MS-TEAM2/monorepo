@@ -19,17 +19,17 @@ export const SCREEN_PATHS = {
 export type ScreenName = keyof typeof SCREEN_PATHS;
 
 /**
- * 화면 이동. 진단 결과로 갈 때 아직 진단하지 않았으면 현재 입력값으로 먼저 계산한다.
+ * 화면 이동. 진단 결과로 갈 때 아직 결과가 없으면 현재 입력값으로 손익만 먼저 계산한다(생존은 진단하기 전 상태).
  * 로그아웃 상태로 보호 화면을 고르면 이동 대신 로그인 필요 안내 창을 띄운다 (SCRUM-193).
  */
 export function useGoScreen(): (screen: ScreenName) => void {
   const { navigate } = useRequireLogin();
-  const { report, runDiagnosis } = useStartup();
+  const { report, prepareReport } = useStartup();
   return useCallback(
     (screen: ScreenName) => {
       if (!navigate(SCREEN_PATHS[screen])) return;
-      if (screen === "report" && !report) runDiagnosis();
+      if (screen === "report" && !report) prepareReport();
     },
-    [navigate, report, runDiagnosis],
+    [navigate, report, prepareReport],
   );
 }

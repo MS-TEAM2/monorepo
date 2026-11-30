@@ -9,7 +9,8 @@ import { INC, NumberField } from "@/components/screens/number-field";
 import { useCountUp } from "@/components/motion";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
-import type { Category, FormState, Neighborhood, RadiusM, Report, SurvivalHorizon } from "@/lib/mock/startup/types";
+import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
+import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { sliderAffordableMan } from "@/lib/rent-slider";
 
@@ -18,7 +19,7 @@ type DiagnosisReportViewProps = {
   category: Category;
   radiusM: RadiusM;
   report: Report;
-  /** 면적을 넣었는지. 없으면 1년도 서울 같은 업종 기준선을 쓴다(기획서 S05·17번). */
+  /** 면적을 넣었는지. 한 줄 결론의 안내 문구에만 쓴다. 산출 방법은 서버 값을 따른다 */
   areaProvided: boolean;
   formState: FormState;
   onChangeForm: (update: (previous: FormState) => FormState) => void;
@@ -52,10 +53,8 @@ export function DiagnosisReportView({
   onGoContract,
 }: DiagnosisReportViewProps) {
   const { profit } = report;
-  const horizons = withMethods(report.survival.horizons, areaProvided);
-  const year1 = horizons.find((e) => e.year === 1) ?? (horizons[0] as HorizonView);
-  const year1Diff = Number((year1.prob - year1.baseline).toFixed(1));
-  const conclusion = buildConclusion({ areaProvided, year1Diff, report });
+  const year1 = firstYearRow(report.survival);
+  const conclusion = buildConclusion({ areaProvided, report });
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
@@ -75,20 +74,27 @@ export function DiagnosisReportView({
             </p>
             <h2 className="mt-1 text-base leading-relaxed font-bold text-foreground">{conclusion.summary}</h2>
             <p className="mt-1 text-sm font-semibold text-primary">{conclusion.next}</p>
-            <p className="mt-1 text-xs text-ink-400 tabular-nums">자료 기준일 {report.survival.asOfDate}</p>
+            {report.dataAsOf && <p className="mt-1 text-xs text-ink-400 tabular-nums">자료 기준일 {report.dataAsOf}</p>}
           </div>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">1년 생존추정</dt>
-            <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">
-              <CountUp value={year1.prob} />%
-            </dd>
-            <dd className="text-xs text-ink-400 tabular-nums">
-              {year1.usesBaseline
-                ? "서울 같은 업종 기준"
-                : `서울 같은 업종 ${year1.baseline}% (${year1Diff >= 0 ? `+${year1Diff}` : year1Diff}%p)`}
-            </dd>
+            {year1 ? (
+              <>
+                <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">
+                  <CountUp value={year1.prob} />%
+                </dd>
+                <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(year1)}</dd>
+              </>
+            ) : (
+              <>
+                <dd className="mt-1 text-xl font-extrabold text-ink-500">
+                  {SURVIVAL_STATUS_LABEL[report.survival.status]}
+                </dd>
+                <dd className="text-xs text-ink-400">손익은 그대로 볼 수 있어요</dd>
+              </>
+            )}
           </div>
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">손익분기 매출</dt>
@@ -108,7 +114,7 @@ export function DiagnosisReportView({
       <div className="space-y-3">
         <SectionLabel>생존진단</SectionLabel>
         <div className="space-y-4">
-          <SurvivalPanel report={report} horizons={horizons} />
+          <SurvivalPanel survival={report.survival} />
         </div>
       </div>
 
@@ -147,35 +153,26 @@ export function DiagnosisReportView({
   );
 }
 
-type HorizonView = SurvivalHorizon & { method: string; usesBaseline: boolean };
+const SURVIVAL_STATUS_LABEL: Record<SurvivalView["status"], string> = {
+  available: "",
+  unavailable: "자료 부족",
+  loading: "불러오는 중",
+  not_run: "진단 전",
+};
 
-/** 값마다 산출 방법을 붙인다. 1년은 위치 조건 모델(면적이 없으면 기준선), 2·3년은 서울 업종별 Kaplan-Meier. */
-function withMethods(horizons: SurvivalHorizon[], areaProvided: boolean): HorizonView[] {
-  return horizons.map((h) => {
-    if (h.year === 1 && areaProvided)
-      return { ...h, method: "위치 조건 모델 (업종·면적·자리 이력)", usesBaseline: false };
-    if (h.year === 1)
-      return { ...h, prob: h.baseline, method: "서울 같은 업종 기준선 (면적 미입력)", usesBaseline: true };
-    return { ...h, prob: h.baseline, method: "서울 같은 업종 기준 (Kaplan-Meier)", usesBaseline: true };
-  });
+/** 1년 값 아래 비교 문구. 기준선 값이면 비교하지 않는다 */
+function baselineCompare(row: SurvivalRow): string {
+  if (row.usesBaseline || row.baseline === null) return "서울 같은 업종 기준";
+  const diff = Math.round((row.prob - row.baseline) * 10) / 10;
+  return `서울 같은 업종 ${row.baseline}% (${diff >= 0 ? `+${diff}` : diff}%p)`;
 }
 
-/** S05 한 줄 결론과 다음 행동. 계약하라·말라고 단정하지 않는다. */
-function buildConclusion({
-  areaProvided,
-  year1Diff,
-  report,
-}: {
-  areaProvided: boolean;
-  year1Diff: number;
-  report: Report;
-}): { summary: string; next: string } {
-  const { profit } = report;
-  const survivalText = !areaProvided
-    ? "면적을 넣지 않아 생존확률은 서울 같은 업종 기준으로 보여 드려요."
-    : Math.abs(year1Diff) < 1
-      ? "이 위치 조건의 1년 생존추정은 서울 같은 업종과 비슷해요."
-      : `이 위치 조건의 1년 생존추정은 서울 같은 업종보다 ${year1Diff > 0 ? "높아요" : "낮아요"}.`;
+/** S05 한 줄 결론과 다음 행동. 계약하라·말라고 단정하지 않는다 (스펙 R3). */
+function buildConclusion({ areaProvided, report }: { areaProvided: boolean; report: Report }): {
+  summary: string;
+  next: string;
+} {
+  const { profit, survival } = report;
   const monthly = profit.expectedMonthlyProfitKrw;
   const profitText =
     profit.hasExpectedSales && monthly !== null
@@ -183,42 +180,84 @@ function buildConclusion({
         ? `예상 매출이면 매달 ${formatMan(monthly)}이 남아요.`
         : `예상 매출로는 매달 ${formatMan(-monthly)} 적자예요.`
       : `손익분기 매출은 월 ${formatMan(profit.bepSalesKrw)}이에요.`;
-  const next = !areaProvided
-    ? "면적을 넣으면 위치 조건을 반영한 1년 생존확률을 볼 수 있어요."
-    : !profit.hasExpectedSales
-      ? "예상 월매출을 넣으면 월손익과 감당 가능한 월세도 볼 수 있어요."
-      : "계약서 조건까지 넣어 손익을 다시 확인해 보세요.";
-  return { summary: `${survivalText} ${profitText}`, next };
+  const next =
+    survival.status === "not_run"
+      ? "진단 입력에서 진단하기를 누르면 생존확률도 볼 수 있어요."
+      : survival.status === "available" && !areaProvided
+        ? "면적을 넣으면 위치 조건을 반영한 1년 생존확률을 볼 수 있어요."
+        : !profit.hasExpectedSales
+          ? "예상 월매출을 넣으면 월손익과 감당 가능한 월세도 볼 수 있어요."
+          : "계약서 조건까지 넣어 손익을 다시 확인해 보세요.";
+  return { summary: `${survivalSummary(survival, areaProvided)} ${profitText}`, next };
 }
 
-function SurvivalPanel({ report, horizons }: { report: Report; horizons: HorizonView[] }) {
-  const { survival } = report;
+function SurvivalPanel({ survival }: { survival: SurvivalView }) {
+  if (survival.status !== "available") {
+    return (
+      <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm" aria-live="polite">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
+          {survival.status === "loading" ? (
+            <RefreshCw className="size-4 animate-spin text-brand" aria-label="불러오는 중" />
+          ) : (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-ink-600">
+              {SURVIVAL_STATUS_LABEL[survival.status]}
+            </span>
+          )}
+        </div>
+        <p className="text-sm text-ink-600">
+          {survival.status === "unavailable"
+            ? survival.reason
+            : survival.status === "loading"
+              ? "생존 결과를 불러오고 있어요."
+              : "진단 입력에서 진단하기를 누르면 생존확률을 계산해요."}
+        </p>
+        <p className="text-xs text-ink-400">아래 손익 계산은 그대로 볼 수 있어요.</p>
+      </section>
+    );
+  }
+
+  const { rows, intervalLevelPct, sampleSize, riskFactors, positiveFactors } = survival;
+  const hasRange = rows.some((r) => r.low !== null && r.high !== null);
+  const hasBaselineMark = rows.some((r) => !r.usesBaseline && r.baseline !== null);
+  const year1UsesBaseline = rows.some((r) => r.year === 1 && r.usesBaseline);
+  const rangeNote = [
+    intervalLevelPct !== null ? `범위는 ${intervalLevelPct}% 구간이에요.` : null,
+    sampleSize !== null ? `근거 표본 ${sampleSize.toLocaleString("ko-KR")}건.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <>
       <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
-        <SurvivalChart rows={horizons} />
+        <SurvivalChart rows={rows} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500" aria-label="막대 읽는 법">
           <li className="flex items-center gap-1.5">
             <span className="h-2 w-4 rounded-full bg-primary" aria-hidden="true" />
             생존확률
           </li>
-          <li className="flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-full bg-brand-100" aria-hidden="true" />
-            범위
-          </li>
-          <li className="flex items-center gap-1.5">
-            <span className="h-3 w-0.5 rounded-full bg-foreground" aria-hidden="true" />
-            서울 같은 업종
-          </li>
+          {hasRange && (
+            <li className="flex items-center gap-1.5">
+              <span className="h-2 w-4 rounded-full bg-brand-100" aria-hidden="true" />
+              범위
+            </li>
+          )}
+          {hasBaselineMark && (
+            <li className="flex items-center gap-1.5">
+              <span className="h-3 w-0.5 rounded-full bg-foreground" aria-hidden="true" />
+              서울 같은 업종
+            </li>
+          )}
         </ul>
         <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-sm text-ink-600">
           <Info className="mt-0.5 size-4 shrink-0 text-ink-400" aria-hidden="true" />
           <span>
-            이 위치 조건의 같은 업종 통계이고, 특정 가게의 확정 예측이 아니에요. 월세는 생존확률에 쓰지 않아요.
-            {horizons.some((h) => h.year === 1 && h.usesBaseline) && (
+            같은 업종 통계로 낸 추정이고, 특정 가게의 확정 예측이 아니에요. 월세는 생존확률에 쓰지 않아요.
+            {rangeNote && <span className="mt-0.5 block text-xs text-ink-400">{rangeNote}</span>}
+            {year1UsesBaseline && (
               <span className="mt-0.5 block text-xs text-ink-400">
-                지금은 1년도 업종 단위 결과라 다른 자리와 생존확률로 비교하기 어려워요.
+                지금은 1년도 서울 업종 단위 결과라 다른 자리와 생존확률로 비교하기 어려워요.
               </span>
             )}
           </span>
@@ -230,14 +269,18 @@ function SurvivalPanel({ report, horizons }: { report: Report; horizons: Horizon
           <h3 className="font-extrabold text-foreground">눈여겨볼 요인</h3>
           <span className="text-xs text-ink-400">원인이라는 뜻은 아니에요</span>
         </div>
-        <ul className="space-y-2">
-          {survival.riskFactors.map((text, index) => (
-            <FactorItem key={`r-${index}`} kind="risk" text={text} />
-          ))}
-          {survival.positiveFactors.map((text, index) => (
-            <FactorItem key={`p-${index}`} kind="positive" text={text} />
-          ))}
-        </ul>
+        {riskFactors.length + positiveFactors.length === 0 ? (
+          <p className="text-sm text-ink-600">업종 기준선 결과라 이 자리의 요인은 보여 드리지 않아요.</p>
+        ) : (
+          <ul className="space-y-2">
+            {riskFactors.map((text, index) => (
+              <FactorItem key={`r-${index}`} kind="risk" text={text} />
+            ))}
+            {positiveFactors.map((text, index) => (
+              <FactorItem key={`p-${index}`} kind="positive" text={text} />
+            ))}
+          </ul>
+        )}
       </section>
     </>
   );

@@ -11,10 +11,7 @@ import type {
   LossResult,
   Neighborhood,
   ProfitResult,
-  RadiusM,
-  RadiusStats,
   Store,
-  SurvivalResult,
 } from "@/lib/mock/startup/types";
 
 /** 5건 미만은 구간으로 표시한다 (기획서 S03) */
@@ -225,102 +222,5 @@ export function calcLoss(input: CostParams): LossResult {
     restorationKrw: Math.round(input.restorationKrw),
     penaltyOverlapsRent: input.penaltyOverlapsRent,
     hasSales,
-  };
-}
-
-type SurvivalInput = {
-  neighborhood: Neighborhood;
-  category: Category;
-  radiusM: RadiusM;
-  radiusStats: RadiusStats;
-  dongSummary: DongSummary;
-};
-
-/** 1·2·3년 생존확률 예시와 위험·긍정 요인. 실제 모델 결과가 아니다 */
-export function buildSurvival({
-  neighborhood,
-  category,
-  radiusM,
-  radiusStats,
-  dongSummary,
-}: SurvivalInput): SurvivalResult {
-  const base3y = category.baseline3y;
-  const radiusAdj = radiusM === 150 ? -0.4 : radiusM === 1000 ? 0.5 : 0;
-  const year3 = Number(
-    Math.min(
-      76,
-      Math.max(
-        31,
-        base3y +
-          Math.max(-4.5, Math.min(3.5, (14 - radiusStats.activeCount) * 0.25)) +
-          (radiusStats.close1yCount > radiusStats.open1yCount ? -2.2 : 1.1) +
-          (neighborhood.salesMultiplier - 1) * 14 +
-          radiusAdj,
-      ),
-    ).toFixed(1),
-  );
-  const year2 = Number(Math.min(86, year3 + 11.4).toFixed(1));
-  const year1 = Number(Math.min(94, year2 + 12.6).toFixed(1));
-  const base2y = Number((base3y + 11.8).toFixed(1));
-  const base1y = Number((base2y + 12.2).toFixed(1));
-  const radiusLabel = radiusM >= 1000 ? "1km" : `${radiusM}m`;
-  const riskFactors: string[] = [];
-  const positiveFactors: string[] = [];
-
-  if (radiusStats.activeCount >= 12) {
-    riskFactors.push(
-      `선택 반경(${radiusLabel}) 내 동일 업종 밀집도가 높은 편 (${formatCount(radiusStats.activeCount)})`,
-    );
-  } else {
-    positiveFactors.push(`선택 반경 내 직접 경쟁 점포 수가 완만한 편 (${formatCount(radiusStats.activeCount)})`);
-  }
-  if (dongSummary.closeRate >= 3.5) {
-    riskFactors.push(
-      `${neighborhood.shortName} 행정동 ${category.label} 폐업률(${dongSummary.closeRate}%)이 다소 높은 구간`,
-    );
-  } else {
-    positiveFactors.push(
-      `${neighborhood.shortName} 행정동 ${category.label} 폐업률(${dongSummary.closeRate}%)이 안정적`,
-    );
-  }
-  if (dongSummary.floatingPopDaily >= 1e5) {
-    positiveFactors.push(
-      `일평균 유동인구 추정치(${dongSummary.floatingPopDaily.toLocaleString("ko-KR")}명)가 풍부한 배후 수요`,
-    );
-  } else {
-    riskFactors.push(`생활 밀착 상권으로 피크 시간대(${dongSummary.peakSlot}시) 외 유동 편차 존재`);
-  }
-  if (dongSummary.franchiseRatio >= 40) {
-    riskFactors.push(`프랜차이즈 비중(${dongSummary.franchiseRatio}%)이 높아 브랜드 경쟁 압력 존재`);
-  }
-
-  return {
-    modelVersion: META.modelVersionLocal,
-    asOfDate: META.licenseDate,
-    horizons: [
-      {
-        year: 1,
-        prob: year1,
-        low: Number(Math.max(5, year1 - 4.2).toFixed(1)),
-        high: Number(Math.min(98, year1 + 4).toFixed(1)),
-        baseline: base1y,
-      },
-      {
-        year: 2,
-        prob: year2,
-        low: Number(Math.max(5, year2 - 5.4).toFixed(1)),
-        high: Number(Math.min(95, year2 + 5.1).toFixed(1)),
-        baseline: base2y,
-      },
-      {
-        year: 3,
-        prob: year3,
-        low: Number(Math.max(5, year3 - 6.3).toFixed(1)),
-        high: Number(Math.min(90, year3 + 6).toFixed(1)),
-        baseline: base3y,
-      },
-    ],
-    riskFactors,
-    positiveFactors,
   };
 }
