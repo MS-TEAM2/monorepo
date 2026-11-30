@@ -187,15 +187,6 @@ export function GuideView({
               </span>
             )}
           </div>
-          {step === LAST_STEP && (
-            <button
-              type="button"
-              onClick={() => goStep(0)}
-              className="-mt-2 min-h-11 text-sm font-bold text-primary underline-offset-2 hover:underline"
-            >
-              업종·조건 바꾸기
-            </button>
-          )}
 
           {step === LAST_STEP && allDone ? (
             <MascotTip mood="happy">
@@ -370,6 +361,16 @@ export function GuideView({
             >
               {step === 1 ? "체크리스트 보기" : canGoNext ? "다음" : "신고 종류를 골라 주세요"}
               {canGoNext && <ChevronRight className="size-5" aria-hidden="true" />}
+            </button>
+          )}
+          {/* 체크리스트 단계에서는 이전 버튼 반대편(오른쪽)에서 처음 단계로 돌아간다 */}
+          {step === LAST_STEP && (
+            <button
+              type="button"
+              onClick={() => goStep(0)}
+              className="ml-auto flex min-h-12 items-center justify-center rounded-2xl border border-brand-200 bg-primary-soft px-4 font-bold text-primary transition-colors hover:border-brand-light"
+            >
+              업종·조건 바꾸기
             </button>
           )}
         </div>
