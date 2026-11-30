@@ -19,7 +19,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/explore", label: "상권 지도", shortLabel: "지도", icon: "explore" },
   { href: "/diagnose", label: "창업 진단", shortLabel: "진단", icon: "diagnose" },
   { href: "/contract", label: "계약서 검토", shortLabel: "계약서", icon: "contract" },
-  { href: "/guide", label: "창업 가이드", shortLabel: "가이드", icon: "guide" },
+  // 이름은 팀 합의(2026-11-30)로 `창업 가이드` → `체크리스트`. 하단 탭은 4글자 제한이라 `체크`
+  { href: "/guide", label: "체크리스트", shortLabel: "체크", icon: "guide" },
   { href: "/policy", label: "지원정책", shortLabel: "지원정책", icon: "policy" },
   { href: "/about-data", label: "데이터·한계", shortLabel: "데이터", icon: "data" },
 ];

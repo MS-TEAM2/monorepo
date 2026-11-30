@@ -1,0 +1,94 @@
+import {
+  CHECKLIST_CONDITION_KEYS,
+  REPORT_TYPES,
+  type ChecklistConditionKey,
+  type ReportType,
+} from "@/lib/checklist/types";
+import { CATEGORY_IDS, type CategoryId } from "@/lib/routes";
+import type { SessionStorageLike } from "@/lib/session";
+
+/**
+ * 체크리스트 기록 저장 (스펙 specs/opening-checklist R5, SCRUM-166).
+ * 이 브라우저의 localStorage 에만 두고 서버로 보내지 않는다.
+ *
+ * 팀 합의(2026-11-30): 사용자가 창업 업종을 정하고 쓴다고 보고 **1업종만** 기록한다.
+ * 처음 고른 업종·신고 종류·조건과 완료 표시를 남겨, 화면을 나갔다 와도 그 체크리스트로 바로 돌아온다.
+ * 다른 업종으로 바꾸면 이전 기록은 지운다(화면에서 확인받는다).
+ *
+ * 완료 표시는 항목 id 로 저장한다. id 는 바꾸지 않는 저장 키다(lib/checklist/README.md).
+ * 저장소를 못 쓰거나 값이 깨져 있으면 기록이 없는 것으로 보고, 화면은 저장 없이 그대로 동작한다.
+ */
+export const CHECKLIST_STORAGE_KEY = "jcs.checklist.v1";
+
+export type ChecklistRecord = {
+  category: CategoryId;
+  /** 카페·패스트푸드처럼 사용자가 고른 신고 종류. 업종으로 정해지면 null */
+  reportType: ReportType | null;
+  /** 고른 조건 키 */
+  conditions: ChecklistConditionKey[];
+  /** 완료한 항목 id */
+  done: string[];
+};
+
+function defaultStorage(): SessionStorageLike | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+type StorageOption = { storage?: SessionStorageLike | null };
+
+const isCategoryId = (value: unknown): value is CategoryId =>
+  typeof value === "string" && (CATEGORY_IDS as readonly string[]).includes(value);
+const isReportType = (value: unknown): value is ReportType =>
+  typeof value === "string" && (REPORT_TYPES as readonly string[]).includes(value);
+const isConditionKey = (value: unknown): value is ChecklistConditionKey =>
+  typeof value === "string" && (CHECKLIST_CONDITION_KEYS as readonly string[]).includes(value);
+const isItemId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+/** 저장값을 기록으로 바꾼다. 업종이 없거나 형식이 틀리면 null, 모르는 조건·잘못된 id 는 버린다 */
+export function parseChecklistRecord(raw: string | null): ChecklistRecord | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const { category, reportType, conditions, done } = parsed as Record<string, unknown>;
+    if (!isCategoryId(category)) return null;
+    return {
+      category,
+      reportType: isReportType(reportType) ? reportType : null,
+      conditions: Array.isArray(conditions) ? conditions.filter(isConditionKey) : [],
+      done: Array.isArray(done) ? done.filter(isItemId) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function loadChecklistRecord({ storage = defaultStorage() }: StorageOption = {}): ChecklistRecord | null {
+  try {
+    return parseChecklistRecord(storage?.getItem(CHECKLIST_STORAGE_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+/** 기록을 저장한다. 실패해도 오류를 내지 않는다(이번 화면에서만 유지된다) */
+export function saveChecklistRecord(record: ChecklistRecord, { storage = defaultStorage() }: StorageOption = {}): void {
+  const value: ChecklistRecord = { ...record, done: [...new Set(record.done)].sort() };
+  try {
+    storage?.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // 저장하지 못하면 이번 화면에서만 유지된다
+  }
+}
+
+export function clearChecklistRecord({ storage = defaultStorage() }: StorageOption = {}): void {
+  try {
+    storage?.removeItem(CHECKLIST_STORAGE_KEY);
+  } catch {
+    // 지우지 못해도 다음 저장이 덮어쓴다
+  }
+}

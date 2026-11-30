@@ -23,6 +23,7 @@ import {
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import items from "@/lib/checklist/items.json";
+import { clearChecklistRecord, saveChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
 import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
@@ -34,8 +35,10 @@ const NONE: readonly ChecklistConditionKey[] = [];
 const CHECKLIST = entriesToShow(validateChecklist(items).items, { sampleMode: isMockMode() });
 
 type GuideViewProps = {
-  /** /guide?category= 로 들어오면 그 업종을 미리 고른다 */
+  /** /guide?category= 로 들어오면 그 업종을 미리 고른다. 저장된 기록이 있으면 기록이 먼저다 */
   initialCategory?: CategoryId | null;
+  /** 이 브라우저에 남은 체크리스트 기록. 있으면 그 업종·조건의 체크리스트부터 보여 준다 */
+  savedRecord?: ChecklistRecord | null;
   onGoMap: () => void;
   onGoContract: () => void;
   onGoPolicy: () => void;
@@ -49,14 +52,33 @@ const STEP_TIPS = [
 ] as const;
 const LAST_STEP = STEP_LABELS.length - 1;
 
-/** S12 창업 가이드 · 필수사항 체크리스트. 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다. */
-export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoPolicy }: GuideViewProps) {
-  const [step, setStep] = useState(0);
+/** 기록에 남은 조건 키 목록 → 조건 선택값 */
+function toConditions(keys: readonly ChecklistConditionKey[] = []): ChecklistConditions {
+  return { ...NO_CONDITIONS, ...Object.fromEntries(keys.map((key) => [key, true])) };
+}
+
+/**
+ * S12 체크리스트(메뉴 이름은 팀 합의로 `창업 가이드` → `체크리스트`). 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다.
+ * 처음 고른 업종·조건과 완료 표시는 이 브라우저에 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
+ */
+export function GuideView({
+  initialCategory = null,
+  savedRecord = null,
+  onGoMap,
+  onGoContract,
+  onGoPolicy,
+}: GuideViewProps) {
+  const [step, setStep] = useState(savedRecord ? LAST_STEP : 0);
   const [groupIndex, setGroupIndex] = useState(0);
-  const [category, setCategory] = useState<CategoryId>(initialCategory ?? "korean");
-  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(null);
-  const [conditions, setConditions] = useState<ChecklistConditions>(NO_CONDITIONS);
-  const [done, setDone] = useState<Record<string, boolean>>({});
+  const [category, setCategory] = useState<CategoryId>(savedRecord?.category ?? initialCategory ?? "korean");
+  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(savedRecord?.reportType ?? null);
+  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(savedRecord?.conditions));
+  // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
+  const [recordCategory, setRecordCategory] = useState<CategoryId | null>(savedRecord?.category ?? null);
+  const [doneIds, setDoneIds] = useState<readonly string[]>(savedRecord?.done ?? []);
+  // 기록이 있는 업종에서 다른 업종을 고르면 바로 바꾸지 않고 확인받는다
+  const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(null);
+  const done = useMemo(() => Object.fromEntries(doneIds.map((id) => [id, true])), [doneIds]);
 
   const fixedReportType = reportTypeFor(category);
   const reportType = fixedReportType ?? chosenReportType;
@@ -77,23 +99,61 @@ export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoP
   const isLastGroup = safeGroupIndex >= groups.length - 1;
   const canGoNext = step !== 0 || reportType !== null;
 
+  const persist = (nextDone: readonly string[]) => {
+    saveChecklistRecord({
+      category,
+      reportType: fixedReportType ? null : chosenReportType,
+      conditions: CHECKLIST_CONDITIONS.map((c) => c.key).filter((key) => conditions[key]),
+      done: [...nextDone],
+    });
+    setRecordCategory(category);
+  };
+  const updateDone = (nextDone: readonly string[]) => {
+    setDoneIds(nextDone);
+    persist(nextDone);
+  };
+  const toggleDone = (id: string, checked: boolean) =>
+    updateDone(checked ? [...doneIds.filter((d) => d !== id), id] : doneIds.filter((d) => d !== id));
+
   const goStep = (next: number) => {
     setStep(next);
-    if (next === LAST_STEP) setGroupIndex(0);
+    if (next === LAST_STEP) {
+      setGroupIndex(0);
+      // 체크리스트까지 오면 고른 업종·조건을 기록한다. 나갔다 와도 여기서 이어진다
+      persist(doneIds);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const goGroup = (next: number) => {
     setGroupIndex(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const chooseCategory = (next: CategoryId) => {
+  const applyCategory = (next: CategoryId) => {
     setCategory(next);
     setChosenReportType(null);
+  };
+  const chooseCategory = (next: CategoryId) => {
+    setPendingCategory(null);
+    // 다른 업종의 완료 표시가 남아 있으면 지워진다는 것을 먼저 알린다
+    if (recordCategory && next !== recordCategory && doneIds.length > 0) {
+      setPendingCategory(next);
+      return;
+    }
+    applyCategory(next);
+  };
+  const confirmCategoryChange = () => {
+    if (!pendingCategory) return;
+    clearChecklistRecord();
+    setRecordCategory(null);
+    setDoneIds([]);
+    setConditions(NO_CONDITIONS);
+    applyCategory(pendingCategory);
+    setPendingCategory(null);
   };
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <PageIntro eyebrow="창업 가이드" title="외식업 창업 체크리스트" mood={allDone ? "happy" : "default"} />
+      <PageIntro eyebrow="체크리스트" title="외식업 창업 체크리스트" mood={allDone ? "happy" : "default"} />
 
       <StepProgress labels={STEP_LABELS} step={step} />
 
@@ -114,6 +174,15 @@ export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoP
               </span>
             )}
           </div>
+          {step === LAST_STEP && (
+            <button
+              type="button"
+              onClick={() => goStep(0)}
+              className="-mt-2 min-h-11 text-sm font-bold text-primary underline-offset-2 hover:underline"
+            >
+              업종·조건 바꾸기
+            </button>
+          )}
 
           {step === LAST_STEP && allDone ? (
             <MascotTip mood="happy">
@@ -136,6 +205,34 @@ export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoP
                   />
                 ))}
               </div>
+
+              {pendingCategory && (
+                <div
+                  role="alert"
+                  className="space-y-3 rounded-2xl border border-destructive-line bg-destructive-soft p-4"
+                >
+                  <p className="text-sm font-bold text-destructive-700">
+                    체크리스트는 한 업종만 기록해요. {CATEGORIES.find((c) => c.id === pendingCategory)?.name}(으)로
+                    바꾸면 {CATEGORIES.find((c) => c.id === recordCategory)?.name}에서 체크한 기록이 지워져요.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={confirmCategoryChange}
+                      className="min-h-11 rounded-xl bg-destructive px-4 text-sm font-bold text-white"
+                    >
+                      바꾸고 새로 시작
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingCategory(null)}
+                      className="min-h-11 rounded-xl border border-input bg-card px-4 text-sm font-bold text-ink-600"
+                    >
+                      그대로 두기
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2 rounded-2xl bg-secondary p-4">
                 {fixedReportType ? (
@@ -225,7 +322,7 @@ export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoP
                   total={allItems.length}
                   donePct={donePct}
                   activeIndex={safeGroupIndex}
-                  onReset={() => setDone({})}
+                  onReset={() => updateDone([])}
                   onSelectGroup={goGroup}
                 />
               )}
@@ -241,7 +338,7 @@ export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoP
                       entry={entry}
                       matchedConditions={matchedConditions}
                       checked={!!done[entry.id]}
-                      onToggle={(checked) => setDone((prev) => ({ ...prev, [entry.id]: checked }))}
+                      onToggle={(checked) => toggleDone(entry.id, checked)}
                       onGo={entry.action === "map" ? onGoMap : onGoContract}
                     />
                   ))}

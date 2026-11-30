@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CHECKLIST_STORAGE_KEY,
+  clearChecklistRecord,
+  loadChecklistRecord,
+  parseChecklistRecord,
+  saveChecklistRecord,
+  type ChecklistRecord,
+} from "@/lib/checklist/progress";
+import type { SessionStorageLike } from "@/lib/session";
+
+function memoryStorage(initial: Record<string, string> = {}): SessionStorageLike & { data: Record<string, string> } {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: (key) => data[key] ?? null,
+    setItem: (key, value) => {
+      data[key] = value;
+    },
+    removeItem: (key) => {
+      delete data[key];
+    },
+  };
+}
+
+const failingStorage: SessionStorageLike = {
+  getItem: () => {
+    throw new Error("blocked");
+  },
+  setItem: () => {
+    throw new Error("quota");
+  },
+  removeItem: () => {
+    throw new Error("blocked");
+  },
+};
+
+const CAFE: ChecklistRecord = {
+  category: "cafe",
+  reportType: "휴게음식점",
+  conditions: ["delivery", "staff"],
+  done: ["hygiene-education", "business-report"],
+};
+
+describe("체크리스트 기록 저장 (R5, 1업종)", () => {
+  it("업종·신고 종류·조건·완료 표시를 저장하고 새로고침 뒤 다시 읽는다", () => {
+    const storage = memoryStorage();
+    saveChecklistRecord(CAFE, { storage });
+    expect(loadChecklistRecord({ storage })).toEqual({ ...CAFE, done: ["business-report", "hygiene-education"] });
+  });
+
+  it("한 업종만 남는다. 다른 업종을 저장하면 이전 기록을 덮어쓴다", () => {
+    const storage = memoryStorage();
+    saveChecklistRecord(CAFE, { storage });
+    saveChecklistRecord({ category: "korean", reportType: null, conditions: [], done: [] }, { storage });
+    expect(loadChecklistRecord({ storage })).toEqual({
+      category: "korean",
+      reportType: null,
+      conditions: [],
+      done: [],
+    });
+  });
+
+  it("기록을 지우면 다음 방문은 처음부터 고른다", () => {
+    const storage = memoryStorage();
+    saveChecklistRecord(CAFE, { storage });
+    clearChecklistRecord({ storage });
+    expect(storage.data[CHECKLIST_STORAGE_KEY]).toBeUndefined();
+    expect(loadChecklistRecord({ storage })).toBeNull();
+  });
+
+  it("저장소가 없거나 읽기·쓰기에 실패해도 오류 없이 기록 없음으로 동작한다", () => {
+    expect(loadChecklistRecord({ storage: null })).toBeNull();
+    expect(loadChecklistRecord({ storage: failingStorage })).toBeNull();
+    expect(() => saveChecklistRecord(CAFE, { storage: failingStorage })).not.toThrow();
+    expect(() => clearChecklistRecord({ storage: failingStorage })).not.toThrow();
+  });
+
+  it("깨진 값이나 모르는 업종은 기록 없음, 모르는 조건·잘못된 id 는 버린다", () => {
+    expect(parseChecklistRecord(null)).toBeNull();
+    expect(parseChecklistRecord("{")).toBeNull();
+    expect(parseChecklistRecord("[]")).toBeNull();
+    expect(parseChecklistRecord('{"category":"sushi"}')).toBeNull();
+    expect(
+      parseChecklistRecord(
+        '{"category":"korean","reportType":"주점","conditions":["big","unknown"],"done":["hygiene-education",3,""]}',
+      ),
+    ).toEqual({ category: "korean", reportType: null, conditions: ["big"], done: ["hygiene-education"] });
+  });
+});

@@ -72,7 +72,7 @@ export function DeleteMyData({ onCleared }: { onCleared?: () => void }) {
         내 데이터 모두 삭제
       </h3>
       <p className="text-sm text-ink-500">
-        계정과 로그인은 그대로 두고 저장된 자료만 지워요. 창업 가이드 체크 표시는 이 브라우저에 남아요.
+        계정과 로그인은 그대로 두고 저장된 자료만 지워요. 체크리스트 기록은 이 브라우저에 남아요.
       </p>
 
       {state.kind === "result" ? (
