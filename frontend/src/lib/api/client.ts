@@ -1,6 +1,7 @@
 import { ApiError, errorKindFromStatus } from "./errors";
 import { findMock, isMockMode, MOCK_DELAY_MS, type HttpMethod } from "./mock";
 import type { components } from "./schema";
+import { notifyTermsNotAgreed } from "@/lib/consent";
 import { clearSession, getSessionToken } from "@/lib/session";
 // 예시 응답 등록 (실제 데이터 구축 전). NEXT_PUBLIC_API_MODE=live 면 쓰지 않는다
 import "@/lib/mock";
@@ -20,6 +21,8 @@ export function apiBaseUrl(): string {
   const host = typeof window === "undefined" ? "localhost" : window.location.hostname;
   return `http://${host}:8000`;
 }
+
+const TERMS_NOT_AGREED = "terms_not_agreed";
 
 type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
@@ -89,6 +92,7 @@ async function fromMock<T>(
     return handler({ method, path, query, body, authenticated: token !== null }) as T;
   } catch (error) {
     if (error instanceof ApiError && error.kind === "unauthorized") handleUnauthorized(redirect);
+    if (error instanceof ApiError && error.code === TERMS_NOT_AGREED) notifyTermsNotAgreed();
     throw error;
   }
 }
@@ -133,7 +137,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!response.ok) {
     const kind = errorKindFromStatus(response.status);
     if (kind === "unauthorized") handleUnauthorized(redirect);
-    throw new ApiError(kind, response.status, await readErrorCode(response));
+    const code = await readErrorCode(response);
+    // 약관에 동의하지 않은 사용자: 동의 창을 다시 띄운다 (API 명세서 1장, A28)
+    if (response.status === 403 && code === TERMS_NOT_AGREED) notifyTermsNotAgreed();
+    throw new ApiError(kind, response.status, code);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

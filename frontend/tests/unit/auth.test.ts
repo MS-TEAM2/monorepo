@@ -18,7 +18,6 @@ import {
   VERIFIER_STORAGE_KEY,
 } from "@/lib/auth";
 import { getSessionToken, type SessionStorageLike } from "@/lib/session";
-import { forgetTermsAgreement, hasAgreedTerms, rememberTermsAgreement, TERMS_VERSION } from "@/lib/terms";
 
 function memoryStorage(): SessionStorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -64,12 +63,10 @@ describe("verifier 보관", () => {
 });
 
 describe("로그인 시작 주소 (A26)", () => {
-  it("웹 클라이언트, challenge, 약관 버전을 붙인다", () => {
-    const url = new URL(
-      loginStartUrl("kakao", { baseUrl: "https://api.example.com/", codeChallenge: "abc", termsVersion: "v1" }),
-    );
+  it("웹 클라이언트와 challenge 를 붙이고, 약관 버전은 보내지 않는다(동의는 로그인 직후 A34)", () => {
+    const url = new URL(loginStartUrl("kakao", { baseUrl: "https://api.example.com/", codeChallenge: "abc" }));
     expect(url.origin + url.pathname).toBe("https://api.example.com/api/v1/auth/kakao/start");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ client: "web", code_challenge: "abc", terms_version: "v1" });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ client: "web", code_challenge: "abc" });
   });
 
   it("앱 클라이언트는 client=app 을 붙인다", () => {
@@ -77,7 +74,6 @@ describe("로그인 시작 주소 (A26)", () => {
       loginStartUrl("google", {
         baseUrl: "https://api.example.com",
         codeChallenge: "abc",
-        termsVersion: "v1",
         client: "app",
       }),
     );
@@ -169,22 +165,5 @@ describe("코드 교환 (A01)", () => {
       error: "exchange_failed",
     });
     expect(getSessionToken()).toBeNull();
-  });
-});
-
-describe("약관 동의 기억 (API 명세서 A26)", () => {
-  it("같은 버전에 동의했으면 다시 묻지 않고, 버전이 바뀌거나 지우면 다시 묻는다", () => {
-    const storage = memoryStorage();
-    expect(hasAgreedTerms(TERMS_VERSION, { storage })).toBe(false);
-    rememberTermsAgreement(TERMS_VERSION, { storage });
-    expect(hasAgreedTerms(TERMS_VERSION, { storage })).toBe(true);
-    expect(hasAgreedTerms("next-version", { storage })).toBe(false);
-    forgetTermsAgreement({ storage });
-    expect(hasAgreedTerms(TERMS_VERSION, { storage })).toBe(false);
-  });
-
-  it("저장소를 못 쓰면 매번 묻는다", () => {
-    rememberTermsAgreement(TERMS_VERSION, { storage: null });
-    expect(hasAgreedTerms(TERMS_VERSION, { storage: null })).toBe(false);
   });
 });
