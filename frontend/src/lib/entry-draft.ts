@@ -1,7 +1,7 @@
 import type { Category, Neighborhood, Point, RadiusM } from "@/lib/mock/startup/types";
 
 /**
- * 상권 지도 시작 선택 패널에서 고르는 중인 조건. `적용`을 누르기 전까지는 지도에 미리보기로만 쓴다.
+ * 상권 지도 시작 선택 패널의 조건. 관심 상권(동·핀)까지 고르면 바꾸는 즉시 지도에 반영한다 (SCRUM-219).
  * pin 은 관심 상권의 중심점이다. 동을 목록에서 고르면 그 동의 기본 위치, 현재 위치·지도에서 고르면 그 위치다.
  * 업종은 외식 9종 복수 선택이고 비어 있으면 9종 전체, 반경은 기본 500m다 (specs/area-map R3).
  */
@@ -18,7 +18,7 @@ export const DEFAULT_RADIUS_M: RadiusM = 500;
 
 export const EMPTY_DRAFT: EntryDraft = { neighborhood: null, categories: [], radiusM: DEFAULT_RADIUS_M, pin: null };
 
-/** 관심 상권(위치)만 고르면 적용할 수 있다. 업종은 비면 9종 전체, 반경은 기본값이 있다 */
+/** 관심 상권(위치)만 고르면 지도에 반영할 수 있다. 업종은 비면 9종 전체, 반경은 기본값이 있다 */
 export function isCompleteDraft(draft: EntryDraft): draft is CompleteEntryDraft {
   return draft.neighborhood !== null && draft.pin !== null;
 }
@@ -35,8 +35,8 @@ export type MapLayers = {
 };
 
 /**
- * 지도에 무엇을 그릴지 정한다. 지도는 `적용`한 조건만 그린다. 패널에서 고르는 중인 값으로는 지도를 옮기지 않는다.
- * 적용하면 위치·반경·매장을, `분석하기`까지 누르면 상권 요약도 보여 준다.
+ * 지도에 무엇을 그릴지 정한다. 관심 상권을 고르기 전에는 바탕 지도만 그린다.
+ * 조건이 반영되면 위치·반경·매장을, `분석하기`까지 누르면 상권 요약도 보여 준다.
  */
 export function mapLayers(input: { applied: boolean; analyzed: boolean }): MapLayers {
   return {
@@ -47,15 +47,19 @@ export function mapLayers(input: { applied: boolean; analyzed: boolean }): MapLa
   };
 }
 
-export type PanelAction = "auto-apply" | "apply" | "analyze";
+/**
+ * auto-apply: 처음 세 항목을 다 골랐다. change: 이미 반영된 조건을 하나 바꿨다(바로 반영, SCRUM-219).
+ * analyze: `분석하기`를 눌렀다.
+ */
+export type PanelAction = "auto-apply" | "change" | "analyze";
 
 /**
  * 조건을 반영한 뒤 시작 선택 패널을 접을지 (SCRUM-207).
- * 처음 세 항목을 다 골라 자동 적용하거나 `분석하기`를 누르면 접어 지도·분석 결과를 가리지 않게 한다.
- * `적용`은 조건을 이어서 바꾸는 중일 수 있어 펼친 채로 둔다.
+ * 처음 세 항목을 다 고르거나 `분석하기`를 누르면 접어 지도·분석 결과를 가리지 않게 한다.
+ * 이미 반영된 조건을 바꿀 때는 이어서 다른 값도 바꿔 볼 수 있게 펼친 채로 둔다.
  */
 export function collapsesPanel(action: PanelAction): boolean {
-  return action !== "apply";
+  return action !== "change";
 }
 
 /**

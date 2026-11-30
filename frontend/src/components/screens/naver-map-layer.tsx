@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import { ZOOM_FOR_RADIUS } from "@/components/explore/naver-explore-map";
+import { PIN_PATH } from "@/lib/pin-cursor";
+import { cn } from "@/lib/utils";
 import { latLngToMapPoint, mapPointToLatLng, type LatLng } from "@/lib/mock/startup/geo";
 import type { Point, RadiusM, Store } from "@/lib/mock/startup/types";
 import {
@@ -31,9 +33,9 @@ type ActiveLayerStore = Extract<Store, { status: "active" }> & { inside: boolean
 /** 이만큼 누르고 있으면 길게 누르기로 본다 */
 const LONG_PRESS_MS = 550;
 
-const DRAFT_PIN = `<div aria-hidden="true" style="transform:translate(-50%,-100%);opacity:.6"><svg width="30" height="38" viewBox="-15 -38 30 38"><path d="M0 -1 C -2.5 -9 -13 -15 -13 -25 A 13 13 0 1 1 13 -25 C 13 -15 2.5 -9 0 -1 Z" class="fill-brand-light stroke-card" stroke-width="2"/><circle cy="-25" r="5" class="fill-card"/></svg></div>`;
+const DRAFT_PIN = `<div aria-hidden="true" style="transform:translate(-50%,-100%);opacity:.6"><svg width="30" height="38" viewBox="-15 -38 30 38"><path d="${PIN_PATH}" class="fill-brand-light stroke-card" stroke-width="2"/><circle cy="-25" r="5" class="fill-card"/></svg></div>`;
 
-const CENTER_PIN = `<div aria-hidden="true" style="transform:translate(-50%,-100%)"><svg width="30" height="38" viewBox="-15 -38 30 38"><path d="M0 -1 C -2.5 -9 -13 -15 -13 -25 A 13 13 0 1 1 13 -25 C 13 -15 2.5 -9 0 -1 Z" class="fill-brand stroke-card" stroke-width="2"/><circle cy="-25" r="5" class="fill-card"/></svg></div>`;
+const CENTER_PIN = `<div aria-hidden="true" style="transform:translate(-50%,-100%)"><svg width="30" height="38" viewBox="-15 -38 30 38"><path d="${PIN_PATH}" class="fill-brand stroke-card" stroke-width="2"/><circle cy="-25" r="5" class="fill-card"/></svg></div>`;
 
 type Props = {
   clientId: string;
@@ -57,6 +59,8 @@ type Props = {
   onSelectStore: (storeId: string) => void;
   /** 스크립트 로드·인증 실패. 화면은 예시 지도로 돌아간다 */
   onLoadError: () => void;
+  /** 지도에서 위치를 고르는 중에 쓸 CSS cursor 값(lib/pin-cursor). 없으면 네이버지도 기본 손 모양 (SCRUM-219) */
+  cursor?: string | null;
 };
 
 /** 목업 상권 지도(S02)의 네이버지도 배경. 목업 좌표를 위경도로 바꿔 반경 원·중심 핀·매장 점을 그린다 */
@@ -74,6 +78,7 @@ export function NaverMapLayer({
   onLongPressMap,
   onSelectStore,
   onLoadError,
+  cursor = null,
 }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const naver = useRef<{ maps: NaverMapsNS; map: NMap; circle: NCircle; pin: NMarker } | null>(null);
@@ -397,7 +402,11 @@ export function NaverMapLayer({
   // 네이버지도가 지도 요소의 position 을 relative 로 바꾸므로 위치는 바깥 요소가 잡는다
   return (
     // 지도 SDK 로고·컨트롤의 z-index 가 하단 로그인 창 같은 덮개 위로 올라오지 않게 쌓임 맥락을 가둔다
-    <div className="absolute inset-0 isolate">
+    // 네이버지도는 내부 요소에 inline cursor(손 모양)를 넣으므로 고르는 중에는 !important 로 덮는다
+    <div
+      className={cn("absolute inset-0 isolate", cursor && "[&_*]:[cursor:var(--map-cursor)]!")}
+      style={cursor ? ({ "--map-cursor": cursor } as CSSProperties) : undefined}
+    >
       <div
         ref={element}
         className="size-full"

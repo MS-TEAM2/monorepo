@@ -18,7 +18,6 @@ function render(draft: EntryDraft = COMPLETE, applied = true) {
     createElement(EntryModal, {
       draft,
       onChange: vi.fn(),
-      onApply: vi.fn(),
       onAnalyze: vi.fn(),
       picking: false,
       onPickingChange: vi.fn(),
@@ -55,21 +54,22 @@ describe("EntryModal", () => {
     expect(markup).toContain("전체 9종");
     expect(markup).toContain("500m");
     expect(markup).not.toContain("닫기");
-    expect(markup).toContain("세 항목을 모두 고르면 바로 지도에 보여 드려요");
-    expect(markup.match(/disabled=""/g)).toHaveLength(2);
+    expect(markup).toContain("관심 상권을 고르면 바로 지도에 보여 드려요");
+    expect(markup.match(/disabled=""/g)).toHaveLength(1);
   });
 
-  it("allows applying and analyzing with several categories", () => {
+  it("allows analyzing with several categories", () => {
     const markup = render({ ...COMPLETE, categories: [CATEGORIES[0]!, CATEGORIES[1]!] });
 
     expect(markup).toContain(`${CATEGORIES[0]!.label} 외 1`);
     expect(markup).not.toContain('disabled=""');
   });
 
-  it("offers apply and analyze actions once every item is chosen", () => {
+  it("applies changes right away so only the analyze action remains (SCRUM-219)", () => {
     const markup = render();
 
-    expect(markup).toContain(">적용<");
+    expect(markup).not.toContain(">적용<");
+    expect(markup).not.toContain("바로 지도에 보여 드려요");
     expect(markup).toContain(">분석하기<");
     expect(markup).not.toContain("이 조건으로 지도 보기");
     expect(markup).not.toContain('disabled=""');

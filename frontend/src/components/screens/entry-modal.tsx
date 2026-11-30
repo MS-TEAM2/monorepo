@@ -9,27 +9,27 @@ import { getAreaSearcher } from "@/lib/area-search";
 import { isCompleteDraft, type EntryDraft } from "@/lib/entry-draft";
 import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS, RADIUS_OPTIONS } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM } from "@/lib/mock/startup/types";
-import { locateInSample } from "@/lib/sample-location";
+import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { cn } from "@/lib/utils";
 
 export type StepId = "neighborhood" | "category" | "radius";
 
 type EntryModalProps = {
-  /** 고르는 중인 조건. `적용`하기 전에는 지도에 반영하지 않는다 */
+  /** 지금 조건. 관심 상권까지 고르면 바꾸는 즉시 지도에 반영된다 (SCRUM-219) */
   draft: EntryDraft;
-  /** 값을 바꾼 항목(step)도 함께 알린다. 처음 세 항목을 다 고르면 화면이 바로 적용한다 */
+  /** 값을 바꾼 항목(step)도 함께 알린다 */
   onChange: (patch: Partial<EntryDraft>, step: StepId) => void;
-  /** 조건을 지도에 반영하고 매장을 보여 준다 */
-  onApply: () => void;
-  /** 조건을 반영하고 상권 요약 결과까지 보여 준다 */
+  /** 상권 요약 결과까지 보여 준다 */
   onAnalyze: () => void;
-  /** 한 번이라도 적용했는지. 적용 전에는 세 항목을 다 고르면 바로 보여 준다는 안내를 단다 */
+  /** 지도에 조건이 반영돼 있는지. 아직이면 관심 상권을 고르면 바로 보여 준다는 안내를 단다 */
   applied: boolean;
   /** 지도에서 관심 상권 위치를 고르는 중인지 */
   picking: boolean;
   onPickingChange: (picking: boolean) => void;
-  /** 바뀌면 패널을 접는다. 처음 세 항목을 다 골라 자동으로 적용했을 때 쓴다 */
+  /** 바뀌면 패널을 접는다. 처음 세 항목을 다 골랐을 때·분석하기·분석 창을 펼칠 때 쓴다 */
   collapseKey: number;
+  /** 사용자가 접힌 패널을 펼쳤다. 화면은 분석 창을 접어 서로 겹치지 않게 한다 (SCRUM-219) */
+  onExpand?: () => void;
 };
 
 const STEPS: { id: StepId; label: string }[] = [
@@ -97,25 +97,13 @@ function AreaSearchStep({
   const [locateError, setLocateError] = useState<string | null>(null);
 
   function locate() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setLocateError("이 기기에서는 현재 위치를 쓸 수 없어요. 동 이름으로 찾아 주세요.");
-      return;
-    }
     setLocating(true);
     setLocateError(null);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setLocating(false);
-        const found = locateInSample({ lat: position.coords.latitude, lng: position.coords.longitude });
-        if (found) onLocate(found);
-        else setLocateError("지금 위치 근처는 예시 지도에 없어요. 예시 상권 6곳 중에서 골라 주세요.");
-      },
-      () => {
-        setLocating(false);
-        setLocateError("현재 위치를 가져오지 못했어요. 위치 권한을 확인하거나 동 이름으로 찾아 주세요.");
-      },
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
-    );
+    void locateCurrent().then((result) => {
+      setLocating(false);
+      if (result.kind === "found") onLocate(result);
+      else setLocateError(locateMessage(result.kind));
+    });
   }
 
   useEffect(() => {
@@ -275,24 +263,24 @@ function AreaSearchStep({
 /**
  * 상권 지도의 시작 선택 패널 (S01 역할). 지도를 가리지 않고 왼쪽 위에 늘 떠서 상권·업종·반경을 고르게 한다.
  * 고르는 동안에는 지도를 옮기지 않고 다음 항목으로 넘어가지도 않는다. 고른 값은 옵션에 그대로 표시한다.
- * 처음 세 항목을 다 고르면 화면이 바로 적용하고 이 패널을 접는다. 그 뒤로는 `적용`·`분석하기`를 눌러도 접지 않는다.
+ * 관심 상권까지 고르면 바꾸는 즉시 지도에 반영한다(`적용` 단계 없음, SCRUM-219). 처음 세 항목을 다 고르거나 `분석하기`를 누르면 접는다.
  * 접으면 제목 자리에 고른 조건을 보여 준다. 지도 위에 조건을 바꿀 다른 입구가 없어 닫지 않는다.
  */
 export function EntryModal({
   draft,
   onChange,
-  onApply,
   onAnalyze,
   applied,
   picking,
   onPickingChange,
   collapseKey,
+  onExpand,
 }: EntryModalProps) {
   const [step, setStep] = useState<StepId | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const complete = isCompleteDraft(draft);
 
-  // 처음 세 항목을 다 골라 화면이 자동으로 적용하면 접는다
+  // 처음 세 항목을 다 골랐을 때·분석하기·분석 창을 펼칠 때 화면이 접는다
   const [seenCollapseKey, setSeenCollapseKey] = useState(collapseKey);
   if (seenCollapseKey !== collapseKey) {
     setSeenCollapseKey(collapseKey);
@@ -322,10 +310,9 @@ export function EntryModal({
     onChange(patch, current);
   }
 
-  // 적용·분석하기는 지도에 반영만 하고 패널은 그대로 둔다. 이어서 다른 값도 바꿔 보기 쉽게 한다
-  function finish(action: () => void) {
+  function analyze() {
     onPickingChange(false);
-    action();
+    onAnalyze();
   }
 
   return (
@@ -336,7 +323,10 @@ export function EntryModal({
       <h2>
         <button
           type="button"
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={() => {
+            if (collapsed) onExpand?.();
+            setCollapsed(!collapsed);
+          }}
           aria-expanded={!collapsed}
           aria-label={collapsed ? "조건 선택 펼치기" : "조건 선택 접기"}
           className={cn(
@@ -467,29 +457,15 @@ export function EntryModal({
           </div>
 
           <div className="p-4 space-y-2">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => finish(onApply)}
-                disabled={!complete}
-                className="flex min-h-12 items-center justify-center rounded-2xl border border-input bg-card font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:border-input"
-              >
-                적용
-              </button>
-              <button
-                type="button"
-                onClick={() => finish(onAnalyze)}
-                disabled={!complete}
-                className="flex min-h-12 items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
-              >
-                분석하기
-              </button>
-            </div>
-            {!applied ? (
-              <p className="text-center text-xs text-ink-400">세 항목을 모두 고르면 바로 지도에 보여 드려요</p>
-            ) : (
-              !complete && <p className="text-center text-xs text-ink-400">관심 상권을 골라 주세요</p>
-            )}
+            <button
+              type="button"
+              onClick={analyze}
+              disabled={!complete}
+              className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+            >
+              분석하기
+            </button>
+            {!applied && <p className="text-center text-xs text-ink-400">관심 상권을 고르면 바로 지도에 보여 드려요</p>}
           </div>
         </div>
       )}
