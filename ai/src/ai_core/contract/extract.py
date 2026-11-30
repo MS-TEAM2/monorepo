@@ -1,4 +1,4 @@
-"""계약 조건 추출 (스펙 R3, R4, R6 / SCRUM-138, SCRUM-218).
+"""계약 조건 추출 (스펙 R3, R4, R6 / SCRUM-138, SCRUM-218, SCRUM-221).
 
 마스킹을 통과한 `MaskedContract` 만 받아 9개 조건(TERM_KEYS)의 값·원문 근거·신뢰도를 돌려준다.
 조건 키와 값 형식은 백엔드 계약 조건(`app.contracts`)과 같다. 백엔드를 불러오지 않으므로 둘이
@@ -12,7 +12,11 @@
 - 근거 줄이 실제 계약서에 없거나, 금액·날짜·비율이 근거 줄에서 확인되지 않으면 그 값을 버린다.
   중도해지·원상복구 안의 숫자는 그 칸만 비운다. 부가세 여부는 근거 줄에 부가세 말이 있어야 한다.
   근거는 한 줄이다. 값이 다른 줄로 넘어가면 비워 직접 입력하게 한다.
-  숫자 없이 "인상하지 않는다"처럼 적힌 0 도 비운다.
+  숫자 없이 적힌 0 은 중도해지 위약금과 연 인상률에서만, LLM 이 0 을 답했고 문장이 정해 둔
+  표현이며 조건·예외로 보이는 말이 없을 때만 인정한다. 이때만 근거 줄부터 문장이 끝나는 줄까지
+  이어 읽는다(쪽이 넘어가도). 문장의 끝을 찾지 못하거나 다음 줄이 "단"·"다만"·"그러나"로
+  시작하면 비운다. 떨어진 조항의 예외나 접속어 없이 이어지는 예외 문장은 알아내지 못한다.
+  애매하면 비운다. 코드가 0 을 만들지는 않는다.
 - 원문 근거는 LLM 응답이 아니라 계약서의 실제 줄에서 가져온다.
 
 신뢰도가 LOW_CONFIDENCE 보다 낮으면 값을 비워 사용자가 직접 입력하게 한다 (R4).
@@ -63,6 +67,41 @@ _PERCENT_IN_LINE = re.compile(
     r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|％|퍼센트|프로)|100\s*분의\s*(\d+(?:\.\d+)?)"
 )
 _VAT_IN_LINE = re.compile(r"부가\s*(?:가치)?\s*세|VAT", re.IGNORECASE)
+
+# 숫자 없이 0 을 뜻하는 표현. 뜻이 뒤집히지 않게 문장이 어떻게 끝나는지까지 본다.
+# "없다는", "않는다고 볼 수 없다"처럼 말이 이어지면 맞지 않는다
+_END = r"(?=\s*(?:[.。,)]|$))"
+_NO_PENALTY = re.compile(
+    r"위약금\s*없이\s*(?:(?:이|본)\s*)?(?:(?:임대차\s*)?계약을\s*|임대차를\s*)?"
+    rf"해지(?:할\s*수\s*있(?:다{_END}|으며|고)|한다{_END})"
+    rf"|위약금(?:은|이)?\s*(?:없(?:다{_END}|음{_END}|으며|고(?!\s*(?:할|볼|보)))"
+    rf"|없는\s*것으로\s*한다{_END})"
+    r"|위약금(?:을|은)?\s*(?:부과|청구)하지\s*(?:않|아니)"
+    rf"(?:는다{_END}|한다{_END}|으며|하며)"
+)
+# 위약금이 일부 경우에만 없는 것으로 읽힐 수 있는 말
+_PENALTY_CONDITION = re.compile(
+    r"없이는|없으면|다만|단,|그러나|경우|때|한하|한해|제외|이후|이내|이전|지나|경과|후에|후부터"
+    r"|까지|동의|합의|협의|개월분|해지할\s*수\s*없|해지하지|못"
+)
+_NO_INCREASE = re.compile(
+    rf"인상(?:하지\s*(?:않(?:는다{_END}|으며|기로\s*한다{_END})"
+    rf"|아니(?:한다{_END}|하며|하기로\s*한다{_END}))"
+    rf"|\s*없(?:음{_END}|다{_END}|이\s*유지한다{_END}))"
+    rf"|(?:차임|월세|임대료)[은는을를]?[^.]{{0,20}}동결(?:한다{_END}|하며)"
+)
+_RENT_WORD = re.compile(r"차임|월세|임대료")
+MAX_STATEMENT_LINES = 5  # 이 안에 문장이 끝나지 않으면 알 수 없는 것으로 본다
+_SENTENCE_END = re.compile(r"[.。][\s)\]」』\"']*$")
+# 앞 문장의 예외를 여는 줄. 앞의 번호·기호는 건너뛴다
+_EXCEPTION_START = re.compile(r"^[^가-힣]*(?:다만|그러나|단(?=[\s,，:)]))")
+# 한 줄 안에서 문장 뒤에 쉼표 없이 "단 "으로 예외를 여는 경우
+_EXCEPTION_INSIDE = re.compile(r"[.。]\s*단\s")
+# 일부 기간에만 동결하거나 다른 항목 이야기로 읽힐 수 있는 말
+_INCREASE_CONDITION = re.compile(
+    r"다만|단,|그러나|경우|때|한하|한해|제외|이후|이내|이전|지나|경과|후에|후부터|까지|최초|처음|첫"
+    r"|동안만|그\s*밖|외에|협의|합의|조정|차례|관리비|보증금|\d+\s*(?:년|개월)"
+)
 
 ERROR_LLM = "llm_failed"  # LLM 호출 실패
 ERROR_RESPONSE = "invalid_response"  # 응답이 JSON 형식이 아님
@@ -192,7 +231,11 @@ def _term(key: str, item: Any, lines: dict[tuple[int, int], str]) -> Term:
     if type(page) is not int or type(line) is not int or (page, line) not in lines:
         return _empty(key)  # 계약서에 없는 줄을 근거로 댔다
     evidence = Evidence(page, line, lines[(page, line)])
-    value = _CHECKS[key](item.get("value"), evidence.text)
+    if key in _ZERO_KEYS:
+        statement = _statement(lines, (page, line))
+        value = _CHECKS[key](item.get("value"), evidence.text, statement)
+    else:
+        value = _CHECKS[key](item.get("value"), evidence.text)
     if confidence < LOW_CONFIDENCE:
         value = None
     return Term(key, value, evidence, float(confidence))
@@ -232,11 +275,58 @@ def _date(value: Any, text: str) -> str | None:
     return value if (wanted.year, wanted.month, wanted.day) in shown else None
 
 
-def _rate(value: Any, text: str) -> int | float | None:
+def _statement(lines: dict[tuple[int, int], str], at: tuple[int, int]) -> tuple[str, str] | None:
+    """근거 줄부터 문장이 끝나는 줄까지의 글. 끝을 찾지 못하거나 다음 줄이 예외를 열면 None.
+
+    띄어 이은 글과 붙여 이은 글을 함께 돌려준다. 낱말 중간에서 줄이 바뀐 조건 말도 찾기 위해서다.
+    """
+    order = list(lines)
+    following = [lines[key] for key in order[order.index(at) :] if lines[key].strip()]
+    for count in range(1, min(len(following), MAX_STATEMENT_LINES) + 1):
+        if not _SENTENCE_END.search(following[count - 1]):
+            continue
+        if count < len(following) and _EXCEPTION_START.search(following[count]):
+            return None
+        parts = [part.strip() for part in following[:count]]
+        return " ".join(parts), "".join(parts)
+    return None
+
+
+def _rate(value: Any, text: str, statement: tuple[str, str] | None = None) -> int | float | None:
     if type(value) not in (int, float) or not 0 <= value <= 1:
         return None
     shown = (float(a or b) / 100 for a, b in _PERCENT_IN_LINE.findall(text))
-    return value if any(math.isclose(value, rate, abs_tol=1e-9) for rate in shown) else None
+    if any(math.isclose(value, rate, abs_tol=1e-9) for rate in shown):
+        return value
+    return value if value == 0 and _says_no_increase(text, statement) else None
+
+
+def _has_condition(pattern: re.Pattern[str], statement: tuple[str, str]) -> bool:
+    return any(pattern.search(form) or _EXCEPTION_INSIDE.search(form) for form in statement)
+
+
+def _says_no_penalty(text: str, statement: tuple[str, str] | None) -> bool:
+    if statement is None or "위약금" not in text:
+        return False
+    joined = statement[0]
+    return (
+        joined.count("위약금") == 1
+        and _NO_PENALTY.search(joined) is not None
+        and not _has_condition(_PENALTY_CONDITION, statement)
+    )
+
+
+def _says_no_increase(text: str, statement: tuple[str, str] | None) -> bool:
+    if statement is None or not ("인상" in text or "동결" in text):
+        return False
+    joined = statement[0]
+    return (
+        _RENT_WORD.search(joined) is not None
+        and joined.count("인상") + joined.count("동결") == 1
+        and _NO_INCREASE.search(joined) is not None
+        and not _has_condition(_INCREASE_CONDITION, statement)
+        and _PERCENT_IN_LINE.search(joined) is None
+    )
 
 
 def _optional_bool(value: Any) -> bool:
@@ -247,7 +337,9 @@ def _optional_int(value: Any, maximum: int) -> bool:
     return value is None or (type(value) is int and 0 <= value <= maximum)
 
 
-def _early_termination(value: Any, text: str) -> dict[str, Any] | None:
+def _early_termination(
+    value: Any, text: str, statement: tuple[str, str] | None = None
+) -> dict[str, Any] | None:
     keys = {"allowed", "penalty_amount", "notice_months", "penalty_covers_remaining_rent"}
     if not isinstance(value, dict) or set(value) != keys:
         return None
@@ -259,7 +351,10 @@ def _early_termination(value: Any, text: str) -> dict[str, Any] | None:
     ):
         return None
     result = dict(value)
-    if result["penalty_amount"] is not None and not _has_number(result["penalty_amount"], text):
+    penalty = result["penalty_amount"]
+    if penalty is not None and not (
+        _has_number(penalty, text) or (penalty == 0 and _says_no_penalty(text, statement))
+    ):
         result["penalty_amount"] = None
     months = result["notice_months"]
     if months is not None and not _has_number(months, text, r"\s*(?:개월|달)"):
@@ -283,7 +378,8 @@ def _restoration(value: Any, text: str) -> dict[str, Any] | None:
     return {"scope": scope, "estimated_cost": cost}
 
 
-_CHECKS: dict[str, Callable[[Any, str], Any]] = {
+_ZERO_KEYS = ("early_termination", "annual_increase_rate")  # 이어지는 줄까지 보는 항목
+_CHECKS: dict[str, Callable[..., Any]] = {
     "deposit": _amount,
     "monthly_rent": _rent,
     "management_fee": _amount,

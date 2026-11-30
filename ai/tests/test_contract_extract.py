@@ -129,7 +129,6 @@ def test_wrong_format_is_blank(key, value):
         ("start_date", "임대차 기간은 24개월로 한다.", "2027-01-01"),
         ("end_date", "기간은 2027년 1월 1일부터 24개월로 한다.", "2028-12-31"),
         ("start_date", "기간은 2027년 1월 11일부터로 한다.", "2027-01-01"),
-        ("annual_increase_rate", "차임은 계약기간 동안 인상하지 않는다.", 0),
         ("annual_increase_rate", "차임은 매년 15% 인상한다.", 0.05),
         ("annual_increase_rate", "차임은 매년 2.5% 인상한다.", 0.05),
         ("annual_increase_rate", "제5조 차임은 협의하여 정한다.", 0.05),
@@ -167,6 +166,189 @@ def test_rate_notations(line, value):
     assert extract_one("annual_increase_rate", line, value).value == value
 
 
+def termination(penalty):
+    return {
+        "allowed": True,
+        "penalty_amount": penalty,
+        "notice_months": None,
+        "penalty_covers_remaining_rent": None,
+    }
+
+
+# ---------- 숫자 없이 적힌 0 (SCRUM-221). 모두 직접 만든 문장이다 ----------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "임차인은 위약금 없이 계약을 해지할 수 있다.",
+        "제4조 2개월 전에 알리면 위약금 없이 해지할 수 있다.",
+        "임차인은 위약금 없이 임대차계약을 해지할 수 있고 보증금을 돌려받는다.",
+        "중도해지 위약금은 없다.",
+        "중도에 해지할 수 있으며 위약금은 없다.",
+        "중도해지 위약금 없음.",
+        "위약금은 없는 것으로 한다.",
+        "임대인은 위약금을 청구하지 않는다.",
+        "위약금을 부과하지 아니한다.",
+    ],
+)
+def test_clear_no_penalty_line_keeps_zero(line):
+    term = extract_one("early_termination", line, termination(0))
+    assert term.value["penalty_amount"] == 0
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "위약금 없이는 해지할 수 없다.",
+        "임차인은 위약금 없이 해지할 수 없다.",
+        "위약금 없이 해지할 수 있는 것은 아니다.",
+        "위약금이 없다는 뜻은 아니다.",
+        "위약금은 없다고 볼 수 없다.",
+        "위약금을 청구하지 않는다는 약정은 없다.",
+        "임대인의 책임인 경우 위약금 없이 해지할 수 있다.",
+        "계약 1년 이후에는 위약금 없이 해지할 수 있다.",
+        "6개월이 지나면 위약금 없이 해지할 수 있다.",
+        "임대인이 동의하면 위약금 없이 해지할 수 있다.",
+        "위약금은 없다. 다만 중개 비용은 임차인이 낸다.",
+        "위약금은 월 차임 2개월분으로 하며 그 밖의 위약금은 없다.",
+        "임차인은 위약금을 내고 해지할 수 있다.",
+        "임차인은 계약을 해지할 수 있다.",
+        "위약금은 없거나 협의한다.",
+    ],
+)
+def test_conditional_or_opposite_penalty_line_stays_blank(line):
+    term = extract_one("early_termination", line, termination(0))
+    assert term.value["penalty_amount"] is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "차임은 계약기간 동안 인상하지 않는다.",
+        "제3조 월세는 계약기간 중 인상하지 아니한다.",
+        "임대료는 인상하지 않으며, 매월 말일에 낸다.",
+        "차임은 인상하지 않기로 한다.",
+        "계약기간 중 차임 인상 없음.",
+        "월 차임은 계약기간 동안 동결한다.",
+    ],
+)
+def test_clear_no_increase_line_keeps_zero(line):
+    assert extract_one("annual_increase_rate", line, 0).value == 0
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "첫 1년은 차임을 인상하지 않고 이후 협의한다.",
+        "차임은 1년간 인상하지 않는다.",
+        "최초 계약기간에는 차임을 인상하지 않는다.",
+        "차임은 2028년까지 인상하지 않는다.",
+        "차임은 인상하지 않는다. 다만 물가가 오르면 협의한다.",
+        "차임은 인상하지 않는다고 볼 수 없다.",
+        "차임을 인상하지 않는다는 약정은 하지 않는다.",
+        "차임은 한 차례 인상하며 그 밖에는 인상하지 않는다.",
+        "차임은 3% 올리고 그 뒤로는 인상하지 않는다.",
+        "관리비는 인상하지 않는다.",
+        "차임과 달리 관리비는 인상하지 않는다.",
+        "보증금과 차임은 인상하지 않는다.",
+        "임대인은 인상하지 않는다.",
+        "차임은 매년 인상한다.",
+    ],
+)
+def test_limited_or_opposite_increase_line_stays_blank(line):
+    assert extract_one("annual_increase_rate", line, 0).value is None
+
+
+def zero_in(key, *pages, at=(1, 1)):
+    """여러 줄 계약서에서 at 줄을 근거로 0 을 답했을 때 남는 값."""
+    value = termination(0) if key == "early_termination" else 0
+    reply = answer(**{key: {"value": value, "page": at[0], "line": at[1], "confidence": 0.9}})
+    term = run(extract_terms(contract(*pages), FakeLlmClient(reply)))[key]
+    return term.value["penalty_amount"] if key == "early_termination" else term.value
+
+
+FREE = "임차인은 위약금 없이 계약을 해지할 수 있"
+FROZEN = "차임은 계약기간 동안 인상하지 않으"
+
+
+@pytest.mark.parametrize(
+    ("key", "lines"),
+    [
+        # 실제 실행에서 0 으로 잘못 나온 형태
+        (
+            "early_termination",
+            [f"{FREE}으며,", "단, 이는 계약일부터 1년이 지난 경우에만 적용한다."],
+        ),
+        ("early_termination", [f"{FREE}다.", "다만 1년 전에는 그러하지 아니하다."]),
+        ("early_termination", [f"{FREE}다.", "※ 단 첫해는 제외한다."]),
+        ("early_termination", [f"{FREE}다.", "② 그러나 첫해에는 낸다."]),
+        ("early_termination", [f"{FREE}다. 단 첫해는 낸다."]),
+        ("early_termination", [f"{FREE}으며,", "이는 계약 1년 이후에 적용한다."]),
+        ("early_termination", [f"{FREE}으며,", "그 적용은 임대인의 동", "의에 따른다."]),
+        ("early_termination", [f"{FREE}으며,"]),  # 문장의 끝이 없다
+        ("early_termination", [f"{FREE}으며", *["가", "나", "다", "라"], "낸다."]),  # 너무 길다
+        ("early_termination", ["중도해지 위약금 없음"]),
+        ("annual_increase_rate", [f"{FROZEN}며,", "2년째부터는 협의한다."]),
+        ("annual_increase_rate", [f"{FROZEN}며,", "그 뒤에는 5% 올린다."]),
+        ("annual_increase_rate", [f"{FROZEN}며,"]),
+        ("annual_increase_rate", ["차임은 인상하지 않는다.", "단, 첫해에 한한다."]),
+    ],
+)
+def test_zero_is_blank_when_following_lines_limit_or_are_unknown(key, lines):
+    assert zero_in(key, lines) is None
+
+
+def test_exception_on_next_page_blanks_zero():
+    assert zero_in("early_termination", [f"{FREE}다."], ["단, 첫해는 낸다."]) is None
+    assert zero_in("early_termination", [f"{FREE}으며,"], ["첫해 이후에 적용한다."]) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "lines"),
+    [
+        ("early_termination", [f"{FREE}으며,", "보증금은 바로 돌려받는다."]),
+        ("early_termination", ["임차인은 위약금", "없이 계약을 해지할 수 있다."]),
+        ("early_termination", [f"{FREE}다.", "단지 내 주차장은 함께 쓴다."]),
+        ("early_termination", [f"{FREE}다.", "제5조 (원상회복) 다른 경우의 이야기"]),
+        ("annual_increase_rate", [f"{FROZEN}며,", "매월 말일에 낸다."]),
+    ],
+)
+def test_zero_is_kept_when_the_sentence_ends_without_condition(key, lines):
+    assert zero_in(key, lines) == 0
+
+
+def test_preceding_lines_are_not_read():
+    """뒤 줄만 이어 읽는다. 차임이라는 말이 앞줄에만 있으면 무엇이 0 인지 몰라 비운다."""
+    lines = ["차임은 계약기간 동안", "인상하지 않는다."]
+    assert zero_in("annual_increase_rate", lines, at=(1, 2)) is None
+
+
+def test_zero_needs_the_term_word_on_the_evidence_line():
+    lines = ["임차인은 계약을 해지할 수 있고", "위약금은 없다."]
+    assert zero_in("early_termination", lines, at=(1, 1)) is None
+    assert zero_in("early_termination", lines, at=(1, 2)) == 0
+
+
+def test_zero_phrases_do_not_ground_other_values_or_create_zero():
+    penalty_line = "중도해지 위약금은 없다."
+    rate_line = "차임은 계약기간 동안 인상하지 않는다."
+    # LLM 이 비웠으면 코드가 0 을 만들지 않는다
+    assert (
+        extract_one("early_termination", penalty_line, termination(None)).value["penalty_amount"]
+        is None
+    )
+    assert extract_one("annual_increase_rate", rate_line, None).value is None
+    # 0 이 아닌 값이나 다른 항목은 이 표현으로 인정하지 않는다
+    assert extract_one("annual_increase_rate", rate_line, 0.05).value is None
+    assert (
+        extract_one("early_termination", penalty_line, termination(100)).value["penalty_amount"]
+        is None
+    )
+    assert extract_one("deposit", penalty_line, 0).value is None
+    assert extract_one("management_fee", "관리비는 없다.", 0).value is None
+
+
 def test_fields_wrapped_individually_are_rejected():
     """실제 호출에서 본 잘못된 형태: 객체 칸마다 value·page·line 을 넣는다 (SCRUM-218)."""
     wrapped = {"allowed": {"value": True, "page": 1, "line": 1, "confidence": 0.9}}
@@ -184,7 +366,7 @@ def test_prompt_example_is_valid_for_the_parser():
 
 
 def test_ungrounded_numbers_inside_objects_are_blanked_only_in_that_field():
-    line = "임차인은 위약금 없이 해지할 수 있고 시설을 철거한다."
+    line = "임차인은 계약을 해지할 수 있고 시설을 철거한다."
     termination = extract_one(
         "early_termination",
         line,
