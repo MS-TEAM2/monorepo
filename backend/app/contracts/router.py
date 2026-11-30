@@ -1,23 +1,31 @@
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from app.contracts import service
+from app.contracts.calculations import MAX_FILE_BYTES
 from app.contracts.schemas import (
     ContractAcceptedResponse,
     ContractApplication,
     ContractApplyRequest,
     ContractDetailResponse,
     ContractTermsUpdateRequest,
+    ContractUploadForm,
 )
-from app.deps import BearerToken, CurrentUser, DbSession
+from app.deps import BearerToken, CurrentUser, DbSession, TempStore
 from app.errors import error_responses
 from app.schemas import DELETING_RESPONSE
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
-# File·Form을 선언하려면 python-multipart가 필요하다. 빈 라우트는 본문을 읽지 않으므로
-# 명세에만 형식을 적는다. 본문 해석과 검증은 SCRUM-142에서 한다.
+MAX_FORM_FILES = 100
+MAX_FORM_FIELDS = 10
+
+# FastAPI의 File·Form으로 선언하면 명세가 별도 Body 모델로 바뀌므로, 본문은 라우트에서 직접 읽고
+# 명세에는 아래 형식을 그대로 적는다.
 UPLOAD_BODY = {
     "required": True,
     "content": {
@@ -68,8 +76,38 @@ UPLOAD_BODY = {
     ),
     openapi_extra={"requestBody": UPLOAD_BODY},
 )
-async def create_contract(token: BearerToken) -> ContractAcceptedResponse:
-    return await service.create_contract()
+async def create_contract(
+    user: CurrentUser, request: Request, db: DbSession, store: TempStore
+) -> ContractAcceptedResponse:
+    # 파일 수가 많으면 쪽수 검사에서 막히지만, 그 전에 본문을 끝없이 받지 않도록 상한을 둔다.
+    async with request.form(max_files=MAX_FORM_FILES, max_fields=MAX_FORM_FIELDS) as form:
+        uploads = form.getlist("files")
+        try:
+            fields = ContractUploadForm.model_validate(
+                {
+                    key: form.get(key)
+                    for key in ("consent_version", "consented", "diagnosis_id")
+                    if form.get(key) not in (None, "")
+                }
+            )
+        except ValidationError as error:
+            raise RequestValidationError(error.errors()) from None
+        if not uploads or not all(isinstance(item, UploadFile) for item in uploads):
+            raise RequestValidationError(
+                [{"type": "missing", "loc": ("body", "files"), "msg": "파일을 올려 주세요"}]
+            )
+        service.check_file_count(len(uploads))
+        # 상한보다 1바이트만 더 읽어 큰 파일을 끝까지 메모리에 올리지 않는다.
+        files = [await item.read(MAX_FILE_BYTES + 1) for item in uploads]
+    return await service.create_contract(
+        db,
+        store,
+        user.user_id,
+        files,
+        consent_version=fields.consent_version,
+        consented=fields.consented,
+        diagnosis_id=fields.diagnosis_id,
+    )
 
 
 @router.get(

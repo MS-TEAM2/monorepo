@@ -29,12 +29,21 @@ def check_key(key: str) -> str:
 class TempFileStore(ABC):
     """임시 원본 저장소. 구현은 `_put`·`_remove`·`_exists`만 채운다."""
 
+    @staticmethod
+    def new_key() -> str:
+        """저장에 쓸 새 키. 컨테이너가 중간에 종료돼도 지울 수 있게 업로드 전에 DB에 기록한다."""
+        return uuid.uuid4().hex
+
     async def save(self, data: bytes, content_type: str) -> str:
         """새 키로 저장하고 키를 돌려준다. 같은 키를 덮어쓰지 않는다."""
-        key = uuid.uuid4().hex
-        await self._put(key, data, content_type)
-        logger.info("임시 파일 저장 key=%s size=%d", key, len(data))
+        key = self.new_key()
+        await self.save_as(key, data, content_type)
         return key
+
+    async def save_as(self, key: str, data: bytes, content_type: str) -> None:
+        """`new_key()`로 먼저 만든 키로 저장한다."""
+        await self._put(check_key(key), data, content_type)
+        logger.info("임시 파일 저장 key=%s size=%d", key, len(data))
 
     async def delete(self, key: str) -> None:
         """지우고 남아 있지 않은지 확인한다. 이미 없으면 그대로 성공이다."""

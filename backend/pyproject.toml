@@ -16,6 +16,10 @@ dependencies = [
     "azure-identity>=1.27.0",
     "pyjwt[crypto]>=2.15.1",
     "httpx2>=2.16.0",
+    # 계약서 업로드(A15)의 multipart 본문을 FastAPI File·Form으로 읽는다(SCRUM-142).
+    "python-multipart>=0.0.34",
+    # 업로드한 PDF의 쪽수와 암호화 여부를 확인한다(SCRUM-142, API 명세서 11장 합의).
+    "pypdf>=7.2.0",
 ]
 
 [tool.uv.sources]

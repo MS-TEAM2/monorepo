@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.contracts import service
+from app.contracts.schemas import ContractAcceptedResponse
 from app.deps import LoginUser, get_db, get_login_user
 from app.errors import AppError
 from app.main import app
@@ -511,16 +512,121 @@ def assert_invalid(response):
     assert response.json()["code"] == "validation_error"
 
 
-@pytest.mark.parametrize("extra", [{}, {"diagnosis_id": ID}])
-def test_upload_is_not_implemented_yet(client, extra):
+PDF_BYTES = b"%PDF-1.7 example"
+CONSENT = {"consent_version": "contract-draft-2026-11", "consented": "true"}
+
+
+@pytest.fixture
+def uploads(monkeypatch):
+    """A15 서비스를 가짜로 바꿔 라우트가 넘긴 값을 모은다."""
+    calls = []
+
+    async def fake(db, store, user_id, files, *, consent_version, consented, diagnosis_id):
+        calls.append(
+            {
+                "files": files,
+                "consent_version": consent_version,
+                "consented": consented,
+                "diagnosis_id": diagnosis_id,
+            }
+        )
+        return ContractAcceptedResponse(id=ID, status="processing", step="ocr")
+
+    monkeypatch.setattr(service, "create_contract", fake)
+    return calls
+
+
+def upload(client, files=None, data=None, headers=AUTH):
+    if files is None:
+        files = [("files", ("계약서-홍길동.pdf", PDF_BYTES, "application/pdf"))]
+    return client.post(UPLOAD, files=files, data=CONSENT if data is None else data, headers=headers)
+
+
+@pytest.mark.parametrize(
+    ("extra", "diagnosis_id"), [({}, None), ({"diagnosis_id": ID}, uuid.UUID(ID))]
+)
+def test_upload_passes_files_in_order(client, signed_in, uploads, extra, diagnosis_id):
+    files = [
+        ("files", ("1.png", b"\x89PNG first", "image/png")),
+        ("files", ("2.pdf", PDF_BYTES, "application/pdf")),
+    ]
+
+    response = upload(client, files, {**CONSENT, **extra})
+
+    assert response.status_code == 202
+    assert response.json() == {"id": ID, "status": "processing", "step": "ocr"}
+    assert uploads == [
+        {
+            "files": [b"\x89PNG first", PDF_BYTES],
+            "consent_version": "contract-draft-2026-11",
+            "consented": True,
+            "diagnosis_id": diagnosis_id,
+        }
+    ]
+
+
+def test_unchecked_consent_reaches_service_as_false(client, signed_in, uploads):
+    # 동의 여부와 버전은 service가 검사해 422 consent_required를 준다.
+    upload(client, data={**CONSENT, "consented": "false"})
+
+    assert uploads[0]["consented"] is False
+
+
+@pytest.mark.parametrize(
+    ("files", "data"),
+    [
+        ([], CONSENT),
+        (None, {"consented": "true"}),
+        (None, {"consent_version": "contract-draft-2026-11"}),
+        (None, {**CONSENT, "consented": "maybe"}),
+        (None, {**CONSENT, "diagnosis_id": "not-a-uuid"}),
+    ],
+)
+def test_invalid_upload_form_is_rejected(client, signed_in, uploads, files, data):
     response = client.post(
         UPLOAD,
-        files=[("files", ("contract.pdf", b"%PDF-1.7", "application/pdf"))],
-        data={"consent_version": "example", "consented": "true", **extra},
+        files=files if files is not None else [("files", ("a.pdf", PDF_BYTES, "application/pdf"))],
+        data=data,
         headers=AUTH,
     )
 
-    assert_stub(response)
+    assert_invalid(response)
+    assert uploads == []
+
+
+def test_files_sent_as_text_are_rejected(client, signed_in, uploads):
+    assert_invalid(client.post(UPLOAD, data={**CONSENT, "files": "text"}, headers=AUTH))
+    assert uploads == []
+
+
+def test_more_than_ten_files_is_too_many_pages(client, signed_in, uploads):
+    files = [("files", (f"{n}.png", b"\x89PNG", "image/png")) for n in range(11)]
+
+    response = upload(client, files)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "too_many_pages"
+    assert uploads == []
+
+
+def test_large_file_is_read_only_past_the_limit(client, signed_in, uploads):
+    big = b"%PDF-" + b"0" * (10 * 1024 * 1024 + 100)
+
+    upload(client, [("files", ("big.pdf", big, "application/pdf"))])
+
+    # 상한 + 1바이트만 넘겨 service가 413을 줄 수 있게 한다.
+    assert len(uploads[0]["files"][0]) == 10 * 1024 * 1024 + 1
+
+
+def test_upload_errors_do_not_echo_file_name_or_content(client, signed_in, uploads, caplog):
+    secret = {"consent_version": "x" * 101, "consented": "true"}
+
+    response = upload(client, data=secret)
+
+    assert_invalid(response)
+    for text in ("계약서-홍길동", "example", "x" * 101):
+        assert text not in response.text
+        assert text not in caplog.text
 
 
 def test_read_reaches_the_service(client, signed_in, reached):
