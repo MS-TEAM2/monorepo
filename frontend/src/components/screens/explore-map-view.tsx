@@ -1,6 +1,18 @@
 "use client";
 
-import { Calculator, ChevronDown, ChevronUp, FileText, List, Lock, LogIn, RotateCcw, Store, X } from "lucide-react";
+import {
+  Calculator,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  List,
+  LocateFixed,
+  Lock,
+  LogIn,
+  RotateCcw,
+  Store,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { NaverMapLayer } from "@/components/screens/naver-map-layer";
@@ -8,7 +20,8 @@ import { buildDongSummary, formatCount } from "@/lib/mock/startup/calc";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, RadiusStats, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
-import { naverMapClientId } from "@/lib/naver-map";
+import { cssToken, naverMapClientId } from "@/lib/naver-map";
+import { pinCursor } from "@/lib/pin-cursor";
 import { summaryCategoryFor } from "@/lib/summary-category";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +75,18 @@ type ExploreMapViewProps = {
   onLogin?: () => void;
   /** 바뀌면 접어 둔 상권 요약 창을 펼치고 다시 올라오게 한다. 분석하기를 누를 때마다 바뀐다 (SCRUM-213) */
   summaryKey?: number;
+  /** 바뀌면 상권 요약 창을 접는다. 조건 패널을 펼칠 때마다 바뀐다 (SCRUM-219) */
+  summaryFoldKey?: number;
+  /** 사용자가 접힌 상권 요약 창을 펼쳤다. 화면은 조건 패널을 접는다 */
+  onSummaryExpand?: () => void;
+  /** 지도에서 관심 상권 위치를 고르는 중인지. 커서를 반경 중심 핀 모양으로 바꾼다 */
+  picking?: boolean;
+  /** 오른쪽 아래 GPS 버튼. 없으면 버튼을 그리지 않는다 */
+  onLocate?: () => void;
+  locating?: boolean;
+  /** GPS 버튼으로 위치를 쓰지 못한 이유 */
+  locateError?: string | null;
+  onDismissLocateError?: () => void;
 };
 
 /**
@@ -87,6 +112,13 @@ export function ExploreMapView({
   dongLocked = false,
   onLogin,
   summaryKey = 0,
+  summaryFoldKey = 0,
+  onSummaryExpand,
+  picking = false,
+  onLocate,
+  locating = false,
+  locateError = null,
+  onDismissLocateError,
 }: ExploreMapViewProps) {
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -145,10 +177,17 @@ export function ExploreMapView({
     setSeenSummaryKey(summaryKey);
     setSummaryOpen(true);
   }
+  const [seenSummaryFoldKey, setSeenSummaryFoldKey] = useState(summaryFoldKey);
+  if (seenSummaryFoldKey !== summaryFoldKey) {
+    setSeenSummaryFoldKey(summaryFoldKey);
+    setSummaryOpen(false);
+  }
   const radiusPx = radiusM * MAP_SCALE;
   const clientId = naverMapClientId();
   const [naverFailed, setNaverFailed] = useState(false);
   const showNaver = clientId !== null && !naverFailed;
+  // 고르는 중에만 만든다. 처음 그릴 때(서버 렌더링)는 picking 이 false 라 토큰을 읽지 않는다
+  const pickCursor = picking ? pinCursor(cssToken("--brand"), cssToken("--card")) : null;
   const origin = useMemo(
     () => ({ lat: neighborhood.lat, lng: neighborhood.lng }),
     [neighborhood.lat, neighborhood.lng],
@@ -218,6 +257,7 @@ export function ExploreMapView({
           }
           onSelectStore={(id) => selectStore(activeInside.find((store) => store.id === id) ?? null)}
           onLoadError={() => setNaverFailed(true)}
+          cursor={pickCursor}
         />
       ) : (
         <svg
@@ -265,6 +305,7 @@ export function ExploreMapView({
             onMovePin(point);
           }}
           className={cn("w-full h-full block", pinMovable && "cursor-crosshair")}
+          style={pickCursor ? { cursor: pickCursor } : undefined}
           role="application"
           aria-label={layers.pin ? `${neighborhood.name} 반경 탐색 지도` : "상권 탐색 지도"}
         >
@@ -615,183 +656,225 @@ export function ExploreMapView({
               </ul>
             </div>
           )}
-          {layers.summary && (
-            <div
-              key={summaryKey}
-              className="absolute z-20 left-2.5 right-2.5 bottom-2.5 md:right-auto md:left-4 md:bottom-4 md:w-[440px] md:max-w-[calc(100%-32px)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
+        </>
+      )}
+      {/* 아래쪽: 모바일은 GPS 버튼을 분석 창 바로 위에, PC는 분석 창을 왼쪽·범례와 GPS 버튼을 오른쪽에 둔다 (SCRUM-219) */}
+      <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-20 flex flex-col items-end gap-2 md:inset-x-4 md:bottom-4 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col items-end gap-2 md:order-2 md:ml-auto">
+          {locateError && (
+            <p
+              role="alert"
+              className="pointer-events-auto flex max-w-72 items-start gap-1 rounded-2xl border border-input bg-white/95 py-1 pr-1 pl-3 text-sm text-destructive shadow-md backdrop-blur"
             >
-              <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-lifted">
+              <span className="py-2">{locateError}</span>
+              {onDismissLocateError && (
                 <button
                   type="button"
-                  onClick={() => setSummaryOpen((e) => !e)}
-                  aria-expanded={summaryOpen}
-                  className="flex w-full items-center justify-between gap-3 border-b border-border bg-secondary px-5 py-4 text-left"
+                  onClick={onDismissLocateError}
+                  aria-label="위치 안내 닫기"
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-ink-500 hover:bg-background"
                 >
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
-                      {neighborhood.shortName} · {categoriesTitle} 상권 요약
-                      <span className="text-sm font-bold text-primary tabular-nums">
-                        영업 {formatCount(radiusStats.activeCount)}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-sm text-ink-500">반경 인허가와 행정동 집계는 단위가 달라요</p>
-                  </div>
-                  {summaryOpen ? (
-                    <ChevronDown className="size-5 shrink-0 text-ink-500" aria-hidden="true" />
-                  ) : (
-                    <ChevronUp className="size-5 shrink-0 text-ink-500" aria-hidden="true" />
-                  )}
+                  <X className="size-4" aria-hidden="true" />
                 </button>
-                {summaryOpen && (
-                  <div className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="rounded-full bg-primary-soft px-2.5 py-1 text-xs font-extrabold text-primary">
-                          반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 인허가 기준
-                        </span>
-                        <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
+              )}
+            </p>
+          )}
+          <div className="flex items-end gap-2">
+            {layers.stores && (
+              <div className="pointer-events-auto px-3 py-2 rounded-full bg-white/90 backdrop-blur border border-input shadow-sm hidden md:flex items-center gap-3 text-[13px] text-ink-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-brand-light" /> 영업 (클릭)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-map-closed" /> 1년 폐업 (집계)
+                </span>
+                <span className="text-ink-400">· 지도 클릭으로 핀 이동</span>
+              </div>
+            )}
+            {onLocate && (
+              <button
+                type="button"
+                onClick={onLocate}
+                disabled={locating}
+                aria-label={locating ? "현재 위치 찾는 중" : "현재 위치로 이동"}
+                title="현재 위치로 이동"
+                className="pointer-events-auto inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-input bg-white/95 text-primary shadow-md backdrop-blur transition-colors hover:bg-background disabled:cursor-wait"
+              >
+                <LocateFixed className={cn("size-5", locating && "motion-safe:animate-pulse")} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+        {layers.summary && (
+          <div
+            key={summaryKey}
+            className="pointer-events-auto w-full md:w-[440px] md:max-w-[calc(100%-5rem)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
+          >
+            <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-lifted">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!summaryOpen) onSummaryExpand?.();
+                  setSummaryOpen(!summaryOpen);
+                }}
+                aria-expanded={summaryOpen}
+                className="flex w-full items-center justify-between gap-3 border-b border-border bg-secondary px-5 py-4 text-left"
+              >
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
+                    {neighborhood.shortName} · {categoriesTitle} 상권 요약
+                    <span className="text-sm font-bold text-primary tabular-nums">
+                      영업 {formatCount(radiusStats.activeCount)}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-sm text-ink-500">반경 인허가와 행정동 집계는 단위가 달라요</p>
+                </div>
+                {summaryOpen ? (
+                  <ChevronDown className="size-5 shrink-0 text-ink-500" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="size-5 shrink-0 text-ink-500" aria-hidden="true" />
+                )}
+              </button>
+              {summaryOpen && (
+                <div className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-primary-soft px-2.5 py-1 text-xs font-extrabold text-primary">
+                        반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 인허가 기준
+                      </span>
+                      <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
+                        <div className="text-sm text-ink-600">
+                          {categories.length === 1 ? "영업 동일업종" : "영업 매장"}
+                        </div>
+                        <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
+                          {formatCount(radiusStats.activeCount)}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
-                          <div className="text-sm text-ink-600">
-                            {categories.length === 1 ? "영업 동일업종" : "영업 매장"}
-                          </div>
-                          <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
-                            {formatCount(radiusStats.activeCount)}
-                          </div>
+                      <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
+                        <div className="text-sm text-success-700">1년 개업</div>
+                        <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
+                          {formatCount(radiusStats.open1yCount)}
                         </div>
-                        <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
-                          <div className="text-sm text-success-700">1년 개업</div>
-                          <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-                            {formatCount(radiusStats.open1yCount)}
-                          </div>
-                        </div>
-                        <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
-                          <div className="text-sm text-destructive-700">1년 폐업</div>
-                          <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
-                            {formatCount(radiusStats.close1yCount)}
-                          </div>
+                      </div>
+                      <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
+                        <div className="text-sm text-destructive-700">1년 폐업</div>
+                        <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
+                          {formatCount(radiusStats.close1yCount)}
                         </div>
                       </div>
                     </div>
-                    {dongLocked ? (
-                      <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
-                        <span className="inline-block rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
-                          행정동 집계 · {dongSummary.quarter}
+                  </div>
+                  {dongLocked ? (
+                    <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+                      <span className="inline-block rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
+                        행정동 집계 · {dongSummary.quarter}
+                      </span>
+                      <p className="flex gap-2 text-sm text-ink-600">
+                        <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        유동인구·추정매출·개업·폐업률은 로그인하면 볼 수 있어요. 로그인하면 지금 고른 동네·반경·업종으로
+                        돌아와요.
+                      </p>
+                      {onLogin && (
+                        <button
+                          type="button"
+                          onClick={onLogin}
+                          className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+                        >
+                          <LogIn className="size-4" aria-hidden="true" />
+                          로그인하고 보기
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
+                          행정동 집계 · {dongSummary.quarter} · {summaryCategory.label}
                         </span>
-                        <p className="flex gap-2 text-sm text-ink-600">
-                          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                          유동인구·추정매출·개업·폐업률은 로그인하면 볼 수 있어요. 로그인하면 지금 고른
-                          동네·반경·업종으로 돌아와요.
-                        </p>
-                        {onLogin && (
-                          <button
-                            type="button"
-                            onClick={onLogin}
-                            className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-                          >
-                            <LogIn className="size-4" aria-hidden="true" />
-                            로그인하고 보기
-                          </button>
-                        )}
+                        <span className="text-sm font-bold text-primary tabular-nums">
+                          추정매출 {dongSummary.avgSalesMan.toLocaleString("ko-KR")}만
+                        </span>
                       </div>
-                    ) : (
-                      <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
-                            행정동 집계 · {dongSummary.quarter} · {summaryCategory.label}
-                          </span>
-                          <span className="text-sm font-bold text-primary tabular-nums">
-                            추정매출 {dongSummary.avgSalesMan.toLocaleString("ko-KR")}만
-                          </span>
-                        </div>
-                        {summaryChoices.length > 1 && (
-                          <div className="flex flex-wrap gap-1.5" role="group" aria-label="행정동 집계 업종">
-                            {summaryChoices.map((c) => {
-                              const on = c.id === summaryCategory.id;
-                              return (
-                                <button
-                                  type="button"
-                                  key={c.id}
-                                  aria-pressed={on}
-                                  onClick={() => setSummaryPick({ key: selectionKey, id: c.id })}
-                                  className={cn(
-                                    "min-h-11 rounded-full border px-3.5 text-sm font-bold transition-colors",
-                                    on
-                                      ? "border-primary bg-primary text-primary-foreground"
-                                      : "border-input bg-card text-ink-600 hover:border-brand-light",
-                                  )}
-                                >
-                                  {c.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
-                          <span>일평균 유동 {dongSummary.floatingPopDaily.toLocaleString("ko-KR")}명</span>
-                          <span>
-                            개업 {dongSummary.openRate}% · 폐업 {dongSummary.closeRate}%
-                          </span>
-                        </div>
-                        <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
-                          {dongSummary.timeSlots.map((e) => {
-                            const s = e.pct === peakPct;
-                            const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
+                      {summaryChoices.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label="행정동 집계 업종">
+                          {summaryChoices.map((c) => {
+                            const on = c.id === summaryCategory.id;
                             return (
-                              <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
-                                <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
-                                  <div
-                                    style={{
-                                      height: `${r}%`,
-                                    }}
-                                    className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
-                                  />
-                                </div>
-                                <span
-                                  className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}
-                                >
-                                  {e.slot.slice(0, 2)}시
-                                </span>
-                              </div>
+                              <button
+                                type="button"
+                                key={c.id}
+                                aria-pressed={on}
+                                onClick={() => setSummaryPick({ key: selectionKey, id: c.id })}
+                                className={cn(
+                                  "min-h-11 rounded-full border px-3.5 text-sm font-bold transition-colors",
+                                  on
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-input bg-card text-ink-600 hover:border-brand-light",
+                                )}
+                              >
+                                {c.label}
+                              </button>
                             );
                           })}
                         </div>
+                      )}
+                      <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
+                        <span>일평균 유동 {dongSummary.floatingPopDaily.toLocaleString("ko-KR")}명</span>
+                        <span>
+                          개업 {dongSummary.openRate}% · 폐업 {dongSummary.closeRate}%
+                        </span>
                       </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onGoDiagnose(summaryCategory)}
-                        className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-                      >
-                        <Calculator className="size-4" aria-hidden="true" />이 자리 진단하기
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onGoContract(summaryCategory)}
-                        className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
-                      >
-                        <FileText className="size-4" aria-hidden="true" />
-                        계약서 검토하기
-                      </button>
+                      <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
+                        {dongSummary.timeSlots.map((e) => {
+                          const s = e.pct === peakPct;
+                          const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
+                          return (
+                            <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
+                              <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
+                                <div
+                                  style={{
+                                    height: `${r}%`,
+                                  }}
+                                  className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
+                                />
+                              </div>
+                              <span
+                                className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}
+                              >
+                                {e.slot.slice(0, 2)}시
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onGoDiagnose(summaryCategory)}
+                      className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+                    >
+                      <Calculator className="size-4" aria-hidden="true" />이 자리 진단하기
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onGoContract(summaryCategory)}
+                      className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
+                    >
+                      <FileText className="size-4" aria-hidden="true" />
+                      계약서 검토하기
+                    </button>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          )}
-          <div className="absolute right-4 bottom-4 z-10 px-3 py-2 rounded-full bg-white/90 backdrop-blur border border-input shadow-sm hidden md:flex items-center gap-3 text-[13px] text-ink-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-brand-light" /> 영업 (클릭)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-map-closed" /> 1년 폐업 (집계)
-            </span>
-            <span className="text-ink-400">· 지도 클릭으로 핀 이동</span>
           </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 const located: EntryDraft = { ...EMPTY_DRAFT, neighborhood: NEIGHBORHOODS[0]!, pin: INITIAL_PIN };
 
 describe("시작 선택 조건 (specs/area-map R3)", () => {
-  it("처음엔 업종 전체(빈 배열)와 반경 500m이고, 관심 상권만 고르면 적용할 수 있다", () => {
+  it("처음엔 업종 전체(빈 배열)와 반경 500m이고, 관심 상권만 고르면 지도에 반영할 수 있다", () => {
     expect(EMPTY_DRAFT.categories).toEqual([]);
     expect(EMPTY_DRAFT.radiusM).toBe(500);
     expect(isCompleteDraft(EMPTY_DRAFT)).toBe(false);
@@ -22,7 +22,7 @@ describe("시작 선택 조건 (specs/area-map R3)", () => {
 });
 
 describe("지도 표시 단계", () => {
-  it("적용 전에는 바탕 지도만 그린다(고르는 중인 값으로 지도를 옮기지 않는다)", () => {
+  it("관심 상권을 고르기 전에는 바탕 지도만 그린다", () => {
     expect(mapLayers({ applied: false, analyzed: false })).toEqual({
       pin: false,
       radius: false,
@@ -31,7 +31,7 @@ describe("지도 표시 단계", () => {
     });
   });
 
-  it("적용하면 위치·반경·매장을, 분석하기까지 누르면 요약도 그린다", () => {
+  it("조건이 반영되면 위치·반경·매장을, 분석하기까지 누르면 요약도 그린다", () => {
     expect(mapLayers({ applied: true, analyzed: false })).toEqual({
       pin: true,
       radius: true,
@@ -48,8 +48,8 @@ describe("시작 선택 패널 접기 (SCRUM-207)", () => {
     expect(collapsesPanel("auto-apply")).toBe(true);
   });
 
-  it("적용은 이어서 고칠 수 있게 펼친 채로 둔다", () => {
-    expect(collapsesPanel("apply")).toBe(false);
+  it("반영된 조건을 바꿀 때는 이어서 고칠 수 있게 펼친 채로 둔다 (SCRUM-219)", () => {
+    expect(collapsesPanel("change")).toBe(false);
   });
 });
 
@@ -58,8 +58,8 @@ describe("분석하기 후 상권 요약 창 (SCRUM-213)", () => {
     expect(opensSummary("analyze")).toBe(true);
   });
 
-  it("적용이나 자동 적용은 요약 창을 펼치지 않는다", () => {
-    expect(opensSummary("apply")).toBe(false);
+  it("조건 변경이나 자동 적용은 요약 창을 펼치지 않는다", () => {
+    expect(opensSummary("change")).toBe(false);
     expect(opensSummary("auto-apply")).toBe(false);
   });
 });

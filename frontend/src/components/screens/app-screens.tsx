@@ -19,22 +19,24 @@ import { isMockMode } from "@/lib/api/mock";
 import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import {
   collapsesPanel,
+  DEFAULT_RADIUS_M,
   EMPTY_DRAFT,
   isCompleteDraft,
   mapLayers,
   opensSummary,
   type EntryDraft,
 } from "@/lib/entry-draft";
+import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { calcLoss } from "@/lib/mock/startup/calc";
-import type { Point } from "@/lib/mock/startup/types";
+import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
 import { parseGuideQuery } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
 /**
  * S02·S03 상권 지도. 왼쪽 위에 시작 선택 패널을 늘 띄운다.
- * 패널에서 고르는 값은 여기 draft 로 두고 지도에는 위치·반경만 미리 보여 준다.
- * `적용`하면 StartupProvider 에 반영해 매장을 그리고, `분석하기`하면 왼쪽 아래 상권 요약까지 보여 준다.
+ * 관심 상권까지 고르면 패널에서 바꾸는 값을 바로 StartupProvider 에 반영해 매장을 그린다(SCRUM-219).
+ * `분석하기`하면 왼쪽 아래 상권 요약까지 보여 준다. 패널과 요약 창은 한쪽을 펼치면 다른 쪽을 접는다.
  */
 export function ExploreScreen() {
   const go = useGoScreen();
@@ -46,28 +48,29 @@ export function ExploreScreen() {
   const applied: EntryDraft | null = s.hasSelection
     ? { neighborhood: s.neighborhood, categories: s.categories, radiusM: s.radiusM, pin: s.pinCenter }
     : null;
-  // null 이면 적용한 조건 그대로다. 패널에서 무언가 바꾸면 적용 전까지 여기에 둔다
+  // 관심 상권을 고르기 전에 바꾼 업종·반경만 여기에 둔다. 관심 상권이 정해지면 바로 반영하고 비운다
   const [edited, setEdited] = useState<EntryDraft | null>(null);
   const draft = edited ?? applied ?? EMPTY_DRAFT;
   const [analyzed, setAnalyzed] = useState(false);
   const [picking, setPicking] = useState(false);
-  // 처음 적용하기 전에 업종·반경을 직접 골랐는지. 관심 상권까지 셋 다 고르면 바로 적용한다
+  // 처음 반영하기 전에 업종·반경을 직접 골랐는지. 관심 상권까지 셋 다 고르면 패널을 접는다
   const [touched, setTouched] = useState({ category: false, radius: false });
   const [collapseKey, setCollapseKey] = useState(0);
   // 분석하기를 누를 때마다 바뀌어 상권 요약 창을 다시 펼친다
   const [summaryKey, setSummaryKey] = useState(0);
+  // 조건 패널을 펼칠 때마다 바뀌어 상권 요약 창을 접는다
+  const [summaryFoldKey, setSummaryFoldKey] = useState(0);
   // 초기화하면 패널을 새로 그려 처음처럼 펼친다
   const [panelKey, setPanelKey] = useState(0);
+  const [locating, setLocating] = useState(false);
+  const [locateError, setLocateError] = useState<string | null>(null);
+  // `지도에서 선택`으로 조건을 비운 뒤에도 보던 동의 지도를 그대로 둔다
+  const [viewNeighborhood, setViewNeighborhood] = useState<Neighborhood | null>(null);
   const layers = mapLayers({ applied: applied !== null, analyzed });
-  // 지도는 적용한 동을 그린다. 적용 전이면 기본 동의 바탕 지도만 보인다
-  const shownNeighborhood = applied?.neighborhood ?? s.neighborhood;
-  // 지도에서 고른 위치는 같은 지도 위에 흐린 핀으로만 보여 준다(지도는 옮기지 않는다)
-  const draftPin =
-    edited?.pin && edited.neighborhood?.dongCode === shownNeighborhood.dongCode && edited.pin !== applied?.pin
-      ? edited.pin
-      : null;
+  // 지도는 반영한 동을 그린다. 반영 전이면 보던 동(없으면 기본 동)의 바탕 지도만 보인다
+  const shownNeighborhood = applied?.neighborhood ?? viewNeighborhood ?? s.neighborhood;
 
-  function commit(next: EntryDraft = draft): boolean {
+  function commit(next: EntryDraft): boolean {
     if (!isCompleteDraft(next)) return false;
     s.applySelection({
       neighborhood: next.neighborhood,
@@ -86,14 +89,14 @@ export function ExploreScreen() {
       radius: touched.radius || step === "radius",
     };
     setTouched(nextTouched);
-    // 처음엔 세 항목을 모두 고르면 바로 적용하고 패널을 접는다. 그 뒤로는 `적용`을 눌러야 반영한다
-    if (applied === null && nextTouched.category && nextTouched.radius && isCompleteDraft(next)) {
-      commit(next);
-      setAnalyzed(false);
-      if (collapsesPanel("auto-apply")) setCollapseKey((n) => n + 1);
+    // 관심 상권이 정해져 있으면 적용을 누르지 않아도 바로 지도·요약에 반영한다 (SCRUM-219)
+    if (!commit(next)) {
+      setEdited(next);
       return;
     }
-    setEdited(next);
+    // 처음엔 세 항목을 모두 고르면 패널을 접어 지도를 보여 준다
+    const action = applied === null && nextTouched.category && nextTouched.radius ? "auto-apply" : "change";
+    if (collapsesPanel(action)) setCollapseKey((n) => n + 1);
   }
 
   /** 지금 지도에 보이는 동에서 누른 위치를 관심 상권으로 삼는다. 실제 지도가 붙으면 좌표로 행정동을 찾는다(A04) */
@@ -102,13 +105,65 @@ export function ExploreScreen() {
     change({ neighborhood: shownNeighborhood, pin: point }, "neighborhood");
   }
 
+  /**
+   * `지도에서 선택`을 누르면 반영돼 있던 관심 상권을 빼고 지도를 비운다(핀·반경·매장·요약 없음, SCRUM-219).
+   * 업종·반경은 남겨 두어 위치를 누르면 그 조건으로 바로 다시 그린다
+   */
+  function changePicking(next: boolean) {
+    setPicking(next);
+    if (!next || applied === null) return;
+    setViewNeighborhood(applied.neighborhood);
+    s.clearSelection();
+    setEdited({ ...EMPTY_DRAFT, categories: applied.categories, radiusM: applied.radiusM });
+    setAnalyzed(false);
+  }
+
   function onMapClick(point: Point) {
     if (picking) {
       pickOnMap(point);
       return;
     }
-    // 적용한 조건을 보고 있을 때는 지금처럼 누른 곳으로 중심을 바로 옮긴다
+    // 반영한 조건을 보고 있을 때는 누른 곳으로 중심을 바로 옮긴다
     if (layers.stores) s.setPinCenter(point);
+  }
+
+  // 위치 응답은 권한을 묻는 동안 늦게 온다. 그사이 저장된 선택이 되살아났거나
+  // 사용자가 패널·지도를 먼저 건드렸으면(값을 바꿨거나 지도에서 고르는 중) 덮어쓰지 않는다
+  const userActed = edited !== null || picking;
+  const latest = useRef({ skip: s.hasSelection || userActed, applySelection: s.applySelection });
+  useEffect(() => {
+    latest.current = { skip: s.hasSelection || userActed, applySelection: s.applySelection };
+  });
+
+  // 첫 진입에 고른 조건이 없으면 현재 위치와 기본 반경으로 지도를 보여 준다 (SCRUM-219).
+  // 예시 상권 밖이거나 권한이 없으면 아무것도 그리지 않고 패널에서 고르게 둔다
+  useEffect(() => {
+    if (latest.current.skip) return;
+    let cancelled = false;
+    void locateCurrent().then((result) => {
+      if (cancelled || latest.current.skip || result.kind !== "found") return;
+      latest.current.applySelection({
+        neighborhood: result.neighborhood,
+        categories: [],
+        radiusM: DEFAULT_RADIUS_M,
+        pinCenter: result.pin,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** 지도 오른쪽 아래 GPS 버튼. 지금 업종·반경은 두고 관심 상권만 현재 위치로 바꾼다 */
+  function locateOnMap() {
+    setLocating(true);
+    setLocateError(null);
+    setPicking(false);
+    void locateCurrent().then((result) => {
+      setLocating(false);
+      if (result.kind === "found") change({ neighborhood: result.neighborhood, pin: result.pin }, "neighborhood");
+      else setLocateError(locateMessage(result.kind));
+    });
   }
 
   return (
@@ -120,7 +175,6 @@ export function ExploreScreen() {
         radiusM={s.radiusM}
         stores={s.stores}
         pinCenter={s.pinCenter}
-        draftPin={draftPin}
         onMovePin={onMapClick}
         // 지도를 길게 누르면 언제든 그 자리를 관심 상권으로 고른다 (specs/area-map R2)
         onLongPress={pickOnMap}
@@ -130,11 +184,17 @@ export function ExploreScreen() {
           setAnalyzed(false);
           setPicking(false);
           setTouched({ category: false, radius: false });
+          setViewNeighborhood(null);
           setPanelKey((n) => n + 1);
         }}
         radiusStats={s.radiusStats}
         layers={layers}
         pinMovable={picking || layers.stores}
+        picking={picking}
+        onLocate={locateOnMap}
+        locating={locating}
+        locateError={locateError}
+        onDismissLocateError={() => setLocateError(null)}
         // 상권 요약에서 보고 있던 업종으로 진단·계약서를 채운다 (업종을 여러 개 골랐을 때 SCRUM-212)
         onGoDiagnose={(category) => {
           s.setCategory(category);
@@ -148,16 +208,16 @@ export function ExploreScreen() {
         // 선택값은 StartupProvider 가 탭 저장소에 두므로 지금 화면 주소만 기억하면 된다
         onLogin={() => openLogin(pathname)}
         summaryKey={summaryKey}
+        summaryFoldKey={summaryFoldKey}
+        // 요약 창을 펼치면 조건 패널을 접어 겹치지 않게 한다
+        onSummaryExpand={() => setCollapseKey((n) => n + 1)}
       />
       <EntryModal
         key={panelKey}
         draft={draft}
         onChange={change}
-        onApply={() => {
-          if (commit()) setAnalyzed(false);
-        }}
         onAnalyze={() => {
-          if (!commit()) return;
+          if (!commit(draft)) return;
           setAnalyzed(true);
           // 분석 결과 창과 겹치지 않게 조건 패널을 접는다. `조건 변경`으로 다시 펼친다
           if (collapsesPanel("analyze")) setCollapseKey((n) => n + 1);
@@ -165,8 +225,10 @@ export function ExploreScreen() {
         }}
         applied={applied !== null}
         picking={picking}
-        onPickingChange={setPicking}
+        onPickingChange={changePicking}
         collapseKey={collapseKey}
+        // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
+        onExpand={() => setSummaryFoldKey((n) => n + 1)}
       />
     </main>
   );
