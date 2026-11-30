@@ -137,6 +137,17 @@ def build_labels(stores: pd.DataFrame) -> pd.DataFrame:
     return s.loc[in_km | in_m12, LABEL_COLUMNS].reset_index(drop=True)
 
 
+def popup_reasons(stores: pd.DataFrame) -> pd.Series:
+    """매장 표 전체(연도를 자르지 않은)의 확정 팝업 사유. 아니면 NA. `build_labels`와 같은 규칙.
+
+    업종 매핑률 분모에서 확정 팝업을 뺄 때 쓴다(SCRUM-167).
+    """
+    s = stores.reset_index(drop=True)
+    lic, clo = pd.to_datetime(s["licensed_on"]), pd.to_datetime(s["closed_on"])
+    reason = _popup(s, lic, clo, s["mapping_status"] != EXCLUDED)["reason"]
+    return reason.set_axis(stores.index)
+
+
 def _first_reason(index: pd.Index, rules: list[tuple[str, pd.Series]]) -> pd.Series:
     reason = pd.Series(pd.NA, index=index, dtype="object")
     for label, mask in rules:
