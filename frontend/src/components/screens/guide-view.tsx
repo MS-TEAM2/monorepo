@@ -3,71 +3,79 @@
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Landmark, RotateCcw, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import { SPRING_EASE } from "@/components/motion";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
+import { isMockMode } from "@/lib/api/mock";
+import { CATEGORIES } from "@/lib/categories";
 import {
-  BUSINESS_AUTO_CONDITIONS,
-  BUSINESS_DISABLED_CONDITIONS,
-  BUSINESS_TYPES,
-  GUIDE_CONDITIONS,
-  buildChecklist,
-} from "@/lib/mock/startup/data";
-import type { BusinessType, BusinessTypeId, ChecklistItem, ChecklistTag, ConditionKey } from "@/lib/mock/startup/types";
+  CATEGORY_AUTO_CONDITIONS,
+  CHECKLIST_CONDITIONS,
+  NO_CONDITIONS,
+  SELECTABLE_REPORT_TYPES,
+  buildChecklistGroups,
+  effectiveConditions,
+  entriesToShow,
+  reportTypeFor,
+  type ChecklistConditions,
+  type ChecklistGroup,
+} from "@/lib/checklist/filter";
+import items from "@/lib/checklist/items.json";
+import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
+import { validateChecklist } from "@/lib/checklist/validate";
+import type { CategoryId } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-const NONE: readonly ConditionKey[] = [];
+const NONE: readonly ChecklistConditionKey[] = [];
+
+// 항목 파일은 빌드에 들어가는 정적 자료다. 형식이 틀리면 아무 항목도 보이지 않는다(validateChecklist).
+const CHECKLIST = entriesToShow(validateChecklist(items).items, { sampleMode: isMockMode() });
 
 type GuideViewProps = {
+  /** /guide?category= 로 들어오면 그 업종을 미리 고른다 */
+  initialCategory?: CategoryId | null;
   onGoMap: () => void;
   onGoContract: () => void;
   onGoPolicy: () => void;
 };
 
-const STEP_LABELS = ["가게 종류", "해당 조건", "체크리스트"] as const;
+const STEP_LABELS = ["업종", "해당 조건", "체크리스트"] as const;
 const STEP_TIPS = [
-  "어떤 가게인지에 따라 영업신고 종류와 해야 할 일이 달라져요.",
+  "업종과 영업신고 종류에 따라 해야 할 일이 달라져요.",
   "해당하는 조건을 고르면 그 조건 때문에 필요한 일이 체크리스트에 더해져요.",
-  "법적 의무부터 챙기세요. 바로가기는 담당 기관 사이트로 연결돼요.",
+  "법적 의무부터 챙기세요. 출처를 누르면 공식 원문으로 연결돼요.",
 ] as const;
 const LAST_STEP = STEP_LABELS.length - 1;
 
-/** S12 창업 가이드 · 필수사항 체크리스트. 가게 종류 → 조건 → 체크리스트 3단계로 나눈다. */
-export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps) {
+/** S12 창업 가이드 · 필수사항 체크리스트. 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다. */
+export function GuideView({ initialCategory = null, onGoMap, onGoContract, onGoPolicy }: GuideViewProps) {
   const [step, setStep] = useState(0);
   const [groupIndex, setGroupIndex] = useState(0);
-  const [businessId, setBusinessId] = useState<BusinessTypeId>("restaurant");
-  const [conditions, setConditions] = useState<Record<ConditionKey, boolean>>({
-    franchise: false,
-    staff: true,
-    big: false,
-    lpg: false,
-    delivery: true,
-    alcohol: false,
-  });
+  const [category, setCategory] = useState<CategoryId>(initialCategory ?? "korean");
+  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(null);
+  const [conditions, setConditions] = useState<ChecklistConditions>(NO_CONDITIONS);
   const [done, setDone] = useState<Record<string, boolean>>({});
-  const business = BUSINESS_TYPES.find((e) => e.id === businessId) ?? (BUSINESS_TYPES[0] as BusinessType);
-  const autoConditions = BUSINESS_AUTO_CONDITIONS[business.id] ?? NONE;
-  const disabledConditions = BUSINESS_DISABLED_CONDITIONS[business.id] ?? NONE;
-  const effectiveConditions = useMemo(() => {
-    const next: Record<ConditionKey, boolean> = { ...conditions };
-    autoConditions.forEach((key) => {
-      next[key] = true;
-    });
-    disabledConditions.forEach((key) => {
-      next[key] = false;
-    });
-    return next;
-  }, [conditions, autoConditions, disabledConditions]);
-  const checklist = useMemo(() => buildChecklist(business, effectiveConditions), [business, effectiveConditions]);
-  const allItems = checklist.groups.flatMap((g) => g.items);
-  const doneCount = allItems.filter((item) => done[item.id]).length;
+
+  const fixedReportType = reportTypeFor(category);
+  const reportType = fixedReportType ?? chosenReportType;
+  const autoConditions = CATEGORY_AUTO_CONDITIONS[category] ?? NONE;
+  const effective = useMemo(() => effectiveConditions(category, conditions), [category, conditions]);
+  const groups = useMemo(
+    () => (reportType ? buildChecklistGroups(CHECKLIST.entries, reportType, effective) : []),
+    [reportType, effective],
+  );
+  const categoryName = CATEGORIES.find((c) => c.id === category)?.name ?? "";
+
+  const allItems = groups.flatMap((g) => g.items);
+  const doneCount = allItems.filter(({ entry }) => done[entry.id]).length;
   const donePct = allItems.length ? Math.round((doneCount / allItems.length) * 100) : 0;
   const allDone = allItems.length > 0 && doneCount === allItems.length;
-  const safeGroupIndex = Math.min(groupIndex, Math.max(0, checklist.groups.length - 1));
-  const group = checklist.groups[safeGroupIndex];
-  const isLastGroup = safeGroupIndex >= checklist.groups.length - 1;
+  const safeGroupIndex = Math.min(groupIndex, Math.max(0, groups.length - 1));
+  const group = groups[safeGroupIndex];
+  const isLastGroup = safeGroupIndex >= groups.length - 1;
+  const canGoNext = step !== 0 || reportType !== null;
 
   const goStep = (next: number) => {
     setStep(next);
@@ -77,6 +85,10 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
   const goGroup = (next: number) => {
     setGroupIndex(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const chooseCategory = (next: CategoryId) => {
+    setCategory(next);
+    setChosenReportType(null);
   };
 
   return (
@@ -92,13 +104,13 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-extrabold text-foreground">
-              {step === 0 && "어떤 가게를 열 계획인가요?"}
+              {step === 0 && "어떤 업종으로 열 계획인가요?"}
               {step === 1 && "해당하는 조건을 골라 주세요"}
-              {step === LAST_STEP && `${business.name} 체크리스트`}
+              {step === LAST_STEP && `${categoryName} 체크리스트`}
             </h2>
-            {step === LAST_STEP && (
+            {step === LAST_STEP && reportType && (
               <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-bold text-ink-600">
-                {checklist.type}
+                {reportType}
               </span>
             )}
           </div>
@@ -112,48 +124,54 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
           )}
 
           {step === 0 && (
-            <div className="grid gap-2" role="radiogroup" aria-label="가게 종류">
-              {BUSINESS_TYPES.map((type) => {
-                const selected = type.id === businessId;
-                return (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setBusinessId(type.id)}
-                    key={type.id}
-                    className={cn(
-                      "flex min-h-14 items-center gap-3 rounded-2xl border p-3.5 text-left transition-colors",
-                      selected ? "border-brand-light bg-primary-soft" : "border-border bg-card hover:border-brand-300",
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "flex size-5 shrink-0 items-center justify-center rounded-full border-2",
-                        selected ? "border-primary bg-primary" : "border-line-strong",
-                      )}
-                    >
-                      {selected && <span className="size-2 rounded-full bg-primary-foreground" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-bold text-foreground">{type.name}</span>
-                      <span className="block text-sm text-ink-500">{type.desc}</span>
-                    </span>
-                    <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-bold text-primary">
-                      {type.type}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
+                {CATEGORIES.map((c) => (
+                  <ChoiceButton
+                    key={c.id}
+                    label={c.name}
+                    sublabel={reportTypeFor(c.id) ?? "신고 종류 선택"}
+                    selected={c.id === category}
+                    onSelect={() => chooseCategory(c.id)}
+                  />
+                ))}
+              </div>
+
+              <div className="space-y-2 rounded-2xl bg-secondary p-4">
+                {fixedReportType ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-ink-600">영업신고 종류</p>
+                    <p className="rounded-full bg-primary px-3.5 py-1.5 text-base font-extrabold text-primary-foreground">
+                      {fixedReportType}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <p id="report-type-label" className="text-sm font-bold text-foreground">
+                      영업신고 종류를 골라 주세요
+                    </p>
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="report-type-label">
+                      {SELECTABLE_REPORT_TYPES.map((type) => (
+                        <ChoiceButton
+                          key={type}
+                          label={type}
+                          selected={type === chosenReportType}
+                          onSelect={() => setChosenReportType(type)}
+                        />
+                      ))}
+                    </div>
+                    <p className="text-xs text-ink-500">어떤 신고를 할지 모르면 관할 구청 위생과에 확인하세요.</p>
+                  </>
+                )}
+              </div>
+            </>
           )}
 
           {step === 1 && (
             <div className="flex flex-wrap gap-2">
-              {GUIDE_CONDITIONS.filter((c) => !disabledConditions.includes(c.key)).map((c) => {
+              {CHECKLIST_CONDITIONS.map((c) => {
                 const locked = autoConditions.includes(c.key);
-                const checked = effectiveConditions[c.key];
+                const checked = effective[c.key];
                 return (
                   <label
                     key={c.key}
@@ -189,71 +207,42 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
 
           {step === LAST_STEP && (
             <>
-              <div className="space-y-2 rounded-2xl bg-secondary p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-bold text-foreground tabular-nums" aria-live="polite">
-                    전체 {doneCount} / {allItems.length} 완료
-                    <span className="ml-1.5 text-sm text-primary">{donePct}%</span>
-                  </p>
-                  {doneCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setDone({})}
-                      className="flex min-h-11 items-center gap-1 text-sm font-bold text-ink-500 hover:text-primary"
-                    >
-                      <RotateCcw className="size-3.5" aria-hidden="true" />
-                      체크 지우기
-                    </button>
-                  )}
-                </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${donePct}%`, transition: `width 600ms ${SPRING_EASE}` }}
-                  />
-                </div>
-              </div>
+              {CHECKLIST.sample && (
+                <SampleDataNotice>
+                  공식 원문 대조 전의 예시 항목이에요. 대조를 마친 항목만 실제 서비스에 공개돼요.
+                </SampleDataNotice>
+              )}
 
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="체크리스트 시기">
-                {checklist.groups.map((g, index) => {
-                  const groupDone = g.items.filter((item) => done[item.id]).length;
-                  const complete = groupDone === g.items.length;
-                  const active = index === safeGroupIndex;
-                  return (
-                    <button
-                      type="button"
-                      key={g.name}
-                      aria-pressed={active}
-                      onClick={() => goGroup(index)}
-                      className={cn(
-                        "flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold transition-colors",
-                        active
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-input bg-card text-ink-600 hover:border-brand-light",
-                      )}
-                    >
-                      {complete && <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />}
-                      {g.name}
-                      <span className={cn("text-xs tabular-nums", active ? "opacity-80" : "text-ink-400")}>
-                        {groupDone}/{g.items.length}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {groups.length === 0 ? (
+                <p className="rounded-2xl bg-secondary p-4 text-sm text-ink-600">
+                  공식 원문과 대조를 마친 항목을 준비하고 있어요. 지금은 관할 구청 위생과에 필요한 절차를 확인해 주세요.
+                </p>
+              ) : (
+                <ChecklistProgress
+                  groups={groups}
+                  done={done}
+                  doneCount={doneCount}
+                  total={allItems.length}
+                  donePct={donePct}
+                  activeIndex={safeGroupIndex}
+                  onReset={() => setDone({})}
+                  onSelectGroup={goGroup}
+                />
+              )}
 
               {group && (
                 <ul
-                  key={group.name}
+                  key={group.phase}
                   className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
                 >
-                  {group.items.map((item) => (
+                  {group.items.map(({ entry, matchedConditions }) => (
                     <ChecklistRow
-                      key={item.id}
-                      item={item}
-                      checked={!!done[item.id]}
-                      onToggle={(checked) => setDone((prev) => ({ ...prev, [item.id]: checked }))}
-                      onGo={item.action === "map" ? onGoMap : onGoContract}
+                      key={entry.id}
+                      entry={entry}
+                      matchedConditions={matchedConditions}
+                      checked={!!done[entry.id]}
+                      onToggle={(checked) => setDone((prev) => ({ ...prev, [entry.id]: checked }))}
+                      onGo={entry.action === "map" ? onGoMap : onGoContract}
                     />
                   ))}
                 </ul>
@@ -265,7 +254,7 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
                   onClick={() => goGroup(safeGroupIndex + 1)}
                   className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-primary hover:border-brand-light"
                 >
-                  다음 시기: {checklist.groups[safeGroupIndex + 1]?.name}
+                  다음 시기: {groups[safeGroupIndex + 1]?.phase}
                   <ChevronRight className="size-4" aria-hidden="true" />
                 </button>
               )}
@@ -294,10 +283,11 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
             <button
               type="button"
               onClick={() => goStep(step + 1)}
-              className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+              disabled={!canGoNext}
+              className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {step === 1 ? "체크리스트 보기" : "다음"}
-              <ChevronRight className="size-5" aria-hidden="true" />
+              {step === 1 ? "체크리스트 보기" : canGoNext ? "다음" : "신고 종류를 골라 주세요"}
+              {canGoNext && <ChevronRight className="size-5" aria-hidden="true" />}
             </button>
           )}
         </div>
@@ -323,33 +313,155 @@ export function GuideView({ onGoMap, onGoContract, onGoPolicy }: GuideViewProps)
   );
 }
 
-const TAG_STYLE: Record<ChecklistTag, string> = {
+/** 하나만 고르는 버튼. 고른 버튼은 색과 함께 체크 표시로도 구분한다(색만으로 구분하지 않음). */
+function ChoiceButton({
+  label,
+  sublabel,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  sublabel?: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        "relative flex min-h-12 flex-col items-center justify-center rounded-2xl border px-2 py-2 text-sm font-bold transition-colors",
+        selected
+          ? "border-brand-light bg-primary-soft text-primary"
+          : "border-border bg-card text-foreground hover:border-brand-300",
+      )}
+    >
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground"
+        >
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
+      {label}
+      {sublabel && (
+        <span className={cn("mt-0.5 text-xs font-medium", selected ? "text-primary" : "text-ink-500")}>{sublabel}</span>
+      )}
+    </button>
+  );
+}
+
+function ChecklistProgress({
+  groups,
+  done,
+  doneCount,
+  total,
+  donePct,
+  activeIndex,
+  onReset,
+  onSelectGroup,
+}: {
+  groups: ChecklistGroup[];
+  done: Record<string, boolean>;
+  doneCount: number;
+  total: number;
+  donePct: number;
+  activeIndex: number;
+  onReset: () => void;
+  onSelectGroup: (index: number) => void;
+}) {
+  return (
+    <>
+      <div className="space-y-2 rounded-2xl bg-secondary p-4">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-bold text-foreground tabular-nums" aria-live="polite">
+            전체 {doneCount} / {total} 완료
+            <span className="ml-1.5 text-sm text-primary">{donePct}%</span>
+          </p>
+          {doneCount > 0 && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="flex min-h-11 items-center gap-1 text-sm font-bold text-ink-500 hover:text-primary"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              체크 지우기
+            </button>
+          )}
+        </div>
+        <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${donePct}%`, transition: `width 600ms ${SPRING_EASE}` }}
+          />
+        </div>
+      </div>
+
+      {/* 글자 길이만큼만 차지하고, 375px에서도 줄바꿈 없이 한 줄에 둔다 */}
+      <div className="flex gap-1" role="group" aria-label="체크리스트 시기">
+        {groups.map((g, index) => {
+          const groupDone = g.items.filter(({ entry }) => done[entry.id]).length;
+          const complete = groupDone === g.items.length;
+          const active = index === activeIndex;
+          return (
+            <button
+              type="button"
+              key={g.phase}
+              aria-pressed={active}
+              onClick={() => onSelectGroup(index)}
+              className={cn(
+                "flex min-h-11 items-center justify-center gap-0.5 rounded-full border px-2.5 text-sm font-bold whitespace-nowrap transition-colors",
+                active
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-input bg-card text-ink-600 hover:border-brand-light",
+              )}
+            >
+              {g.phase}
+              <span
+                className={cn("flex items-center gap-0.5 text-xs tabular-nums", active ? "opacity-80" : "text-ink-400")}
+              >
+                {complete && <Check className="size-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
+                {groupDone}/{g.items.length}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+const TAG_STYLE: Record<ChecklistTagName, string> = {
   "법적 의무": "bg-destructive-soft text-destructive-700",
   조건부: "bg-warning-soft text-warning-700",
   권장: "bg-primary-soft text-primary",
 };
 
+const ACTION_LABEL = { map: "상권 지도 보기", contract: "계약서 검토하기" } as const;
+
 function ChecklistRow({
-  item,
+  entry,
+  matchedConditions,
   checked,
   onToggle,
   onGo,
 }: {
-  item: ChecklistItem;
+  entry: ChecklistEntry;
+  matchedConditions: ChecklistConditionKey[];
   checked: boolean;
   onToggle: (checked: boolean) => void;
   onGo: () => void;
 }) {
-  const id = `guide-${item.id}`;
+  const id = `guide-${entry.id}`;
+  const reasons = CHECKLIST_CONDITIONS.filter((c) => matchedConditions.includes(c.key)).map((c) => c.label);
   return (
     <li
       className={cn(
         "rounded-2xl border p-3.5 transition-colors",
-        item.warn
-          ? "border-warning-line bg-warning-soft"
-          : checked
-            ? "border-success-line bg-success-soft"
-            : "border-border bg-card",
+        checked ? "border-success-line bg-success-soft" : "border-border bg-card",
       )}
     >
       <div className="flex items-start gap-3">
@@ -363,9 +475,7 @@ function ChecklistRow({
         <label
           htmlFor={id}
           aria-hidden="true"
-          className={cn(
-            "-m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-ring",
-          )}
+          className="-m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
         >
           <span
             className={cn(
@@ -387,39 +497,68 @@ function ChecklistRow({
                 checked && "text-ink-500 line-through decoration-success-500",
               )}
             >
-              {item.t}
+              {entry.title}
             </span>
-            <span className={cn("rounded-md px-1.5 py-0.5 text-xs font-bold", TAG_STYLE[item.tag])}>{item.tag}</span>
+            <span className={cn("rounded-md px-1.5 py-0.5 text-xs font-bold", TAG_STYLE[entry.tag])}>{entry.tag}</span>
           </span>
-          <span className="block text-sm leading-relaxed text-ink-500">{item.w}</span>
-          {item.why && <span className="block text-xs font-bold text-success-700">{item.why} 때문에 추가됐어요</span>}
+          <span className="block text-sm leading-relaxed text-ink-500">{entry.description}</span>
+          <span className="block text-xs text-ink-600">
+            <span className="font-bold">적용 조건</span> {entry.condition.text}
+          </span>
+          {reasons.length > 0 && (
+            <span className="block text-xs font-bold text-success-700">
+              &lsquo;{reasons.join("’, ‘")}&rsquo; 때문에 추가됐어요
+            </span>
+          )}
         </label>
       </div>
-      {(item.action || item.ext) && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 pl-9">
-          {item.action && (
-            <button
-              type="button"
-              onClick={onGo}
-              className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm font-bold text-primary hover:border-brand-light"
-            >
-              {item.go}
-            </button>
-          )}
-          {item.ext && (
-            <a
-              href={item.ext[1]}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-700 hover:border-brand-light"
-            >
-              {item.ext[0]} 바로가기
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-              <span className="sr-only">(새 창)</span>
-            </a>
-          )}
-        </div>
-      )}
+
+      <div className="mt-2 space-y-2 pl-9">
+        {entry.jurisdictionCheck && (
+          <p className="flex items-start gap-1.5 text-xs text-warning-700">
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            면적·층·지역에 따라 달라요. 관할 기관에 확인하세요.
+          </p>
+        )}
+        <p className="text-xs text-ink-500">
+          출처{" "}
+          <a
+            href={entry.source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold text-ink-700 underline underline-offset-2"
+          >
+            {entry.source.name}
+            <span className="sr-only">(새 창)</span>
+          </a>{" "}
+          · 확인일 <time dateTime={entry.checkedAt}>{entry.checkedAt}</time>
+        </p>
+        {(entry.action || entry.link) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {entry.action && (
+              <button
+                type="button"
+                onClick={onGo}
+                className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm font-bold text-primary hover:border-brand-light"
+              >
+                {ACTION_LABEL[entry.action]}
+              </button>
+            )}
+            {entry.link && (
+              <a
+                href={entry.link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-700 hover:border-brand-light"
+              >
+                {entry.link.label} 바로가기
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">(새 창)</span>
+              </a>
+            )}
+          </div>
+        )}
+      </div>
     </li>
   );
 }
