@@ -81,7 +81,7 @@ export interface paths {
         };
         /**
          * 소셜 로그인 시작 (A26)
-         * @description 브라우저가 직접 여는 주소다. 성공하면 공급자 로그인 화면으로 이동한다. `client`가 올바르면 입력 오류도 JSON 대신 돌아갈 주소의 `error=terms_outdated` 또는 `error=invalid_request`로 302 이동한다. `client`가 잘못되면 422, 지원하지 않는 공급자는 404다.
+         * @description 브라우저가 직접 여는 주소다. 성공하면 공급자 로그인 화면으로 이동한다. `client`가 올바르면 입력 오류도 JSON 대신 돌아갈 주소의 `error=terms_outdated` 또는 `error=invalid_request`로 302 이동한다. `client`가 잘못되면 422, 지원하지 않는 공급자는 404다. 약관 동의는 시작할 때가 아니라 로그인 직후 A34에서 받는다.
          */
         get: operations["start_login_api_v1_auth__provider__start_get"];
         put?: never;
@@ -101,7 +101,7 @@ export interface paths {
         };
         /**
          * 소셜 로그인 콜백 (A27)
-         * @description 공급자가 부른다. 성공하면 1회용 `code`를, 실패하면 `error`(`cancelled`, `provider_error`, `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다.
+         * @description 공급자가 부른다. 성공하면 1회용 `code`를, 실패하면 `error`(`cancelled`, `provider_error`, `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다. 신규 가입자는 약관에 동의하지 않은 상태로 만들고 동의는 A34에서 받는다. A26에 `terms_version`이 있었으면 그 버전으로 동의한 것으로 보고 가입·갱신한다.
          */
         get: operations["finish_login_api_v1_auth__provider__callback_get"];
         put?: never;
@@ -136,7 +136,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 내 정보 (A28) */
+        /**
+         * 내 정보 (A28)
+         * @description `terms_agreed`는 사용자가 동의한 약관 버전이 서버의 현재 버전과 같을 때만 true다. false면 화면은 동의 화면(A34)을 보여 준다.
+         */
         get: operations["get_me_api_v1_users_me_get"];
         put?: never;
         post?: never;
@@ -145,6 +148,26 @@ export interface paths {
          * @description 모든 토큰을 즉시 막고 A02의 자료와 사용자 정보를 삭제한다. 이후 같은 토큰은 401이다. 바로 끝나면 204, 삭제가 남으면 202 `{"status": "deleting"}`이며 정리 작업이 재시도한다. 탈퇴 요청을 기록하지 못했을 때만 503이다.
          */
         delete: operations["delete_me_api_v1_users_me_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 약관 동의 (A34)
+         * @description 약관·개인정보 처리방침·만 14세 이상 확인에 동의한 뒤 부른다. 약관에 동의하지 않은 사용자도 부를 수 있다. `terms_version`이 서버의 현재 버전이 아니면 422 `terms_outdated`다. 이미 같은 버전에 동의했으면 아무것도 바꾸지 않는다. 응답은 A28과 같다.
+         */
+        post: operations["agree_terms_api_v1_users_me_consent_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -494,6 +517,15 @@ export interface components {
         CategoryListResponse: {
             /** Items */
             items: components["schemas"]["CategoryItem"][];
+        };
+        /** ConsentRequest */
+        ConsentRequest: {
+            /**
+             * Terms Version
+             * @description 동의한 약관 버전
+             * @example draft-2026-11
+             */
+            terms_version: string;
         };
         /** ContractAcceptedResponse */
         ContractAcceptedResponse: {
@@ -1318,6 +1350,12 @@ export interface components {
              */
             provider: "google" | "kakao";
             /**
+             * Terms Agreed
+             * @description 서버의 현재 약관 버전에 동의했으면 true
+             * @example true
+             */
+            terms_agreed: boolean;
+            /**
              * Created At
              * Format: date-time
              * @example 2026-11-25T00:00:00Z
@@ -1815,7 +1853,7 @@ export interface operations {
                 client: "web" | "app";
                 /** @description 필수. S256, base64url 43자 */
                 code_challenge?: string | null;
-                /** @description 필수. 동의한 약관 버전 */
+                /** @description 선택. 이미 배포된 앱용이며 보내면 그 버전으로 동의한 것으로 본다. 새 웹은 보내지 않는다 */
                 terms_version?: string | null;
             };
             header?: never;
@@ -2079,6 +2117,66 @@ export interface operations {
             };
         };
     };
+    agree_terms_api_v1_users_me_consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     delete_my_data_api_v1_users_me_data_delete: {
         parameters: {
             query?: never;
@@ -2106,6 +2204,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2395,6 +2502,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unprocessable Content */
             422: {
                 headers: {
@@ -2464,6 +2580,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unprocessable Content */
             422: {
                 headers: {
@@ -2515,6 +2640,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2596,6 +2730,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2660,6 +2803,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2741,6 +2893,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2842,6 +3003,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2916,6 +3086,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2980,6 +3159,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3060,6 +3248,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -11,4 +11,11 @@ from app.schemas import DeletingResponse as DeletingResponse
 class MeResponse(BaseModel):
     id: UUID = Field(examples=["00000000-0000-4000-8000-000000000010"])
     provider: Literal["google", "kakao"] = Field(examples=["kakao"])
+    terms_agreed: bool = Field(
+        description="서버의 현재 약관 버전에 동의했으면 true", examples=[True]
+    )
     created_at: datetime = Field(examples=["2026-11-25T00:00:00Z"])
+
+
+class ConsentRequest(BaseModel):
+    terms_version: str = Field(description="동의한 약관 버전", examples=["draft-2026-11"])

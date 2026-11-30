@@ -139,6 +139,13 @@ def test_browser_routes_list_parameters(path, expected):
     assert parameters["provider"]["schema"]["enum"] == ["google", "kakao"]
 
 
+def test_start_terms_version_is_optional_in_spec():
+    parameters = {p["name"]: p for p in operation("get", "/auth/{provider}/start")["parameters"]}
+
+    assert parameters["terms_version"]["required"] is False
+    assert parameters["terms_version"]["description"].startswith("선택")
+
+
 @pytest.mark.parametrize("query", ["", "?client=desktop"])
 def test_start_rejects_unknown_client(client, query):
     # DB 접속 주소가 없는 환경에서도 입력 검증 결과를 확인한다.

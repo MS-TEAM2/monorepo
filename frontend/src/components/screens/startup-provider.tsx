@@ -50,6 +50,8 @@ export type StartupState = {
   radiusM: RadiusM;
   pinCenter: Point;
   setPinCenter: (point: Point) => void;
+  /** 진단용 업종만 바꾼다. 동네·반경·핀·지도 업종 필터는 그대로 둔다 (상권 요약 → 진단, SCRUM-212) */
+  setCategory: (category: Category) => void;
   /** 고른 동네·업종·반경·핀을 모두 지운다. 상권 지도는 처음 들어온 상태로 돌아간다 */
   clearSelection: () => void;
   stores: Store[];
@@ -217,6 +219,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
     [selection],
   );
   const setPinCenter = useCallback((next: Point) => choose({ pinCenter: next }), [choose]);
+  const setCategory = useCallback((next: Category) => choose({ category: next }), [choose]);
   const [formState, setFormState] = useState<FormState>(INITIAL_FORM);
   const [usedExample, setUsedExample] = useState(false);
   const [exampleConfirmed, setExampleConfirmed] = useState(false);
@@ -269,6 +272,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       radiusM,
       pinCenter,
       setPinCenter,
+      setCategory,
       clearSelection: () => {
         clearSavedSelection();
         setChosen(null);
@@ -365,6 +369,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       chosen,
       saved,
       setPinCenter,
+      setCategory,
       neighborhood,
       category,
       categories,

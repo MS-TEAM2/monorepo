@@ -9,6 +9,7 @@ import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, RadiusStats, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
 import { naverMapClientId } from "@/lib/naver-map";
+import { summaryCategoryFor } from "@/lib/summary-category";
 import { cn } from "@/lib/utils";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
@@ -52,12 +53,15 @@ type ExploreMapViewProps = {
   pinMovable?: boolean;
   /** 지도를 길게 누른 지점. 조건을 고르기 전에도 부른다 (specs/area-map R2) */
   onLongPress?: (point: Point) => void;
-  onGoDiagnose: () => void;
-  onGoContract: () => void;
+  /** 상권 요약에서 보고 있는 업종을 함께 넘긴다. 진단·계약서는 이 업종으로 채운다 */
+  onGoDiagnose: (category: Category) => void;
+  onGoContract: (category: Category) => void;
   /** 로그인 전에는 행정동 지표를 잠근다 (Notion 기획서 S03, specs/social-login R4) */
   dongLocked?: boolean;
   /** 잠긴 행정동 지표를 보려고 로그인하러 간다. 로그인 후 지금 선택값으로 돌아온다 */
   onLogin?: () => void;
+  /** 바뀌면 접어 둔 상권 요약 창을 펼치고 다시 올라오게 한다. 분석하기를 누를 때마다 바뀐다 (SCRUM-213) */
+  summaryKey?: number;
 };
 
 /**
@@ -82,6 +86,7 @@ export function ExploreMapView({
   onGoContract,
   dongLocked = false,
   onLogin,
+  summaryKey = 0,
 }: ExploreMapViewProps) {
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -106,11 +111,12 @@ export function ExploreMapView({
   // 상권 요약의 행정동 집계는 업종 1개씩 본다(A07). 여러 업종이면 칩으로 바꿔 본다
   const summaryChoices = categories.length > 0 ? categories : CATEGORIES;
   const [summaryPick, setSummaryPick] = useState<{ key: string; id: string } | null>(null);
-  const summaryCategory =
-    summaryChoices.find((c) => summaryPick?.key === selectionKey && c.id === summaryPick.id) ??
-    (categories.length === 1
-      ? (categories[0] as Category)
-      : (summaryChoices.find((c) => c.id === category.id) ?? (summaryChoices[0] as Category)));
+  const summaryCategory = summaryCategoryFor({
+    categories,
+    allCategories: CATEGORIES,
+    current: category,
+    pickedId: summaryPick?.key === selectionKey ? summaryPick.id : null,
+  });
   const dongSummary = useMemo(() => buildDongSummary(neighborhood, summaryCategory), [neighborhood, summaryCategory]);
   const categoriesTitle =
     categories.length === 0
@@ -134,6 +140,11 @@ export function ExploreMapView({
     );
   const [listOpen, setListOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(true);
+  const [seenSummaryKey, setSeenSummaryKey] = useState(summaryKey);
+  if (seenSummaryKey !== summaryKey) {
+    setSeenSummaryKey(summaryKey);
+    setSummaryOpen(true);
+  }
   const radiusPx = radiusM * MAP_SCALE;
   const clientId = naverMapClientId();
   const [naverFailed, setNaverFailed] = useState(false);
@@ -605,7 +616,10 @@ export function ExploreMapView({
             </div>
           )}
           {layers.summary && (
-            <div className="absolute z-20 left-2.5 right-2.5 bottom-2.5 md:right-auto md:left-4 md:bottom-4 md:w-[440px] md:max-w-[calc(100%-32px)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300">
+            <div
+              key={summaryKey}
+              className="absolute z-20 left-2.5 right-2.5 bottom-2.5 md:right-auto md:left-4 md:bottom-4 md:w-[440px] md:max-w-[calc(100%-32px)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
+            >
               <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-lifted">
                 <button
                   type="button"
@@ -748,14 +762,14 @@ export function ExploreMapView({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={onGoDiagnose}
+                        onClick={() => onGoDiagnose(summaryCategory)}
                         className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
                       >
                         <Calculator className="size-4" aria-hidden="true" />이 자리 진단하기
                       </button>
                       <button
                         type="button"
-                        onClick={onGoContract}
+                        onClick={() => onGoContract(summaryCategory)}
                         className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
                       >
                         <FileText className="size-4" aria-hidden="true" />

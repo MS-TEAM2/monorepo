@@ -406,11 +406,12 @@ function LossSection({
   return (
     <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
       <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
-      <div className="flex items-baseline justify-between rounded-2xl border border-destructive-line bg-destructive-soft p-4">
-        <span className="text-sm text-destructive-700">
+      {/* 휴대폰 폭은 문구 아래에 금액을 둬서 둘 다 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝 */}
+      <div className="flex flex-col gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 sm:flex-row sm:items-baseline sm:justify-between">
+        <span className="text-sm whitespace-nowrap text-destructive-700">
           {Math.max(1, Number(formState.exitMonth) || 12)}개월 차에 그만두면
         </span>
-        <span className="text-2xl font-extrabold text-destructive tabular-nums">
+        <span className="text-2xl font-extrabold whitespace-nowrap text-destructive tabular-nums">
           {formatMan(loss.totalConservativeLossKrw)}
         </span>
       </div>
@@ -522,9 +523,10 @@ function ProfitStat({
 
 function LossRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between gap-2 rounded-xl bg-secondary p-2.5">
-      <dt className="text-ink-500">{label}</dt>
-      <dd className="font-bold tabular-nums">{value}</dd>
+    // 휴대폰 폭은 항목 이름 아래에 금액을 둬서 칸이 좁아도 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝
+    <div className="flex flex-col gap-0.5 rounded-xl bg-secondary p-2.5 sm:flex-row sm:justify-between sm:gap-2">
+      <dt className="text-xs whitespace-nowrap text-ink-500 sm:text-sm sm:whitespace-normal">{label}</dt>
+      <dd className="font-bold whitespace-nowrap tabular-nums sm:whitespace-normal">{value}</dd>
     </div>
   );
 }

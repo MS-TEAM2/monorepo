@@ -22,7 +22,7 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 ### 저장 위치
 
 - 지금은 각자 로컬에서 만든 파일뿐이다. `ai/AGENTS.md`에 따라 레포에는 커밋하지 않는다.
-- 팀이 함께 쓸 저장 위치(Blob Storage 경로 또는 DB 테이블)는 **[확인 필요]** 상태다. 정해질 때까지는 위 명령으로 각자 다시 만든다.
+- 팀 공용 저장 위치는 MVP에서 만들지 않는다(기획서 10장: Blob은 계약서 임시 원본용, 2026-11-30 확인). 위 명령으로 각자 원본 CSV에서 다시 만든다. 같은 원본이면 같은 결과가 나온다.
 - 원천 CSV를 받는 방법은 상기님에게 문의한다. 개인정보가 없는 공공데이터다.
 
 ### 데이터 기준일
@@ -67,7 +67,13 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 | `role_final` | str \| null | `final_train`(2023) · `final_test_once`(2025) |
 
 - Notion 6장이 링크한 "CSV 컬럼과 예시" 페이지는 권한 문제로 열지 못했다. 컬럼 이름은 이전 분석 파일(`survival_base.csv`)을 따랐으니 그 페이지와 대조해야 한다. **[확인 필요]**
-- SCRUM-118 피처 파일의 형식은 아직 정하지 않았다. `source` + `management_no`로 라벨과 붙이는 것을 전제로 한다. **[확인 필요]**
+- SCRUM-118 피처는 `survival_features.csv`(UTF-8 BOM)다. 라벨과 `source` + `management_no`로 붙인다. 만드는 방법:
+  `uv run python -m ai_core.survival.features --csv-dir <인허가 CSV 폴더> --geojson <경계> --out <새 폴더>`
+  - 기준일 `as_of` = 인허가일. 기준일 **당일과 이후** 자료는 쓰지 않는다.
+  - 기본 피처: `category_id`, `area_sqm`, `spot_open_total`, `spot_open_1y`, `spot_early_close`(`contract.LocationHistory`와 같은 이름). 자리는 좌표 2m 안이고, 비대상 업태만 빼고 미분류 매장도 센다.
+  - 주소 기준 자리 피처(비교용): `addr_spot_open_total`, `addr_spot_open_1y`, `addr_spot_early_close`. 셈은 위 3개와 같고 '자리'만 같은 주소(116 라벨의 주소 규칙, 호실·층 포함)다. 인허가 좌표가 건물 단위라 2m 기준은 백화점·쇼핑몰 매장을 한 자리로 묶는다(매장의 94%가 다른 매장과 좌표가 같음). 2026-11-30 실제 데이터 12개월 표본에서 `spot_open_total`은 중앙값 6·90% 47·최대 1,999, `addr_spot_open_total`은 중앙값 0·90% 2·최대 496이다. SCRUM-119에서 두 정의를 비교해 고른다. 주소 기준을 채택하면 `contract.LocationHistory` 정의와 Notion 6장을 고쳐야 한다.
+  - 비교용 피처: 100·300·500m 안 같은 업종의 `same_cat_{r}m`(기준일에 영업 중), `open_1y_{r}m`, `close_1y_{r}m`. `open_1y_100m` = 계약의 `nearby_open_1y_100m`.
+  - 좌표가 없으면 자리·반경 피처가 비고, 미분류 업종이면 반경 피처만 빈다. 건수는 `feature_report.json`에 있다.
 
 ## 2. 라벨 규칙과 이유
 
@@ -175,10 +181,10 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 
 ## 6. 미해결 질문
 
-- [ ] 라벨·피처 파일의 팀 공용 저장 위치 (Blob 경로 또는 DB 테이블)
+- [x] 라벨·피처 파일의 팀 공용 저장 위치 → MVP에서는 만들지 않고 원본 CSV로 다시 만든다 (1장 저장 위치)
 - [ ] Notion "CSV 컬럼과 예시" 페이지와 컬럼 이름 대조 (notion-bot 권한 필요)
 - [ ] Kaplan-Meier 기준선에서도 확정 팝업을 뺄지 (4장 1번)
 - [ ] Notion 데이터 전처리와 `plan.md`의 팝업 규칙 수정 (100m → ①②③)
 - [ ] 추론 입력 `nearby_open_1y_100m`을 계속 둘지, 추론 때 팝업성 위치를 어떻게 판정할지
 - [ ] 확률 범위의 신뢰수준, 보정 방법, 최소 표본 (`spec.md` 확인 필요 항목)
-- [ ] SCRUM-118 피처 완료 일정 (상기님 답변 필요)
+- [x] SCRUM-118 피처 파일 형식 (1장 컬럼 아래)
