@@ -19,6 +19,8 @@ dependencies = [
     # PostGIS 승인 전에도 DB 없이 결합률·오차를 보고하려고 파이썬에서 계산한다
     "pyproj>=3.8.0",
     "shapely>=2.2.0",
+    # 법령 PDF에서 조문 추출(SCRUM-233). 백엔드가 이미 쓰는 라이브러리·버전 범위
+    "pypdf>=7.2.0",
 ]
 
 [build-system]
