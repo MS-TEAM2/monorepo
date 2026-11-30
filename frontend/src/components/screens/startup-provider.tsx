@@ -153,6 +153,8 @@ function toSaved(selection: Selection): StartupSelection {
     pin: selection.pinCenter,
     dongName: selection.neighborhood.shortName,
     guName: selection.neighborhood.gu,
+    ...(selection.neighborhood.pinAddress ? { address: selection.neighborhood.pinAddress } : {}),
+    ...(selection.neighborhood.pinLabel ? { label: selection.neighborhood.pinLabel } : {}),
   };
 }
 
@@ -215,10 +217,18 @@ function buildReport(
 function selectionFrom(parsed: StartupSelection): Selection | null {
   const sample = NEIGHBORHOODS.find((n) => n.dongCode === parsed.dongCode);
   // 지도에서 고른 행정동 이름이 있으면 예시 동 데이터에 그 이름을 입힌다 (SCRUM-219)
-  const neighborhood =
+  const named =
     sample && parsed.dongName && parsed.guName
       ? withRegion(sample, { dongName: parsed.dongName, guName: parsed.guName })
       : sample;
+  // 고른 위치의 주소도 되살린다 (SCRUM-94)
+  const neighborhood = named
+    ? {
+        ...named,
+        ...(parsed.address ? { pinAddress: parsed.address } : {}),
+        ...(parsed.label ? { pinLabel: parsed.label } : {}),
+      }
+    : named;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
   if (!neighborhood || !category) return null;
   const categories = (parsed.categoryIds ?? [])
@@ -358,7 +368,12 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
         const detail = await createDiagnosis(
           toDiagnosisCreateRequest({
-            location: { address: neighborhood.addr, lat: neighborhood.lat, lng: neighborhood.lng },
+            // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
+            location: {
+              address: neighborhood.pinAddress ?? neighborhood.addr,
+              lat: neighborhood.lat,
+              lng: neighborhood.lng,
+            },
             categoryId: category.id,
             form: formState,
           }),

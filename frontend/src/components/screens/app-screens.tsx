@@ -36,7 +36,7 @@ import {
   type EntryDraft,
 } from "@/lib/entry-draft";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
-import { lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
+import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
@@ -121,16 +121,20 @@ export function ExploreScreen() {
    * 매장·요약은 지금 보던 예시 동 데이터를 그대로 쓴다. 서울 밖이면 옮기지 않고 안내한다.
    * A04 를 부르지 못하면 이름은 그대로 두고 핀만 옮긴다.
    */
-  function placeAt(base: Neighborhood, pin: Point) {
+  function placeAt(base: Neighborhood, pin: Point, address?: string, label?: string) {
     const request = ++regionRequest.current;
     setLocateError(null);
-    void lookupRegion(base, pin).then((result) => {
+    void lookupRegion(base, pin, { address, label }).then((result) => {
       if (request !== regionRequest.current) return;
       if (result.kind === "outside") {
         setLocateError(OUTSIDE_REGION_MESSAGE);
         return;
       }
-      const neighborhood = result.kind === "found" ? result.neighborhood : base;
+      const neighborhood =
+        result.kind === "found"
+          ? result.neighborhood
+          : // A04 를 부르지 못해도 고른 위치이므로 주소를 붙인다 (추천 상권 칩을 켜지 않는다)
+            { ...base, pinAddress: address ?? fallbackPinAddress(base), pinLabel: label };
       changeRef.current({ neighborhood, pin }, "neighborhood");
     });
   }
@@ -182,7 +186,10 @@ export function ExploreScreen() {
       return lookupRegion(result.neighborhood, result.pin).then((region) => {
         if (cancelled || latest.current.skip || region.kind === "outside") return;
         latest.current.applySelection({
-          neighborhood: region.kind === "found" ? region.neighborhood : result.neighborhood,
+          neighborhood:
+            region.kind === "found"
+              ? region.neighborhood
+              : { ...result.neighborhood, pinAddress: fallbackPinAddress(result.neighborhood) },
           categories: [],
           radiusM: DEFAULT_RADIUS_M,
           pinCenter: result.pin,
@@ -268,7 +275,7 @@ export function ExploreScreen() {
         applied={applied !== null}
         picking={picking}
         onPickingChange={changePicking}
-        onLocate={(location) => placeAt(location.neighborhood, location.pin)}
+        onLocate={(location) => placeAt(location.neighborhood, location.pin, location.address, location.label)}
         collapseKey={collapseKey}
         // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
         onExpand={() => setSummaryFoldKey((n) => n + 1)}

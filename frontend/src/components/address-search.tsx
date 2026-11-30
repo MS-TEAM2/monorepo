@@ -1,74 +1,107 @@
 "use client";
 
 import { MapPinOff, Search } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { AddressCandidates, candidateId } from "@/components/address-candidates";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getGeocoder, type GeocodeResult } from "@/lib/address/geocoder";
+import { getGeocoder, MIN_QUERY_LENGTH, type GeocodeResult } from "@/lib/address/geocoder";
 import { selectAddress, type SelectedAddress } from "@/lib/address/select";
+import { candidatesAnnouncement, moveActive, useAddressAutocomplete } from "@/lib/address/use-autocomplete";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { resolveRegion } from "@/lib/api/regions";
 
 type AddressSearchProps = {
   /** 서울 안의 주소를 고르면 위도·경도·주소·행정동을 넘긴다 */
   onSelect: (value: SelectedAddress) => void;
-  /** 처음 입력칸에 넣을 값 */
+  /** 처음 입력칸에 넣을 값. 이 값으로는 자동 조회하지 않는다 */
   defaultQuery?: string;
   label?: string;
 };
 
-type State =
-  | { kind: "idle" }
-  | { kind: "searching" }
-  | { kind: "results"; items: GeocodeResult[] }
-  | { kind: "resolving"; items: GeocodeResult[] }
-  | { kind: "out_of_service"; items: GeocodeResult[] }
+/** 후보를 고른 뒤 A04 로 확인하는 상태 */
+type Choice =
+  | { kind: "none" }
+  | { kind: "resolving" }
+  | { kind: "out_of_service" }
   | { kind: "error"; error: ApiErrorKind; retry: () => void };
 
+export const SEARCH_EMPTY_MESSAGE =
+  "찾는 주소나 상호가 없어요. 도로명(예: 양화로 160), 지번(예: 서교동 358), 상호로 다시 검색해 보세요.";
+export const SEARCH_FAILED_MESSAGE = "지금은 주소 검색을 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.";
+
 /**
- * 주소 검색 (스펙 R6). S02 탐색과 S04 진단 입력이 함께 쓴다.
- * 검색은 geocoder(지금은 예시 주소 목록), 행정동·서울 여부는 A04 로 확인한다.
+ * 주소·상호 검색 (스펙 R6, 기획서 S02 `주소·상호 검색`). S04 진단 입력이 쓴다.
+ * 검색은 geocoder(카카오, 키가 없으면 예시 주소 목록), 행정동·서울 여부는 A04 로 확인한다.
+ * 입력이 멈추면 후보를 보여 주고, 위아래 화살표와 엔터로 고른다. 엔터·검색 버튼은 첫 번째 후보를 고른다.
  */
 export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검색" }: AddressSearchProps) {
   const geocoder = getGeocoder();
   const inputId = useId();
+  const listId = useId();
   const [query, setQuery] = useState(defaultQuery);
-  const [state, setState] = useState<State>({ kind: "idle" });
+  // 고르거나 Esc 로 닫은 입력이면 후보를 다시 열지 않는다. 처음 넣은 주소도 이미 고른 값이다
+  const [closedQuery, setClosedQuery] = useState<string | null>(defaultQuery.trim() || null);
+  const [choice, setChoice] = useState<Choice>({ kind: "none" });
+  const [active, setActive] = useState({ query: "", index: -1 });
+  const trimmed = query.trim();
+  const { state, searchNow, retry } = useAddressAutocomplete(geocoder, query, closedQuery === trimmed);
 
-  async function search(event?: FormEvent) {
-    event?.preventDefault();
-    if (query.trim().length < 2) return;
-    setState({ kind: "searching" });
-    try {
-      setState({ kind: "results", items: await geocoder.search(query) });
-    } catch (error) {
-      setState({ kind: "error", error: toErrorKind(error), retry: () => void search() });
-    }
-  }
+  const items = state.kind === "results" ? state.items : [];
+  const activeIndex = state.kind === "results" && active.query === state.query ? active.index : -1;
+  const open = state.kind === "results" && items.length > 0;
 
-  async function choose(result: GeocodeResult, items: GeocodeResult[]) {
-    setState({ kind: "resolving", items });
+  async function choose(result: GeocodeResult) {
+    setClosedQuery(trimmed);
+    setChoice({ kind: "resolving" });
     try {
       const selection = await selectAddress(result, resolveRegion);
       if (selection.status === "out_of_service") {
-        setState({ kind: "out_of_service", items });
+        setChoice({ kind: "out_of_service" });
         return;
       }
-      setState({ kind: "results", items });
+      setChoice({ kind: "none" });
       onSelect(selection.value);
     } catch (error) {
-      setState({ kind: "error", error: toErrorKind(error), retry: () => void choose(result, items) });
+      setChoice({ kind: "error", error: toErrorKind(error), retry: () => void choose(result) });
     }
   }
 
-  const items = "items" in state ? state.items : [];
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const picked = activeIndex >= 0 ? items[activeIndex] : undefined;
+    if (picked) {
+      void choose(picked);
+      return;
+    }
+    if (trimmed.length < MIN_QUERY_LENGTH) return;
+    // 고른 뒤 다시 누르면 같은 입력으로 다시 찾는다
+    if (closedQuery === trimmed) setClosedQuery(null);
+    const found = await searchNow();
+    const first = found?.[0];
+    if (first) void choose(first);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!open || state.kind !== "results") return;
+      event.preventDefault();
+      setActive({
+        query: state.query,
+        index: moveActive(activeIndex, event.key === "ArrowDown" ? 1 : -1, items.length),
+      });
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault();
+      setClosedQuery(trimmed);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-3">
-      <form onSubmit={search} className="flex flex-col gap-2" role="search">
+      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-2" role="search">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor={inputId} className="text-sm font-bold text-foreground">
             {label}
@@ -78,9 +111,19 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
         <div className="flex gap-2">
           <Input
             id={inputId}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeIndex >= 0 ? candidateId(listId, activeIndex) : undefined}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="도로명, 지번, 장소 (예: 홍대입구)"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setClosedQuery(null);
+              setChoice({ kind: "none" });
+            }}
+            onKeyDown={onKeyDown}
+            placeholder="도로명, 지번, 상호 (예: 홍대입구)"
             autoComplete="off"
             enterKeyHint="search"
             className="min-h-11 text-base"
@@ -88,7 +131,7 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
           <Button
             type="submit"
             className="min-h-11 shrink-0"
-            disabled={query.trim().length < 2 || state.kind === "searching"}
+            disabled={trimmed.length < MIN_QUERY_LENGTH || state.kind === "searching" || choice.kind === "resolving"}
           >
             <Search aria-hidden="true" />
             검색
@@ -96,16 +139,27 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
         </div>
       </form>
 
-      <div aria-live="polite" className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
+        <p aria-live="polite" className="sr-only">
+          {state.kind === "results" ? candidatesAnnouncement(items) : ""}
+        </p>
         {state.kind === "searching" && <p className="text-sm text-muted-foreground">주소를 찾는 중이에요…</p>}
+        {choice.kind === "resolving" && <p className="text-sm text-muted-foreground">고른 위치를 확인하는 중이에요…</p>}
 
         {state.kind === "results" && items.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            찾는 주소가 없어요. 도로명이나 동 이름으로 다시 검색해 보세요.
-          </p>
+          <p className="text-sm text-muted-foreground">{SEARCH_EMPTY_MESSAGE}</p>
         )}
 
-        {state.kind === "out_of_service" && (
+        {state.kind === "error" && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span>{SEARCH_FAILED_MESSAGE}</span>
+            <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={retry}>
+              다시 시도
+            </Button>
+          </div>
+        )}
+
+        {choice.kind === "out_of_service" && (
           <div role="alert" className="flex gap-2 rounded-xl border bg-card p-3 text-sm">
             <MapPinOff className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
             <p>
@@ -114,24 +168,16 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
           </div>
         )}
 
-        {state.kind === "error" && <ErrorNotice kind={state.error} onRetry={state.retry} />}
+        {choice.kind === "error" && <ErrorNotice kind={choice.error} onRetry={choice.retry} />}
 
-        {items.length > 0 && (
-          <ul className="flex flex-col gap-1" aria-label="주소 검색 결과">
-            {items.map((item) => (
-              <li key={`${item.address}-${item.lat}-${item.lng}`}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="min-h-11 w-full justify-start text-left whitespace-normal"
-                  disabled={state.kind === "resolving"}
-                  onClick={() => void choose(item, items)}
-                >
-                  {item.address}
-                </Button>
-              </li>
-            ))}
-          </ul>
+        {open && (
+          <AddressCandidates
+            id={listId}
+            items={items}
+            activeIndex={activeIndex}
+            onChoose={(item) => void choose(item)}
+            disabled={choice.kind === "resolving"}
+          />
         )}
       </div>
     </div>

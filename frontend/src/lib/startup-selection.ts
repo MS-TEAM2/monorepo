@@ -22,6 +22,10 @@ export type StartupSelection = {
   /** 지도에서 고른 곳의 행정동 이름(A04). 예시 동과 다르면 이 이름으로 보여 준다. 예전 저장값에는 없다 (SCRUM-219) */
   dongName?: string;
   guName?: string;
+  /** 지도·검색으로 고른 위치의 주소. 예전 저장값에는 없다 (SCRUM-94) */
+  address?: string;
+  /** 검색 후보로 고른 관심 상권 이름. 예전 저장값에는 없다 (SCRUM-94) */
+  label?: string;
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -53,7 +57,10 @@ export function parseSelection(raw: string | null): StartupSelection | null {
 /** 읽어 온 값이 선택값 모양인지 확인한다. 분석기록에 저장한 선택값도 이것으로 확인한다 (SCRUM-208) */
 export function toSelection(value: unknown): StartupSelection | null {
   if (typeof value !== "object" || value === null) return null;
-  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName } = value as Record<string, unknown>;
+  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName, address, label } = value as Record<
+    string,
+    unknown
+  >;
   if (typeof dongCode !== "string" || typeof categoryId !== "string") return null;
   const radius = RADII.find((r) => r === radiusM);
   if (radius === undefined) return null;
@@ -68,6 +75,8 @@ export function toSelection(value: unknown): StartupSelection | null {
     selection.dongName = dongName;
     selection.guName = guName;
   }
+  if (typeof address === "string" && address.length > 0) selection.address = address;
+  if (typeof label === "string" && label.length > 0) selection.label = label;
   return selection;
 }
 

@@ -87,7 +87,7 @@ export function loadNaverMaps(clientId: string): Promise<NaverMapsNS> {
   window.navermap_authFailure = () => authFailureListeners.forEach((listener) => listener());
   loading ??= new Promise<NaverMapsNS>((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = `https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${encodeURIComponent(clientId)}&submodules=geocoder`;
+    script.src = `https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${encodeURIComponent(clientId)}`;
     script.async = true;
     script.onload = () => (window.naver?.maps ? resolve(window.naver.maps) : reject(new Error("네이버지도 로드 실패")));
     script.onerror = () => reject(new Error("네이버지도 로드 실패"));
