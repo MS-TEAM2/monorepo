@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse
 
-from app.deps import BearerToken, CurrentUser, DbSession, TempStore
+from app.deps import CurrentUser, DbSession, TempStore
 from app.errors import error_responses
 from app.schemas import DELETING_RESPONSE, DeletingResponse
 from app.users import service
@@ -36,8 +36,8 @@ async def get_me(user: CurrentUser, db: DbSession) -> MeResponse:
         "응답은 A28과 같다."
     ),
 )
-async def agree_terms(token: BearerToken, body: ConsentRequest) -> MeResponse:
-    return await service.agree_terms()
+async def agree_terms(user: CurrentUser, db: DbSession, body: ConsentRequest) -> MeResponse:
+    return await service.agree_terms(db, user.user_id, body.terms_version)
 
 
 @router.delete(

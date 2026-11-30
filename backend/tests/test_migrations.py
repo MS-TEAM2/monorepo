@@ -114,6 +114,9 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0006은 컬럼 제약만 바꾼다.
+    alembic(database_url, "downgrade", "0005")
+    assert table_names(engine) == TABLES
     # 리비전마다 그 리비전의 테이블만 사라지고 이전 리비전의 테이블은 남는다.
     alembic(database_url, "downgrade", "0004")
     assert table_names(engine) == TABLES - CONTRACT_TABLES
@@ -327,6 +330,62 @@ def test_login_tables_have_only_agreed_columns(engine):
     inspector = inspect(engine)
     for table, columns in expected.items():
         assert {c["name"] for c in inspector.get_columns(table)} == columns, table
+
+
+TERMS_COLUMNS = [
+    ("users", "terms_version"),
+    ("users", "terms_agreed_at"),
+    ("login_attempts", "terms_version"),
+]
+
+
+def nullable(engine, table: str, column: str) -> bool:
+    return {c["name"]: c["nullable"] for c in inspect(engine).get_columns(table)}[column]
+
+
+def execute_committed(engine, sql: str):
+    with engine.begin() as connection:
+        result = connection.execute(text(sql))
+        return result.scalars().all() if result.returns_rows else None
+
+
+INSERT_UNAGREED_USER = (
+    "INSERT INTO users (id, provider, provider_subject, created_at, last_login_at) "
+    "VALUES (gen_random_uuid(), 'google', 'unagreed', now(), now())"
+)
+
+
+def test_downgrade_terms_deletes_only_unagreed_login_attempts(database_url, engine):
+    assert all(nullable(engine, *column) for column in TERMS_COLUMNS)
+    insert = (
+        "INSERT INTO login_attempts (id, state_hash, provider, client, code_challenge, "
+        "terms_version, created_at, expires_at) VALUES (gen_random_uuid(), '{}', 'google', "
+        "'web', 'challenge', {}, now(), now() + interval '10 minutes')"
+    )
+    execute_committed(engine, insert.format("c" * 64, "NULL"))
+    execute_committed(engine, insert.format("d" * 64, "'v1'"))
+    try:
+        alembic(database_url, "downgrade", "0005")
+
+        assert not any(nullable(engine, *column) for column in TERMS_COLUMNS)
+        versions = execute_committed(engine, "SELECT terms_version FROM login_attempts")
+        assert versions == ["v1"]
+    finally:
+        execute_committed(engine, "DELETE FROM login_attempts")
+        alembic(database_url, "upgrade", "head")
+
+
+def test_downgrade_terms_fails_while_unagreed_user_exists(database_url, engine):
+    # 계정을 자동으로 지우거나 동의 값을 지어내지 않는다.
+    execute_committed(engine, INSERT_UNAGREED_USER)
+    try:
+        with pytest.raises(AssertionError, match="terms_"):
+            alembic(database_url, "downgrade", "0005")
+
+        assert all(nullable(engine, *column) for column in TERMS_COLUMNS)
+        assert execute_committed(engine, "SELECT count(*) FROM users") == [1]
+    finally:
+        execute_committed(engine, "DELETE FROM users")
 
 
 def add_user(db, provider="google", subject="subject-1") -> uuid.UUID:

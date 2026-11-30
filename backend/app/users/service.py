@@ -3,7 +3,6 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import NoReturn
 
 from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -45,9 +44,29 @@ async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
     )
 
 
-async def agree_terms() -> NoReturn:
-    # A34의 동의 기록은 SCRUM-210에서 채운다.
-    raise AppError(503, "service_unavailable", "약관 동의를 아직 처리할 수 없습니다")
+async def agree_terms(db: AsyncSession, user_id: uuid.UUID, terms_version: str) -> MeResponse:
+    """A34. 현재 약관 버전의 동의를 기록하고 내 정보를 돌려준다.
+
+    같은 버전에 이미 동의했으면 바꾸지 않아 처음 동의 시각이 남는다. 그 사이에 탈퇴를 요청한
+    사용자는 바꾸지 않고, 이어지는 조회가 401을 준다.
+    """
+    if terms_version != settings.terms_versions[-1]:
+        raise AppError(422, "terms_outdated", "약관이 바뀌었습니다. 다시 확인해 주세요")
+    try:
+        await db.execute(
+            update(User)
+            .where(
+                User.id == user_id,
+                User.deletion_requested_at.is_(None),
+                User.terms_version.is_distinct_from(terms_version),
+            )
+            .values(terms_version=terms_version, terms_agreed_at=datetime.now(UTC))
+        )
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise AppError(503, "service_unavailable", "데이터베이스를 사용할 수 없습니다") from None
+    return await get_me(db, user_id)
 
 
 async def delete_me(db: AsyncSession, store: TempFileStore, user_id: uuid.UUID) -> bool:
