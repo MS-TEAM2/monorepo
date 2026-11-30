@@ -1,8 +1,13 @@
-"""계약서 API 명세(A15–A17)와 빈 라우트의 동작."""
+"""계약서 API 명세(A15–A19)와 라우트의 입력·인증. A15·A18·A19는 빈 라우트다."""
+
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.contracts import service
+from app.deps import LoginUser, get_db, get_login_user
+from app.errors import AppError
 from app.main import app
 
 ID = "00000000-0000-4000-8000-000000000004"
@@ -468,6 +473,34 @@ def test_requires_bearer_token(client, method, url, header):
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
+@pytest.fixture
+def signed_in():
+    async def fake_db():
+        yield object()
+
+    app.dependency_overrides[get_db] = fake_db
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4())
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def reached(monkeypatch):
+    """A16·A17 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
+    calls: list[str] = []
+
+    def stub(name):
+        async def fake(*args):
+            calls.append(name)
+            raise AppError(503, "service_unavailable", "가짜 서비스")
+
+        return fake
+
+    for name in ("get_contract", "update_terms"):
+        monkeypatch.setattr(service, name, stub(name))
+    return calls
+
+
 def assert_stub(response):
     assert response.status_code == 503
     assert response.json()["code"] == "service_unavailable"
@@ -490,8 +523,9 @@ def test_upload_is_not_implemented_yet(client, extra):
     assert_stub(response)
 
 
-def test_read_is_not_implemented_yet(client):
+def test_read_reaches_the_service(client, signed_in, reached):
     assert_stub(client.get(DETAIL, headers=AUTH))
+    assert reached == ["get_contract"]
 
 
 @pytest.mark.parametrize(
@@ -511,8 +545,9 @@ def test_read_is_not_implemented_yet(client):
         {"terms": [{"term_key": "monthly_rent", "confirmed_value": "abc"}], "complete": False},
     ],
 )
-def test_valid_update_is_not_implemented_yet(client, payload):
+def test_valid_update_reaches_the_service(client, signed_in, reached, payload):
     assert_stub(client.patch(TERMS, json=payload, headers=AUTH))
+    assert reached == ["update_terms"]
 
 
 @pytest.mark.parametrize(
@@ -527,8 +562,9 @@ def test_valid_update_is_not_implemented_yet(client, payload):
         {"terms": PATCH_BODY["terms"] * 2, "complete": True},
     ],
 )
-def test_invalid_update_is_rejected(client, payload):
+def test_invalid_update_is_rejected(client, signed_in, reached, payload):
     assert_invalid(client.patch(TERMS, json=payload, headers=AUTH))
+    assert reached == []
 
 
 @pytest.mark.parametrize(
@@ -540,13 +576,13 @@ def test_invalid_update_is_rejected(client, payload):
         ("DELETE", DETAIL_PATH.format(contract_id="not-a-uuid")),
     ],
 )
-def test_invalid_id_is_rejected(client, method, url):
+def test_invalid_id_is_rejected(client, signed_in, reached, method, url):
     json = PATCH_BODY if method == "PATCH" else None
 
     assert_invalid(client.request(method, url, json=json, headers=AUTH))
 
 
-def test_validation_error_does_not_echo_contract_text(client):
+def test_validation_error_does_not_echo_contract_text(client, signed_in):
     term = {"term_key": "restoration", "confirmed_value": {"scope": "비밀 특약 문장"}}
     payload = {"terms": [term, term], "complete": True}
 

@@ -10,7 +10,7 @@ from app.contracts.schemas import (
     ContractDetailResponse,
     ContractTermsUpdateRequest,
 )
-from app.deps import BearerToken
+from app.deps import BearerToken, CurrentUser, DbSession
 from app.errors import error_responses
 from app.schemas import DELETING_RESPONSE
 
@@ -82,8 +82,10 @@ async def create_contract(token: BearerToken) -> ContractAcceptedResponse:
         "다른 사용자의 계약과 취소 중인 계약은 404다."
     ),
 )
-async def get_contract(token: BearerToken, contract_id: UUID) -> ContractDetailResponse:
-    return await service.get_contract()
+async def get_contract(
+    user: CurrentUser, db: DbSession, contract_id: UUID
+) -> ContractDetailResponse:
+    return await service.get_contract(db, user.user_id, contract_id)
 
 
 @router.patch(
@@ -101,9 +103,9 @@ async def get_contract(token: BearerToken, contract_id: UUID) -> ContractDetailR
     ),
 )
 async def update_terms(
-    token: BearerToken, contract_id: UUID, body: ContractTermsUpdateRequest
+    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractTermsUpdateRequest
 ) -> ContractDetailResponse:
-    return await service.update_terms()
+    return await service.update_terms(db, user.user_id, contract_id, body)
 
 
 @router.post(
