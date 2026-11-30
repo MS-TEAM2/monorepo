@@ -5,6 +5,16 @@ import { useMemo, useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { SPRING_EASE } from "@/components/motion";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
@@ -27,6 +37,7 @@ import { clearChecklistRecord, saveChecklistRecord, type ChecklistRecord } from 
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
 import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
+import { particleRo } from "@/lib/korean-particle";
 import { cn } from "@/lib/utils";
 
 const NONE: readonly ChecklistConditionKey[] = [];
@@ -51,6 +62,8 @@ const STEP_TIPS = [
   "법적 의무부터 챙기세요. 출처를 누르면 공식 원문으로 연결돼요.",
 ] as const;
 const LAST_STEP = STEP_LABELS.length - 1;
+
+const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
 
 /** 기록에 남은 조건 키 목록 → 조건 선택값 */
 function toConditions(keys: readonly ChecklistConditionKey[] = []): ChecklistConditions {
@@ -205,34 +218,6 @@ export function GuideView({
                   />
                 ))}
               </div>
-
-              {pendingCategory && (
-                <div
-                  role="alert"
-                  className="space-y-3 rounded-2xl border border-destructive-line bg-destructive-soft p-4"
-                >
-                  <p className="text-sm font-bold text-destructive-700">
-                    체크리스트는 한 업종만 기록해요. {CATEGORIES.find((c) => c.id === pendingCategory)?.name}(으)로
-                    바꾸면 {CATEGORIES.find((c) => c.id === recordCategory)?.name}에서 체크한 기록이 지워져요.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={confirmCategoryChange}
-                      className="min-h-11 rounded-xl bg-destructive px-4 text-sm font-bold text-white"
-                    >
-                      바꾸고 새로 시작
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingCategory(null)}
-                      className="min-h-11 rounded-xl border border-input bg-card px-4 text-sm font-bold text-ink-600"
-                    >
-                      그대로 두기
-                    </button>
-                  </div>
-                </div>
-              )}
 
               <div className="space-y-2 rounded-2xl bg-secondary p-4">
                 {fixedReportType ? (
@@ -406,6 +391,35 @@ export function GuideView({
           </button>
         </section>
       )}
+
+      {/* 기록이 있는 업종에서 다른 업종을 고르면 기록이 지워진다고 먼저 묻는다 */}
+      <AlertDialog open={pendingCategory !== null} onOpenChange={(open) => !open && setPendingCategory(null)}>
+        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면(sm 이상)은 공통 모달 크기 그대로 */}
+        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
+              {categoryNameOf(pendingCategory)}
+              {particleRo(categoryNameOf(pendingCategory))} 바꿀까요?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+              체크리스트는 한 업종만 기록해요. 바꾸면 {categoryNameOf(recordCategory)}에서 체크한 기록이 지워지고
+              처음부터 다시 시작해요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              그대로 두기
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
+              onClick={confirmCategoryChange}
+            >
+              바꾸고 새로 시작
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
