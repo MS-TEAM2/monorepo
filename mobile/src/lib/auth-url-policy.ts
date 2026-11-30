@@ -10,8 +10,7 @@ export function isAllowedAuthStart(url: string): boolean {
       parsed.password === "" &&
       /^\/api\/v1\/auth\/(google|kakao)\/start$/.test(parsed.pathname) &&
       parsed.searchParams.get("client") === "app" &&
-      /^[A-Za-z0-9_-]{43}$/.test(parsed.searchParams.get("code_challenge") ?? "") &&
-      Boolean(parsed.searchParams.get("terms_version"))
+      /^[A-Za-z0-9_-]{43}$/.test(parsed.searchParams.get("code_challenge") ?? "")
     );
   } catch {
     return false;

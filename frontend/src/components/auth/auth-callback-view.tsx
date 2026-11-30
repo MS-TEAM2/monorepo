@@ -6,7 +6,6 @@ import { useEffect, useRef } from "react";
 import { completeLogin } from "@/lib/api/auth";
 import { loginHref, parseCallbackQuery } from "@/lib/auth";
 import { takeLoginReturn } from "@/lib/return-to";
-import { forgetTermsAgreement } from "@/lib/terms";
 
 /**
  * 로그인 콜백 (A27 이 돌려보내는 화면). 1회용 코드를 주소에서 바로 지우고 A01 로 교환한다.
@@ -26,8 +25,6 @@ export function AuthCallbackView() {
     window.history.replaceState(null, "", window.location.pathname);
 
     if (result.kind === "error") {
-      // 약관이 바뀌었으면 기억한 동의를 지우고 로그인 화면에서 다시 묻는다
-      if (result.error === "terms_outdated") forgetTermsAgreement();
       router.replace(loginHref(result.error));
       return;
     }

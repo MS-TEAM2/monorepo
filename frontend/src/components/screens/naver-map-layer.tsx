@@ -396,7 +396,8 @@ export function NaverMapLayer({
 
   // 네이버지도가 지도 요소의 position 을 relative 로 바꾸므로 위치는 바깥 요소가 잡는다
   return (
-    <div className="absolute inset-0">
+    // 지도 SDK 로고·컨트롤의 z-index 가 하단 로그인 창 같은 덮개 위로 올라오지 않게 쌓임 맥락을 가둔다
+    <div className="absolute inset-0 isolate">
       <div
         ref={element}
         className="size-full"

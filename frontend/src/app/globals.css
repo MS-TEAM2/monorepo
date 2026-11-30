@@ -88,6 +88,16 @@
   /* 스크롤바 */
   --scrollbar-thumb: #e5d5c6;
   --scrollbar-thumb-hover: #fdba74;
+
+  /* 소셜 로그인 버튼. 각 회사 디자인 가이드의 고정 값이라 서비스 색으로 바꾸지 않는다
+     카카오: developers.kakao.com/docs/latest/ko/kakaologin/design-guide
+     구글: developers.google.com/identity/branding-guidelines (Light 테마) */
+  --kakao-container: #fee500;
+  --kakao-symbol: #000000;
+  --kakao-label: rgb(0 0 0 / 0.85);
+  --google-fill: #ffffff;
+  --google-stroke: #747775;
+  --google-label: #1f1f1f;
 }
 
 @theme inline {
@@ -167,6 +177,13 @@
   --color-map-closed: var(--map-closed);
   --color-map-closed-light: var(--map-closed-light);
   --color-map-closed-stroke: var(--map-closed-stroke);
+
+  --color-kakao-container: var(--kakao-container);
+  --color-kakao-symbol: var(--kakao-symbol);
+  --color-kakao-label: var(--kakao-label);
+  --color-google-fill: var(--google-fill);
+  --color-google-stroke: var(--google-stroke);
+  --color-google-label: var(--google-label);
 
   --shadow-soft: 0 1px 2px rgb(41 31 27 / 0.04), 0 4px 16px rgb(41 31 27 / 0.06);
   --shadow-lifted: 0 2px 4px rgb(41 31 27 / 0.05), 0 12px 32px rgb(41 31 27 / 0.1);

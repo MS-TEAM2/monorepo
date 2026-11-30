@@ -1,9 +1,9 @@
 "use client";
 
 import { CircleCheck, Hourglass, LogIn, LogOut, UserX } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
@@ -79,6 +79,7 @@ export function AccountSection({
   onWithdrawn?: () => void;
 }) {
   const session = useSessionStatus();
+  const { openLogin } = useRequireLogin();
   const [me, setMe] = useState<Me | null>(null);
   const [meError, setMeError] = useState<ApiErrorKind | null>(null);
   const [reload, setReload] = useState(0);
@@ -143,13 +144,14 @@ export function AccountSection({
           <p className="text-sm text-ink-500">
             로그인하면 진단·계약 자료를 계정에 보관하고 로그아웃·데이터 삭제·회원 탈퇴를 할 수 있어요.
           </p>
-          <Link
-            href="/login"
+          <button
+            type="button"
+            onClick={() => openLogin()}
             className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary px-5 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             <LogIn className="size-4" aria-hidden="true" />
             로그인
-          </Link>
+          </button>
         </>
       ) : (
         <>

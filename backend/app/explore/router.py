@@ -85,9 +85,12 @@ async def list_stores(
 )
 async def get_area_summary(
     token: OptionalBearerToken,
+    db: DbSession,
     lat: Latitude,
     lng: Longitude,
     category: Annotated[str, Query(description="업종 ID 1개")],
     radius: Annotated[Radius, Query(description="반경(m)")] = Radius.M500,
 ) -> AreaSummaryResponse:
-    return await service.get_area_summary()
+    # 토큰이 유효한지 확인하는 선택 로그인 의존성(SCRUM-183) 전에는 행정동 값을 내주지 않도록
+    # 항상 로그인 전으로 응답한다. 형식이 틀린 토큰의 401은 지금도 준다.
+    return await service.get_area_summary(db, lat, lng, int(radius), category, logged_in=False)

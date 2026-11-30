@@ -4,6 +4,7 @@ import { ArrowRight, History, LogIn } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { useSessionStatus } from "@/lib/use-session";
 /** 홈 아래쪽: 로그인 전에는 로그인 버튼, 로그인 후에는 최근 진단 이어 보기 (A10 limit=1) */
 export function HomeContinue() {
   const status = useSessionStatus();
+  const { openLogin } = useRequireLogin();
   const [recent, setRecent] = useState<DiagnosisListItem | null | undefined>(undefined);
   const [error, setError] = useState<ApiErrorKind | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -55,11 +57,9 @@ export function HomeContinue() {
         <p className="text-sm text-muted-foreground">
           로그인하면 진단·계약서 확인을 쓸 수 있고, 다른 기기에서도 이어서 볼 수 있어요.
         </p>
-        <Button asChild variant="outline" className="min-h-11 self-start">
-          <Link href="/login">
-            <LogIn aria-hidden="true" />
-            로그인
-          </Link>
+        <Button type="button" variant="outline" className="min-h-11 self-start" onClick={() => openLogin()}>
+          <LogIn aria-hidden="true" />
+          로그인
         </Button>
       </div>
     );

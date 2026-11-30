@@ -13,7 +13,6 @@ import {
   type LoginProvider,
 } from "@/lib/auth";
 import { saveSession } from "@/lib/session";
-import { TERMS_VERSION } from "@/lib/terms";
 
 export type TokenRequest = components["schemas"]["TokenRequest"];
 export type TokenResponse = components["schemas"]["TokenResponse"];
@@ -33,7 +32,6 @@ export async function prepareLogin(provider: LoginProvider, client: "web" | "app
   return loginStartUrl(provider, {
     baseUrl: apiBaseUrl(),
     codeChallenge: await codeChallengeFor(verifier),
-    termsVersion: TERMS_VERSION,
     client,
   });
 }
