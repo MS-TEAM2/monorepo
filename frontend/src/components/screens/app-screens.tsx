@@ -1,8 +1,9 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
@@ -16,7 +17,6 @@ import { useGoScreen } from "@/components/screens/use-go-screen";
 import { collapsesPanel, EMPTY_DRAFT, isCompleteDraft, mapLayers, type EntryDraft } from "@/lib/entry-draft";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Point } from "@/lib/mock/startup/types";
-import { loginRequiredHref } from "@/lib/return-to";
 import { parseGuideQuery } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -27,7 +27,7 @@ import { useSessionStatus } from "@/lib/use-session";
  */
 export function ExploreScreen() {
   const go = useGoScreen();
-  const router = useRouter();
+  const { openLogin } = useRequireLogin();
   const pathname = usePathname();
   const s = useStartup();
   const session = useSessionStatus();
@@ -126,7 +126,7 @@ export function ExploreScreen() {
         onGoContract={() => go("contract")}
         dongLocked={session !== "logged_in"}
         // 선택값은 StartupProvider 가 탭 저장소에 두므로 지금 화면 주소만 기억하면 된다
-        onLogin={() => router.push(loginRequiredHref(pathname))}
+        onLogin={() => openLogin(pathname)}
       />
       <EntryModal
         key={panelKey}

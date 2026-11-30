@@ -221,7 +221,7 @@ export function NaverExploreMap({
   return (
     <div
       ref={element}
-      className="size-full"
+      className="isolate size-full"
       role="application"
       aria-label="네이버지도. 길게 누르거나 오른쪽 클릭하면 그 위치로 중심을 옮깁니다"
     />
