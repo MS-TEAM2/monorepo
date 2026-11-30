@@ -13,12 +13,19 @@ import { exampleContractLines, previewKind } from "@/lib/contract-preview";
 import {
   appliedFromFields,
   buildTermsRequest,
+  confirmAllCards,
+  confirmationProgress,
   contractPeriod,
+  detailSummary,
   diagnosisHeadline,
+  endDateAfter,
+  formatDateInput,
   fieldsFromTerms,
   formatPeriod,
   penaltyOverlap,
   penaltySummary,
+  periodProblem,
+  termCards,
   upgradeContractFields,
   type ContractTerm,
   type TermKey,
@@ -163,7 +170,7 @@ describe("A17 요청 만들기", () => {
   });
 
   it.each(["rent", "start", "end"])("%s 을 확인하지 않으면 보내지 않는다", (key) => {
-    expect(buildTermsRequest(confirmed({ [key]: { ok: false } })).error).toContain("계약 시작일");
+    expect(buildTermsRequest(confirmed({ [key]: { ok: false } })).error).toContain("계약 기간(시작일·종료일)");
   });
 
   it("확인 체크만 하고 비운 필수 칸도 막는다", () => {
@@ -213,6 +220,110 @@ describe("계약 기간", () => {
     ["2027-02-01", "2027-01-01"],
   ])("날짜가 없거나 순서가 틀리면 계산하지 않는다", (start, end) => {
     expect(contractPeriod(start, end)).toBeNull();
+  });
+});
+
+describe("조건 카드와 진행 카운트", () => {
+  it("시작일·종료일만 한 카드다", () => {
+    expect(termCards(createContractFields()).map((card) => card.map((field) => field.key))).toEqual([
+      ["deposit"],
+      ["rent"],
+      ["mgmt"],
+      ["vat"],
+      ["start", "end"],
+      ["raise"],
+      ["penalty"],
+      ["restore"],
+    ]);
+  });
+
+  it.each([
+    ["예시 칸", createContractFields()],
+    ["서버 예시 조건", fieldsFromTerms(sampleContractDetail().terms)],
+  ])("%s: 값 있는 6개를 모두 확인하면 6개 중 6개다", (_name, fields) => {
+    expect(confirmationProgress(fields)).toEqual({ total: 6, confirmed: 0, empty: 2 });
+    expect(confirmationProgress(confirmAllCards(fields))).toEqual({ total: 6, confirmed: 6, empty: 2 });
+  });
+
+  it("날짜가 하나만 있으면 계약 기간은 확인하지 않는다", () => {
+    const fields = confirmAllCards(
+      createContractFields().map((field) => (field.key === "end" ? { ...field, input: "" } : field)),
+    );
+
+    expect(byKey(fields, "start").ok).toBe(false);
+    expect(byKey(fields, "end").ok).toBe(false);
+    expect(confirmationProgress(fields)).toEqual({ total: 5, confirmed: 5, empty: 3 });
+  });
+
+  it("접어 둔 세부 조건도 확인하면 읽은 값 그대로 저장한다", () => {
+    const early = { allowed: false, penalty_amount: null, notice_months: 3, penalty_covers_remaining_rent: null };
+    const restoration = { scope: "공실 상태", estimated_cost: null };
+    const fields = confirmAllCards(
+      fieldsFromTerms([
+        term("monthly_rent", { extracted_value: 3_000_000 }),
+        term("start_date", { extracted_value: "2027-01-01" }),
+        term("end_date", { extracted_value: "2028-12-31" }),
+        term("early_termination", { extracted_value: early }),
+        term("restoration", { extracted_value: restoration }),
+      ]),
+    );
+
+    expect(sent(fields, "early_termination")).toEqual(early);
+    expect(sent(fields, "restoration")).toEqual(restoration);
+  });
+
+  it("세부 조건 요약은 값이 있는 것만 잇는다", () => {
+    const [penalty, restore] = ["penalty", "restore"].map((key) => byKey(createContractFields(), key));
+    if (!penalty || !restore) throw new Error("예시 칸이 없다");
+
+    expect(detailSummary({ ...penalty, detail: { allowed: "no", noticeMonths: "3" } })).toBe(
+      "중도해지 불가 · 3개월 전 통보",
+    );
+    expect(detailSummary({ ...penalty, detail: { coversRent: "yes" } })).toBeNull();
+    expect(detailSummary({ ...restore, detail: { scope: " 공실 상태 " } })).toBe("범위: 공실 상태");
+    expect(detailSummary({ ...restore, detail: { scope: " " } })).toBeNull();
+    expect(detailSummary(byKey(createContractFields(), "rent"))).toBeNull();
+  });
+});
+
+describe("날짜 입력", () => {
+  it.each([
+    ["20270101", "2027-01-01"],
+    ["2027", "2027"],
+    ["20270", "2027-0"],
+    ["2027-0", "2027-0"],
+    ["2027-", "2027"],
+    ["202701011234", "2027-01-01"],
+    ["2027.1.5", "2027-01-05"],
+    ["2027/12/31.", "2027-12-31"],
+    ["가나다", ""],
+  ])("%s 는 %s 로 적는다", (raw, expected) => {
+    expect(formatDateInput(raw)).toBe(expected);
+  });
+
+  it.each([
+    ["2027-01-01", 1, "2027-12-31"],
+    ["2027-01-01", 2, "2028-12-31"],
+    ["2027-03-15", 3, "2030-03-14"],
+    ["2028-02-29", 1, "2029-02-27"],
+  ])("%s 부터 %i년 계약의 종료일은 %s 이고 기간이 딱 떨어진다", (start, years, end) => {
+    expect(endDateAfter(start, years)).toBe(end);
+    expect(contractPeriod(start, end)).toEqual({ months: years * 12, days: 0 });
+  });
+
+  it("시작일이 날짜가 아니면 종료일을 만들지 않는다", () => {
+    expect(endDateAfter("2027-01", 1)).toBeNull();
+    expect(endDateAfter("2027-02-30", 1)).toBeNull();
+  });
+
+  it.each([
+    ["", "", null],
+    ["2027-01-01", "2028-1", null],
+    ["2027-01-01", "2028-12-31", null],
+    ["2027-13-01", "", "날짜를 확인해 주세요."],
+    ["2027-01-01", "2026-12-31", "종료일은 시작일보다 뒤여야 해요."],
+  ])("%s ~ %s 의 문제를 알린다", (start, end, problem) => {
+    expect(periodProblem(start, end)).toBe(problem);
   });
 });
 
@@ -425,15 +536,143 @@ describe("A16·A17 호출과 예시 응답", () => {
 });
 
 describe("조건 확인 화면", () => {
-  it("계약 기간 대신 시작일·종료일을 받고 개월 수를 계산해 보여 준다", () => {
+  /** 화면에 `part` 가 나오는 횟수 */
+  const count = (html: string, part: string) => html.split(part).length - 1;
+  const patched = (key: string, patch: Partial<ContractField>) =>
+    createContractFields().map((field) => (field.key === key ? { ...field, ...patch } : field));
+
+  it("조건 8개를 카드로 보여 주고 시작일·종료일은 계약 기간 카드 하나에 묶는다", () => {
     const html = renderForm(createContractFields());
 
-    expect(html.match(/type="date"/g)).toHaveLength(2);
-    expect(html).toContain("계약 기간 24개월");
-    expect(html).toContain("신뢰도 58% · 직접 입력");
-    expect(html).toContain("중도해지 가능 여부");
-    expect(html).toContain("원상복구 범위");
+    expect(count(html, "<li")).toBe(8);
+    expect(count(html, "이 값 확인함</span>")).toBe(8);
     expect(html).toContain("원문: “");
+  });
+
+  it("두 날짜의 신뢰도와 근거가 같으면 한 번만 보여 준다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(count(html, "신뢰도 96%")).toBe(1);
+    expect(count(html, "임대차 기간은 2027년 1월 1일부터")).toBe(1);
+  });
+
+  it("두 날짜의 신뢰도가 다르면 날짜마다 보여 준다", () => {
+    const html = renderForm(patched("end", { conf: 0.5, input: "" }));
+
+    expect(html).toContain("신뢰도 96%");
+    expect(html).toContain("신뢰도 50% · 직접 입력");
+    expect(count(html, "임대차 기간은 2027년 1월 1일부터")).toBe(2);
+    expect(html).not.toContain(">24개월</span>");
+  });
+
+  it("날짜는 브라우저 달력 대신 숫자 8자리를 받는 칸이다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain('type="date"');
+    expect(count(html, 'placeholder="숫자 8자리"')).toBe(2);
+  });
+
+  it("계산한 기간은 제목 옆 배지로 한 번만 보여 준다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html.indexOf(">24개월</span>")).toBeGreaterThan(html.indexOf(">계약 기간</span>"));
+    expect(html.indexOf(">24개월</span>")).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
+    expect(html).not.toContain("시작일·종료일로 계산");
+  });
+
+  it("1·2·3년 버튼은 시작일이 있어야 누르고, 지금 종료일과 같은 것을 표시한다", () => {
+    const buttons = (html: string) => html.match(/<button[^>]*>[123]년<\/button>/g) ?? [];
+    const filled = buttons(renderForm(createContractFields()));
+    const empty = buttons(renderForm(patched("start", { input: "" })));
+
+    expect(filled.map((button) => button.includes('aria-pressed="true"'))).toEqual([false, true, false]);
+    expect(empty).toHaveLength(3);
+    for (const button of empty) expect(button).toContain('disabled=""');
+  });
+
+  it("계산에 쓰지 않는 세부 조건은 접고, 위약금의 남은 월세 포함은 펼쳐 둔다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(count(html, "<details")).toBe(2);
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html.indexOf("위약금에 남은 월세·관리비 포함")).toBeLessThan(html.indexOf("<details"));
+    expect(html.indexOf("중도해지 가능 여부")).toBeGreaterThan(html.indexOf("<details"));
+    expect(html).toContain("세부 조건 고치기 (선택)");
+    expect(html).toContain(">중도해지 가능</p>");
+    expect(html).toContain("원상복구 범위 적기 (선택)");
+  });
+
+  it("읽은 원상복구 범위는 접힌 채로 보여 준다", () => {
+    const html = renderForm(patched("restore", { detail: { scope: "공실 상태" } }));
+
+    expect(html).toContain(">범위: 공실 상태</p>");
+    expect(html).toContain("원상복구 범위 고치기 (선택)");
+  });
+
+  it("기획서에 없는 빈칸 안내는 두지 않는다", () => {
+    const html = renderForm(fieldsFromTerms([]));
+
+    expect(html).not.toContain("모르면 비워 두세요");
+    expect(html).not.toContain("비움");
+  });
+
+  /** 화면의 두 갈래 선택 버튼을 `글자:눌림` 으로. 기간 버튼은 뺀다 */
+  const choices = (html: string) =>
+    [
+      ...html.matchAll(
+        /<button[^>]*aria-pressed="(true|false)"[^>]*>(?:<span aria-hidden="true".*?<\/span>)?([^<]+)<\/button>/g,
+      ),
+    ]
+      .map(([, pressed, label]) => `${label}:${pressed}`)
+      .filter((choice) => !/^[123]년/.test(choice));
+
+  it("드롭박스 없이 선택 버튼으로 고른 값을 표시한다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain("<select");
+    expect(choices(html)).toEqual([
+      "월세에 포함:false",
+      "월세와 별도:true",
+      "포함:true",
+      "별도:false",
+      "가능:true",
+      "불가:false",
+    ]);
+  });
+
+  it("선택 버튼은 체크 아이콘 없는 둥근 칩이고 고른 칩만 브랜드 색이다", () => {
+    const html = renderForm(createContractFields());
+    // 부가세, 남은 월세 포함, 중도해지 가능 여부의 칩
+    const chips = (html.match(/<button[^>]*aria-pressed="(?:true|false)"[^>]*>[^<]*<\/button>/g) ?? []).filter(
+      (button) => !/>[123]년</.test(button),
+    );
+
+    expect(chips).toHaveLength(6);
+    for (const chip of chips) {
+      expect(chip).toContain("rounded-full");
+      expect(chip.includes("bg-primary font-bold")).toBe(chip.includes('aria-pressed="true"'));
+    }
+  });
+
+  it("부가세 값이 없으면 아무것도 누르지 않고 직접 고르게 한다", () => {
+    const empty = renderForm(fieldsFromTerms([term("rent_vat_included", { confidence: 0.93 })]));
+
+    expect(choices(empty).slice(0, 2)).toEqual(["월세에 포함:false", "월세와 별도:false"]);
+    expect(empty).toContain("신뢰도 93% · 직접 입력");
+  });
+
+  it("접기 버튼은 화살표 없이 두고, 범위 입력 칸은 제목을 겹쳐 보여 주지 않는다", () => {
+    const html = renderForm(patched("restore", { detail: { scope: "공실 상태" } }));
+
+    for (const summary of html.match(/<summary.*?<\/summary>/g) ?? []) expect(summary).not.toContain("<svg");
+    expect(html).toContain('<textarea aria-label="원상복구 범위"');
+    expect(html).not.toContain(">원상복구 범위</label>");
+  });
+
+  it("값 없는 항목은 진행 카운트의 분모에서 빼고 따로 알린다", () => {
+    expect(renderForm(createContractFields())).toContain("6개 중 <strong");
+    expect(renderForm(createContractFields())).toContain("값 없는 항목 2개");
+    expect(renderForm(confirmAllCards(createContractFields()))).toContain(">6개</strong> 확인");
   });
 
   const loadView = (failure: LoadFailure) =>
