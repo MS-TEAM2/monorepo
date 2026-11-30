@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { completeLogin, type TokenRequest } from "@/lib/api/auth";
+import { completeLogin, prepareLogin, type TokenRequest } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/errors";
 import {
   base64UrlEncode,
@@ -112,6 +112,30 @@ describe("콜백 주소 읽기 (A27)", () => {
       expect(isLoginError(error)).toBe(true);
       expect(LOGIN_ERROR_COPY[error].title).not.toBe("");
     });
+  });
+});
+
+describe("로그인 준비 (prepareLogin)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", { sessionStorage: memoryStorage(), location: { hostname: "localhost" } });
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.com");
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "mock");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("예시 모드에서는 공급자로 가지 않고 예시 콜백으로 간다", async () => {
+    expect(await prepareLogin("google")).toMatch(/^\/auth\/callback\?code=/);
+  });
+
+  it("로그인만 live 면 실제 로그인 시작 주소(A26)로 간다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "live");
+    const url = new URL((await prepareLogin("kakao")) ?? "");
+    expect(url.origin + url.pathname).toBe("https://api.example.com/api/v1/auth/kakao/start");
+    expect(url.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 });
 

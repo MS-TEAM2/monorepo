@@ -34,6 +34,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter frontend
         env:
+          # 로그인·계정 API만 실제 서버를 쓴다. 운영 데이터 구축 뒤 NEXT_PUBLIC_API_MODE: live 로 전체 전환 (SCRUM-216)
+          NEXT_PUBLIC_AUTH_MODE: live
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
           NEXT_PUBLIC_NAVER_MAP_CLIENT_ID: ${{ vars.NAVER_MAP_CLIENT_ID }}
       - uses: azure/login@v3

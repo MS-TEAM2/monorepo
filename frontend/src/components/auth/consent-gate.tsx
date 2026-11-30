@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ERROR_COPY, toErrorKind } from "@/lib/api/errors";
-import { isMockMode } from "@/lib/api/mock";
+import { isAuthMockMode } from "@/lib/api/mock";
 import { agreeTerms, fetchTermsAgreed, isTermsOutdated, withdraw } from "@/lib/api/users";
 import { loginHref } from "@/lib/auth";
 import {
@@ -205,7 +205,7 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
       </SheetHeader>
 
       <div className="flex flex-col gap-4 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        {isMockMode() && <SampleDataNotice>예시 모드라 동의 기록은 이 브라우저에만 남아요.</SampleDataNotice>}
+        {isAuthMockMode() && <SampleDataNotice>예시 모드라 동의 기록은 이 브라우저에만 남아요.</SampleDataNotice>}
 
         <fieldset className="flex flex-col rounded-xl border bg-card">
           <legend className="sr-only">서비스 이용 동의</legend>

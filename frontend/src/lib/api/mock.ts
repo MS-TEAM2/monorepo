@@ -44,5 +44,22 @@ export function isMockMode(): boolean {
   return process.env.NEXT_PUBLIC_API_MODE !== "live";
 }
 
+/** 로그인·계정 API (A01·A26~A30·A34·A02) */
+const AUTH_PATH = /^\/api\/v1\/(auth|users)(\/|$)/;
+
+/**
+ * 로그인·계정을 예시로 처리하는지. 데이터 구축 전에는 NEXT_PUBLIC_AUTH_MODE=live 로
+ * 로그인만 실제 서버를 쓰고 나머지 화면은 예시 응답을 쓴다 (SCRUM-216).
+ * NEXT_PUBLIC_API_MODE=live 면 이 값과 상관없이 모두 실제 서버를 쓴다.
+ */
+export function isAuthMockMode(): boolean {
+  return isMockMode() && process.env.NEXT_PUBLIC_AUTH_MODE !== "live";
+}
+
+/** 이 주소를 예시 응답으로 처리할지 */
+export function usesMock(path: string): boolean {
+  return AUTH_PATH.test(path) ? isAuthMockMode() : isMockMode();
+}
+
 /** 예시 응답도 실제처럼 조금 늦게 온다. 로딩 상태를 확인하려는 것 */
 export const MOCK_DELAY_MS = 250;

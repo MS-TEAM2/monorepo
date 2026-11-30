@@ -1,9 +1,9 @@
 import { ApiError, errorKindFromStatus } from "./errors";
-import { findMock, isMockMode, MOCK_DELAY_MS, type HttpMethod } from "./mock";
+import { findMock, MOCK_DELAY_MS, usesMock, type HttpMethod } from "./mock";
 import type { components } from "./schema";
 import { notifyTermsNotAgreed } from "@/lib/consent";
 import { clearSession, getSessionToken } from "@/lib/session";
-// 예시 응답 등록 (실제 데이터 구축 전). NEXT_PUBLIC_API_MODE=live 면 쓰지 않는다
+// 예시 응답 등록 (실제 데이터 구축 전). 어떤 주소에 쓸지는 usesMock 이 정한다
 import "@/lib/mock";
 
 // 타입은 docs/api/openapi.yaml 에서 생성한다: pnpm --filter frontend gen:api
@@ -85,7 +85,7 @@ async function fromMock<T>(
   token: string | null,
   redirect: boolean,
 ): Promise<T | undefined> {
-  const handler = isMockMode() ? findMock(method, path) : null;
+  const handler = usesMock(path) ? findMock(method, path) : null;
   if (!handler) return undefined;
   await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
   try {
