@@ -25,6 +25,12 @@ export type DiagnosisDetail = components["schemas"]["DiagnosisDetailResponse"];
 export const getDiagnosis = (diagnosisId: string) =>
   apiRequest<DiagnosisDetail>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}`);
 
+export type DiagnosisCreateRequest = components["schemas"]["DiagnosisCreateRequest"];
+
+/** A09 POST /api/v1/diagnoses. 로그인 필요. 생존 추정과 첫 손익 계산 결과를 상세(A11)와 같은 모양으로 돌려준다 */
+export const createDiagnosis = (body: DiagnosisCreateRequest) =>
+  apiRequest<DiagnosisDetail>("/api/v1/diagnoses", { method: "POST", body });
+
 export type SimulationCreateRequest = components["schemas"]["SimulationCreateRequest"];
 export type SimulationResponse = components["schemas"]["SimulationResponse"];
 

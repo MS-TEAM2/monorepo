@@ -1,4 +1,4 @@
-"""실제 PostGIS에서 계약 조회(A16), 조건 확인(A17), 조건 반영(A18)을 확인한다.
+"""실제 PostGIS에서 계약서 업로드(A15)와 분석 작업, 조회(A16), 조건 확인(A17), 반영(A18)을 확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -16,11 +16,17 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from ai_core.contract import extract
+from ai_core.contract.extract_fake import FakeLlmClient
+from ai_core.contract.ocr import OcrPage
+from ai_core.contract.ocr_fake import FakeOcrClient
+from ai_core.contract.pii_detect import PiiDetectionError
 from app.contracts import service
 from app.contracts.schemas import ContractApplyRequest, ContractTermsUpdateRequest
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
+from app.storage.local import LocalTempFileStore
 
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not SERVER_URL, reason="TEST_DATABASE_URL이 없음 (PostGIS 필요)")
@@ -118,11 +124,8 @@ def seed(url: str) -> None:
         "checked_at) VALUES ('L1', '상가건물 임대차보호법', '제10조', '원문', "
         "'https://law.example.test/1', '2025-01-01', '2026-11-25T00:00:00Z')",
     )
-    execute(
-        url,
-        "INSERT INTO risk_rules (id, title, default_severity, law_article_id, is_active) VALUES "
-        "('R01', '규칙 1', 'high', 'L1', true), ('R02', '규칙 2', 'medium', NULL, true)",
-    )
+    # R01–R08은 마이그레이션 0007이 넣는다. 조회 시험을 위해 R01에만 법령을 잇는다.
+    execute(url, "UPDATE risk_rules SET law_article_id = 'L1' WHERE id = 'R01'")
 
 
 @pytest.fixture(autouse=True)
@@ -602,3 +605,436 @@ def test_hidden_contract_apply_is_404(database_url, status, user_id, days):
     assert error_of(lambda: apply(database_url, contract_id))[0] == 404
     assert error_of(lambda: apply(database_url, uuid.uuid4()))[0] == 404
     assert contract_simulations(database_url, contract_id) == []
+
+
+# A15 계약서 업로드
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + "임대인 홍길동".encode()
+JPG_BYTES = b"\xff\xd8\xff\xe0" + b"0" * 10
+
+
+class RecordingAnalyzer:
+    """분석 작업을 시작하지 않고 넘겨받은 값만 모은다(작업 자체는 아래 run_analysis 시험)."""
+
+    def __init__(self):
+        self.started = []
+
+    def start(self, contract_id, files):
+        self.started.append((contract_id, files))
+
+
+def upload(
+    url,
+    store,
+    files=(PNG_BYTES, JPG_BYTES),
+    user_id=OWNER,
+    diagnosis_id=DIAGNOSIS,
+    analyzer=None,
+):
+    analyzer = analyzer or RecordingAnalyzer()
+    return run(
+        url,
+        lambda db: service.create_contract(
+            db,
+            store,
+            analyzer,
+            user_id,
+            list(files),
+            consent_version="contract-draft-2026-11",
+            consented=True,
+            diagnosis_id=diagnosis_id,
+        ),
+    )
+
+
+def contract_rows(url):
+    return execute(
+        url,
+        "SELECT id, user_id, diagnosis_id, status, step, page_count, consent_version, "
+        "error_code, original_deleted_at, expires_at - created_at AS kept FROM contracts",
+    )
+
+
+def file_rows(url, contract_id):
+    return execute(
+        url,
+        "SELECT sort_order, blob_key, blob_deleted_at, ocr_result_id FROM contract_files "
+        "WHERE contract_id = :id ORDER BY sort_order",
+        id=contract_id,
+    )
+
+
+def test_upload_saves_contract_files_and_originals(database_url, tmp_path, caplog):
+    store = LocalTempFileStore(tmp_path)
+    analyzer = RecordingAnalyzer()
+
+    accepted = upload(database_url, store, analyzer=analyzer)
+
+    assert (accepted.status, accepted.step) == ("processing", "ocr")
+    [row] = contract_rows(database_url)
+    assert row["id"] == accepted.id
+    assert (row["user_id"], row["diagnosis_id"]) == (OWNER, DIAGNOSIS)
+    assert (row["status"], row["step"], row["page_count"]) == ("processing", "ocr", 2)
+    assert row["consent_version"] == "contract-draft-2026-11"
+    assert row["kept"].days == 30
+    files = file_rows(database_url, accepted.id)
+    assert [f["sort_order"] for f in files] == [0, 1]
+    # 보낸 순서대로 저장했고, 파일명이 아니라 서버가 만든 키를 쓴다.
+    assert [(tmp_path / f["blob_key"]).read_bytes() for f in files] == [PNG_BYTES, JPG_BYTES]
+    assert "홍길동" not in caplog.text
+    # 원본을 다 올린 뒤 같은 키·순서로 분석 작업을 시작한다.
+    [(contract_id, started)] = analyzer.started
+    assert contract_id == accepted.id
+    assert [(f.blob_key, f.media_type, f.data) for f in started] == [
+        (files[0]["blob_key"], "image/png", PNG_BYTES),
+        (files[1]["blob_key"], "image/jpeg", JPG_BYTES),
+    ]
+
+
+def test_upload_without_diagnosis(database_url, tmp_path):
+    accepted = upload(database_url, LocalTempFileStore(tmp_path), diagnosis_id=None)
+
+    assert contract_rows(database_url)[0]["diagnosis_id"] is None
+    assert accepted.status == "processing"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE diagnoses SET user_id = :other",
+        "UPDATE diagnoses SET deletion_requested_at = now()",
+        "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
+    ],
+)
+def test_hidden_diagnosis_is_404_and_saves_nothing(database_url, tmp_path, change):
+    execute(database_url, change, **({"other": OTHER} if ":other" in change else {}))
+
+    assert error_of(lambda: upload(database_url, LocalTempFileStore(tmp_path)))[0] == 404
+    assert (
+        error_of(
+            lambda: upload(database_url, LocalTempFileStore(tmp_path), diagnosis_id=uuid.uuid4())
+        )[0]
+        == 404
+    )
+    assert contract_rows(database_url) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_second_upload_while_processing_is_409(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    upload(database_url, store)
+    saved = sorted(tmp_path.iterdir())
+
+    assert error_of(lambda: upload(database_url, store)) == (409, "contract_processing")
+    assert len(contract_rows(database_url)) == 1
+    # 막힌 업로드의 원본은 올리지 않는다.
+    assert sorted(tmp_path.iterdir()) == saved
+
+
+@pytest.mark.parametrize("status", ["failed", "needs_review", "confirmed"])
+def test_finished_contract_does_not_block_new_upload(database_url, tmp_path, status):
+    add_contract(database_url, status=status)
+
+    upload(database_url, LocalTempFileStore(tmp_path))
+
+    assert sorted(r["status"] for r in contract_rows(database_url)) == sorted(
+        [status, "processing"]
+    )
+
+
+def test_other_users_processing_contract_does_not_block(database_url, tmp_path):
+    add_contract(database_url, status="processing", user_id=OTHER, diagnosis_id=None)
+
+    upload(database_url, LocalTempFileStore(tmp_path))
+
+    assert len(contract_rows(database_url)) == 2
+
+
+def test_concurrent_uploads_keep_one_processing_contract(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+
+    async def main():
+        engine = create_async_engine(database_url)
+        factory = create_session_factory(engine)
+
+        async def one():
+            async with factory() as db:
+                return await service.create_contract(
+                    db,
+                    store,
+                    RecordingAnalyzer(),
+                    OWNER,
+                    [PNG_BYTES],
+                    consent_version="contract-draft-2026-11",
+                    consented=True,
+                    diagnosis_id=None,
+                )
+
+        try:
+            return await asyncio.gather(one(), one(), return_exceptions=True)
+        finally:
+            await engine.dispose()
+
+    results = asyncio.run(main())
+
+    errors = [r for r in results if isinstance(r, AppError)]
+    assert [(e.status, e.code) for e in errors] == [(409, "contract_processing")]
+    assert len(contract_rows(database_url)) == 1
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+class FailingStore(LocalTempFileStore):
+    """두 번째 파일부터 저장에 실패한다."""
+
+    saved = 0
+
+    async def _put(self, key, data, content_type):
+        if self.saved:
+            raise OSError("disk full")
+        self.saved += 1
+        await super()._put(key, data, content_type)
+
+
+def test_failed_original_upload_deletes_originals_and_fails_contract(database_url, tmp_path):
+    analyzer = RecordingAnalyzer()
+    assert error_of(lambda: upload(database_url, FailingStore(tmp_path), analyzer=analyzer)) == (
+        503,
+        "service_unavailable",
+    )
+    assert analyzer.started == []
+
+    [row] = contract_rows(database_url)
+    assert (row["status"], row["step"]) == ("failed", None)
+    assert row["error_code"] == "service_unavailable"
+    assert row["original_deleted_at"] is not None
+    assert list(tmp_path.iterdir()) == []
+    files = file_rows(database_url, row["id"])
+    assert all(f["blob_key"] is None and f["blob_deleted_at"] is not None for f in files)
+    # 실패한 계약은 다음 업로드를 막지 않는다.
+    upload(database_url, LocalTempFileStore(tmp_path))
+
+
+# 분석 작업 (SCRUM-226). 외부 서비스는 가짜로 바꾼다.
+
+# 가짜 계약서 한 쪽. 실제 계약서가 아니다.
+LINES = (
+    "임대차 계약서",
+    # 부가세 표기가 없으면 R04가 코드로 더해진다(SCRUM-229). 이 시험은 R02만 본다.
+    "월 차임 2,700,000원(부가세 별도)",
+    "임차인은 모든 시설을 원상복구한다",
+)
+TERMS_ANSWER = {"monthly_rent": {"value": 2_700_000, "page": 1, "line": 2, "confidence": 0.95}}
+FINDINGS_ANSWER = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
+
+
+class FakeDetector:
+    def __init__(self, error=None, on_detect=None):
+        self.error = error
+        self.on_detect = on_detect
+
+    async def detect(self, texts):
+        if self.on_detect:
+            self.on_detect()
+        if self.error is not None:
+            raise self.error
+        return [[] for _ in texts]
+
+
+def fake_llm(error=False, on_call=None):
+    def answer(system, user):
+        if on_call:
+            on_call()
+        if system == extract.SYSTEM_PROMPT:
+            return json.dumps({"terms": TERMS_ANSWER})
+        return json.dumps({"findings": FINDINGS_ANSWER})
+
+    return FakeLlmClient(answer, error=error)
+
+
+def services(ocr=None, detector=None, llm=None):
+    return service.AnalysisServices(
+        ocr=ocr or FakeOcrClient((OcrPage(1, LINES, 0.99),)),
+        detector=detector or FakeDetector(),
+        llm=llm or fake_llm(),
+    )
+
+
+def uploaded(url, store):
+    """올린 계약과 분석 작업에 넘길 파일. 작업은 아직 돌지 않았다."""
+    analyzer = RecordingAnalyzer()
+    accepted = upload(url, store, analyzer=analyzer)
+    [(contract_id, files)] = analyzer.started
+    assert contract_id == accepted.id
+    return contract_id, files
+
+
+def analyze(url, store, contract_id, files, used):
+    async def main():
+        engine = create_async_engine(url)
+        try:
+            await service.run_analysis(
+                create_session_factory(engine), store, used, contract_id, files
+            )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(main())
+
+
+def analysis_files(url, contract_id):
+    return execute(
+        url,
+        "SELECT blob_key, blob_deleted_at, ocr_result_id, ocr_started_at, ocr_deleted_at "
+        "FROM contract_files WHERE contract_id = :id ORDER BY sort_order",
+        id=contract_id,
+    )
+
+
+def contract_state(url, contract_id):
+    [row] = execute(
+        url,
+        "SELECT status, step, error_code, original_deleted_at FROM contracts WHERE id = :id",
+        id=contract_id,
+    )
+    return row
+
+
+def saved_counts(url, contract_id):
+    def count(table):
+        query = f"SELECT count(*) AS n FROM {table} WHERE contract_id = :id"
+        return execute(url, query, id=contract_id)[0]["n"]
+
+    return count("contract_terms"), count("contract_findings")
+
+
+def test_analysis_saves_terms_and_findings_then_needs_review(database_url, tmp_path, caplog):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+
+    analyze(database_url, store, contract_id, files, services())
+
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["step"], state["error_code"]) == ("needs_review", None, None)
+    assert state["original_deleted_at"] is not None
+    # 원본과 OCR 보관분을 모두 지웠다.
+    assert list(tmp_path.iterdir()) == []
+    for row in analysis_files(database_url, contract_id):
+        assert (row["blob_key"], row["ocr_result_id"]) == (None, None)
+        assert None not in (row["blob_deleted_at"], row["ocr_started_at"], row["ocr_deleted_at"])
+    # 조건 9개와 특약. 추출하지 못한 조건은 SQL NULL이다.
+    rows = execute(
+        database_url,
+        "SELECT term_key, extracted_value, extracted_value IS NULL AS empty, evidence_text, "
+        "page_no, confidence, confirmed_value FROM contract_terms WHERE contract_id = :id",
+        id=contract_id,
+    )
+    terms = {row["term_key"]: row for row in rows}
+    assert set(terms) == set(TERM_KEYS)
+    rent = terms["monthly_rent"]
+    assert (rent["extracted_value"], rent["evidence_text"], rent["page_no"]) == (
+        2_700_000,
+        LINES[1],
+        1,
+    )
+    assert float(rent["confidence"]) == 0.95
+    assert terms["deposit"]["empty"] is True
+    assert all(row["confirmed_value"] is None for row in rows)
+    detail = get(database_url, contract_id)
+    [finding] = detail.findings
+    assert (finding.rule_id, finding.evidence_text, finding.law, finding.suggestion) == (
+        "R02",
+        LINES[2],
+        None,
+        None,
+    )
+    # 로그에 계약서 내용이 없다.
+    for secret in ("2,700,000", "원상복구한다", "홍길동"):
+        assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("used", "code"),
+    [
+        (lambda: services(ocr=FakeOcrClient(wait_error="unreadable")), "unreadable"),
+        (
+            lambda: services(ocr=FakeOcrClient(wait_error="service_unavailable")),
+            "service_unavailable",
+        ),
+        (lambda: services(ocr=FakeOcrClient(start_error="timeout")), "timeout"),
+        (
+            lambda: services(detector=FakeDetector(error=PiiDetectionError("timeout"))),
+            "masking_failed",
+        ),
+        (lambda: services(llm=fake_llm(error=True)), "analysis_failed"),
+    ],
+)
+def test_failed_step_marks_contract_failed_and_deletes_originals(
+    database_url, tmp_path, used, code
+):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+
+    analyze(database_url, store, contract_id, files, used())
+
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["step"], state["error_code"]) == ("failed", None, code)
+    assert list(tmp_path.iterdir()) == []
+    assert saved_counts(database_url, contract_id) == (0, 0)
+    if code != "timeout":
+        assert state["original_deleted_at"] is not None
+
+
+def test_ocr_start_error_leaves_deletion_to_cleanup(database_url, tmp_path):
+    # OCR 요청에 실패해 결과 ID를 받지 못했다. 보관분은 서비스의 24시간 자동 삭제에 남는다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+
+    used = services(ocr=FakeOcrClient(start_error="timeout"))
+    analyze(database_url, store, contract_id, files, used)
+
+    assert contract_state(database_url, contract_id)["original_deleted_at"] is None
+    [first, second] = analysis_files(database_url, contract_id)
+    assert first["ocr_started_at"] is not None and first["ocr_deleted_at"] is None
+    # 첫 파일이 실패하면 남은 파일은 시작하지 않는다.
+    assert second["ocr_started_at"] is None
+
+
+def test_ocr_retention_not_deleted_keeps_contract_out_of_review(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+    ocr = FakeOcrClient((OcrPage(1, LINES, 0.99),), delete_failures=6)
+
+    # 실제 재시도 간격(1·2초)을 파일마다 기다린다.
+    analyze(database_url, store, contract_id, files, services(ocr=ocr))
+
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["error_code"]) == ("failed", "service_unavailable")
+    assert state["original_deleted_at"] is None
+    assert saved_counts(database_url, contract_id) == (0, 0)
+    # 정리 작업이 다시 지울 수 있게 결과 ID를 남긴다.
+    assert all(row["ocr_result_id"] for row in analysis_files(database_url, contract_id))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("when", ["masking", "analysis"])
+def test_canceled_contract_saves_no_result(database_url, tmp_path, when):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+
+    def cancel():
+        execute(
+            database_url,
+            "UPDATE contracts SET status = 'canceling' WHERE id = :id",
+            id=contract_id,
+        )
+
+    used = (
+        services(detector=FakeDetector(on_detect=cancel))
+        if when == "masking"
+        else services(llm=fake_llm(on_call=cancel))
+    )
+    analyze(database_url, store, contract_id, files, used)
+
+    assert contract_state(database_url, contract_id)["status"] == "canceling"
+    assert saved_counts(database_url, contract_id) == (0, 0)
+    assert list(tmp_path.iterdir()) == []

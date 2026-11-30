@@ -15,8 +15,17 @@ import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
 import { useRentSimulation } from "@/components/screens/use-rent-simulation";
-import { isMockMode } from "@/lib/api/mock";
-import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import {
   collapsesPanel,
   DEFAULT_RADIUS_M,
@@ -280,6 +289,7 @@ export function DiagnosisInputScreen() {
   const go = useGoScreen();
   const s = useStartup();
   const [isRunning, setIsRunning] = useState(false);
+  const [runError, setRunError] = useState<ApiErrorKind | null>(null);
   const runTimer = useRef<number | null>(null);
 
   useEffect(
@@ -289,17 +299,46 @@ export function DiagnosisInputScreen() {
     [],
   );
 
-  // 지금은 예시 계산이라 바로 끝나므로 진행 단계를 다 보여 줄 만큼만 기다린다. 실제 API를 붙이면 응답을 기다린다.
-  const handleRun = () => {
+  // 진단 생성(A09) 응답을 기다린다. 빨리 끝나도 진행 단계는 다 보여 준 뒤 결과로 간다.
+  // 실패하면 입력 화면에 남아 오류와 다시 시도를 보여 준다. 예시 수치로 대신 보여 주지 않는다.
+  const handleRun = async () => {
     if (isRunning) return;
     setIsRunning(true);
-    s.runDiagnosis({ record: true });
-    runTimer.current = window.setTimeout(() => go("report"), PROGRESS_STEP_MS * 4);
+    setRunError(null);
+    const startedAt = Date.now();
+    try {
+      await s.runDiagnosis({ record: true });
+    } catch (error) {
+      setIsRunning(false);
+      setRunError(toErrorKind(error));
+      return;
+    }
+    const wait = Math.max(0, PROGRESS_STEP_MS * 4 - (Date.now() - startedAt));
+    runTimer.current = window.setTimeout(() => go("report"), wait);
   };
+  const errorCopy = runError ? ERROR_COPY[runError] : null;
 
   return (
     <PageShell>
       {isRunning && <DiagnosisProgress />}
+      <AlertDialog open={errorCopy !== null} onOpenChange={(open) => !open && setRunError(null)}>
+        <AlertDialogContent className="max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-extrabold text-foreground">진단하지 못했어요</AlertDialogTitle>
+            <AlertDialogDescription className="text-ink-600">
+              {errorCopy?.title}. {errorCopy?.description} 입력한 값은 그대로 있어요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11 rounded-xl font-bold">닫기</AlertDialogCancel>
+            {errorCopy?.retryable && (
+              <AlertDialogAction className="min-h-11 rounded-xl font-bold" onClick={() => void handleRun()}>
+                다시 시도
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <DiagnosisInputView
         neighborhood={s.neighborhood}
         category={s.category}
@@ -307,10 +346,6 @@ export function DiagnosisInputScreen() {
         radiusStats={s.radiusStats}
         dongSummary={s.dongSummary}
         hasSelection={s.hasSelection}
-        // 탐색을 거치지 않고 왔으면 1단계에서 고른 위치·업종을 지도와 같은 선택값으로 남긴다
-        onPickLocation={(neighborhood, category) =>
-          s.applySelection({ neighborhood, categories: [category], radiusM: s.radiusM })
-        }
         formState={s.formState}
         onChangeForm={s.setFormState}
         onFillExample={s.fillExample}
@@ -318,7 +353,7 @@ export function DiagnosisInputScreen() {
         exampleConfirmed={s.exampleConfirmed}
         onToggleExampleConfirm={s.setExampleConfirmed}
         onBackToMap={() => go("map")}
-        onRunDiagnosis={handleRun}
+        onRunDiagnosis={() => void handleRun()}
         isRunning={isRunning}
       />
     </PageShell>
@@ -329,15 +364,15 @@ export function DiagnosisInputScreen() {
 export function DiagnosisReportScreen() {
   const go = useGoScreen();
   const s = useStartup();
-  const { report, runDiagnosis, buildCostParams, sliderRentMan } = s;
+  const { report, prepareReport, buildCostParams, sliderRentMan } = s;
 
+  // 진단하기를 거치지 않고 열었으면 손익만 계산해 둔다. 생존은 진단하기 전 상태로 보여 준다
   useEffect(() => {
-    if (!report) runDiagnosis();
-  }, [report, runDiagnosis]);
+    if (!report) prepareReport();
+  }, [report, prepareReport]);
 
-  // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 연결(SCRUM-125) 전까지 예시 모드에서만 있다
-  const diagnosisId = isMockMode() ? SAMPLE_DIAGNOSIS_ID : null;
-  const rentSimulation = useRentSimulation(diagnosisId);
+  // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 응답의 값이다
+  const rentSimulation = useRentSimulation(s.diagnosisId);
 
   // 중도 종료 조건은 결과 화면에서 바꾸므로 손실만 지금 입력값으로 다시 계산한다. 생존확률은 그대로다.
   const loss = useMemo(() => calcLoss(buildCostParams(sliderRentMan)), [buildCostParams, sliderRentMan]);

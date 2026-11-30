@@ -45,5 +45,16 @@ class Settings(BaseSettings):
     # 유동인구는 마지막 정상 분기를 참고로만 보여 준다.
     population_suspended: bool = False
 
+    # 계약서 분석(A15). 동의 문구 버전은 웹의 CONTRACT_CONSENT_VERSION과 맞추고 마지막 값이 현재다.
+    contract_consent_versions: list[str] = ["contract-draft-2026-11"]
+    # 아래 주소가 하나라도 없으면 분석할 수 없어 A15는 아무것도 저장하지 않고 503이다.
+    # 인증은 관리 ID(DefaultAzureCredential)로 하므로 키를 넣지 않는다.
+    azure_docintel_endpoint: str | None = None
+    azure_language_endpoint: str | None = None
+    azure_openai_endpoint: str | None = None
+    azure_openai_deployment: str | None = None
+    # 동시에 도는 분석 작업 수. 측정한 값이 아니라 시작값이며 부하를 보고 조정한다.
+    contract_analysis_concurrency: int = 2
+
 
 settings = Settings()

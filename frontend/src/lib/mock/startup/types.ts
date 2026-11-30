@@ -1,3 +1,5 @@
+import type { SurvivalView } from "@/lib/survival-view";
+
 /**
  * 화면 시안(SCRUM-191)의 예시 데이터 타입. 실제 API가 연결되면 openapi 타입으로 바꾼다.
  */
@@ -139,17 +141,14 @@ export type LossResult = {
   hasSales: boolean;
 };
 
-export type SurvivalHorizon = { year: number; prob: number; low: number; high: number; baseline: number };
-
-export type SurvivalResult = {
-  modelVersion: string;
-  asOfDate: string;
-  horizons: SurvivalHorizon[];
-  riskFactors: string[];
-  positiveFactors: string[];
+export type Report = {
+  /** 서버(A09·A11)가 준 생존 추정을 화면용으로 바꾼 값 (lib/survival-view) */
+  survival: SurvivalView;
+  /** 진단에 쓴 점포 자료 기준일. 서버 응답이 없으면 null */
+  dataAsOf: string | null;
+  profit: ProfitResult;
+  loss: LossResult;
 };
-
-export type Report = { survival: SurvivalResult; profit: ProfitResult; loss: LossResult };
 
 export type RiskClause = {
   id: string;

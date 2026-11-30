@@ -1,13 +1,25 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
-import { buildDongSummary, buildSurvival, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
+import { createDiagnosis, getDiagnosis } from "@/lib/api/diagnoses";
+import { toDiagnosisCreateRequest } from "@/lib/diagnosis-costs";
+import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
-import { fallbackPinAddress, withRegion } from "@/lib/map-region";
+import { withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
 import { getSessionStatus } from "@/lib/session";
+import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
   clearSelection as clearSavedSelection,
   parseSelection,
@@ -67,8 +79,16 @@ export type StartupState = {
   fillExample: () => void;
   buildCostParams: (rentMan?: number | null) => CostParams;
   report: Report | null;
-  /** record: 사용자가 `진단하기`를 눌렀을 때만 true. 결과 화면을 바로 열어 다시 계산할 때는 분석기록에 남기지 않는다 */
-  runDiagnosis: (options?: { record?: boolean }) => void;
+  /** 진단 생성(A09) 응답의 진단 ID. 월세 슬라이더의 A13 호출에 쓴다. 진단하기를 거치지 않았으면 null */
+  diagnosisId: string | null;
+  /**
+   * `진단하기`: 진단 생성(A09)을 부르고 응답의 생존 추정으로 결과를 만든다 (SCRUM-125).
+   * 실패하면 결과를 바꾸지 않고 ApiError 를 던진다. 화면은 입력 단계에서 다시 시도를 보여 준다.
+   * record: 로그인한 사용자의 진단을 분석기록에 남길지
+   */
+  runDiagnosis: (options?: { record?: boolean }) => Promise<void>;
+  /** 결과가 없을 때 결과 화면을 열면 손익만 이 기기에서 계산해 둔다. 생존은 `진단하기 전` 상태다. 결과가 있으면 그대로 둔다 */
+  prepareReport: () => void;
   sliderRentMan: number;
   initialRentMan: number;
   changeSliderRent: (rentMan: number) => void;
@@ -93,6 +113,9 @@ export type StartupState = {
 };
 
 const StartupContext = createContext<StartupState | null>(null);
+
+const OLD_RECORD_REASON = "이 기록에는 진단 ID 가 없어 생존 결과를 다시 볼 수 없어요. 새로 진단해 주세요.";
+const LOAD_FAILED_REASON = "생존 결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.";
 
 const FIRST_NEIGHBORHOOD = NEIGHBORHOODS[0] as Neighborhood;
 const FIRST_CATEGORY = CATEGORIES[0] as Category;
@@ -180,17 +203,15 @@ function costParamsFrom(formState: FormState, rentMan: number | null = null): Co
   };
 }
 
-/** 선택값과 진단 입력으로 진단 결과를 계산한다. 진단하기와 분석기록 다시 열기가 같이 쓴다 */
-function buildReport(selection: Selection, formState: FormState, rentMan: number): Report {
-  const { neighborhood, category, categories, radiusM, pinCenter } = selection;
-  const radiusStats = radiusStatsFor(storesFor(neighborhood, categories), pinCenter, radiusM);
-  const dongSummary = buildDongSummary(neighborhood, category);
+/** 진단 입력으로 손익을 계산하고, 서버에서 받은 생존 결과를 붙인다. 진단하기·결과 화면 바로 열기·분석기록 다시 열기가 같이 쓴다 */
+function buildReport(
+  formState: FormState,
+  rentMan: number,
+  survival: SurvivalView = { status: "not_run" },
+  dataAsOf: string | null = null,
+): Report {
   const params = costParamsFrom(formState, rentMan);
-  return {
-    survival: buildSurvival({ neighborhood, category, radiusM, radiusStats, dongSummary }),
-    profit: calcProfit(params),
-    loss: calcLoss(params),
-  };
+  return { survival, dataAsOf, profit: calcProfit(params), loss: calcLoss(params) };
 }
 
 function selectionFrom(parsed: StartupSelection): Selection | null {
@@ -246,6 +267,9 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [usedExample, setUsedExample] = useState(false);
   const [exampleConfirmed, setExampleConfirmed] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
+  const [diagnosisId, setDiagnosisId] = useState<string | null>(null);
+  // 분석기록에서 여러 기록을 빠르게 열면 마지막으로 연 기록의 A11 응답만 반영한다
+  const restoreRequest = useRef(0);
   const [sliderRentMan, setSliderRentMan] = useState(250);
   const [initialRentMan, setInitialRentMan] = useState(250);
   const [contractStage, setContractStage] = useState<ContractStage>("upload");
@@ -271,9 +295,33 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setFormState(snapshot.form);
       setUsedExample(false);
       setExampleConfirmed(false);
-      setReport(buildReport(restored, snapshot.form, snapshot.rentMan));
+      const id = snapshot.diagnosisId ?? null;
+      const request = ++restoreRequest.current;
+      setDiagnosisId(id);
       setInitialRentMan(snapshot.rentMan);
       setSliderRentMan(snapshot.rentMan);
+      if (!id) {
+        // 진단 ID 가 없는 예전 기록은 생존 결과를 다시 볼 수 없다
+        setReport(buildReport(snapshot.form, snapshot.rentMan, { status: "unavailable", reason: OLD_RECORD_REASON }));
+        return;
+      }
+      setReport(buildReport(snapshot.form, snapshot.rentMan, { status: "loading" }));
+      // 생존 결과만 A11 로 불러온다. 손익은 그때의 입력값으로 이 기기에서 계산한다
+      getDiagnosis(id).then(
+        (detail) => {
+          if (request !== restoreRequest.current) return;
+          const survival = toSurvivalView(detail.survival, detail.factors);
+          setReport((previous) =>
+            previous ? { ...previous, survival, dataAsOf: detail.data_basis.stores } : previous,
+          );
+        },
+        () => {
+          if (request !== restoreRequest.current) return;
+          setReport((previous) =>
+            previous ? { ...previous, survival: { status: "unavailable", reason: LOAD_FAILED_REASON } } : previous,
+          );
+        },
+      );
     },
     [selection],
   );
@@ -315,19 +363,43 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       },
       buildCostParams,
       report,
-      runDiagnosis: (options) => {
+      diagnosisId,
+      runDiagnosis: async (options) => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
-        setReport(buildReport(selection, formState, rent));
+        const detail = await createDiagnosis(
+          toDiagnosisCreateRequest({
+            // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
+            location: {
+              address: neighborhood.pinAddress ?? neighborhood.addr,
+              lat: neighborhood.lat,
+              lng: neighborhood.lng,
+            },
+            categoryId: category.id,
+            form: formState,
+          }),
+        );
+        const survival = toSurvivalView(detail.survival, detail.factors);
+        setReport(buildReport(formState, rent, survival, detail.data_basis.stores));
+        setDiagnosisId(detail.id);
         setInitialRentMan(rent);
         setSliderRentMan(rent);
-        // 로그인한 사용자의 진단은 분석기록에 남긴다 (예시 화면이라 이 브라우저에만, lib/my-report)
+        // 로그인한 사용자의 진단은 분석기록에 남긴다 (목록 A10 연결 전이라 이 브라우저에만, lib/my-report)
         if (options?.record && getSessionStatus() === "logged_in") {
           recordDiagnosis({
-            address: neighborhood.pinAddress ?? fallbackPinAddress(neighborhood),
+            address: detail.address,
             category_id: category.id,
             dong_name: neighborhood.shortName,
-            snapshot: { selection: toSaved(selection), form: formState, rentMan: rent },
+            snapshot: { selection: toSaved(selection), form: formState, rentMan: rent, diagnosisId: detail.id },
           });
+        }
+      },
+      prepareReport: () => {
+        const rent = Math.max(0, Number(formState.rentMan) || 0);
+        // 진단하기 직후에는 이 함수가 이전 화면의 값(report 없음)으로 불릴 수 있어, 있는 결과를 덮어쓰지 않게 이전 값으로 판단한다
+        setReport((previous) => previous ?? buildReport(formState, rent));
+        if (!report) {
+          setInitialRentMan(rent);
+          setSliderRentMan(rent);
         }
       },
       sliderRentMan,
@@ -363,6 +435,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       },
       resetAll: () => {
         setReport(null);
+        setDiagnosisId(null);
         setContractStage("upload");
         setContractFields([]);
         setContractDraft(null);
@@ -381,6 +454,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       startNewDiagnosis: () => {
         setFormState(INITIAL_FORM);
         setReport(null);
+        setDiagnosisId(null);
         setUsedExample(false);
         setExampleConfirmed(false);
         const rent = Number(INITIAL_FORM.rentMan) || 0;
@@ -413,6 +487,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       exampleConfirmed,
       buildCostParams,
       report,
+      diagnosisId,
       sliderRentMan,
       initialRentMan,
       contractStage,

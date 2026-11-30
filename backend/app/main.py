@@ -7,6 +7,7 @@ from ai_core.predict import load_model, load_survival_model
 from app.access_log import AccessLogMiddleware, configure_access_log
 from app.auth.router import router as auth_router
 from app.config import settings
+from app.contracts.dependencies import open_contract_analyzer
 from app.contracts.router import router as contracts_router
 from app.data_status.router import router as data_status_router
 from app.db import create_engine, create_session_factory
@@ -35,7 +36,12 @@ async def lifespan(app: FastAPI):
         # 계약서 원본을 지우는 API(A02 등)가 쓴다. Blob 클라이언트는 이벤트 루프에 묶여 여기서 연다.
         async with open_temp_file_store(settings) as store:
             app.state.temp_store = store
-            yield
+            # 계약서 분석 작업(A15). DB나 분석 서비스 주소가 없으면 None이고 A15는 503이다.
+            async with open_contract_analyzer(
+                settings, app.state.session_factory, store
+            ) as analyzer:
+                app.state.contract_analyzer = analyzer
+                yield
     finally:
         if engine:
             await engine.dispose()

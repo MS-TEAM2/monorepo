@@ -28,7 +28,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * 진단할 때의 선택값과 입력값 (SCRUM-208). 기록을 누르면 이 값으로 결과를 다시 계산한다.
  * API를 붙이면 진단 상세 조회 응답으로 바꾼다. 예전 기록과 예시 기록에는 없다.
  */
-export type DiagnosisSnapshot = { selection: StartupSelection; form: FormState; rentMan: number };
+export type DiagnosisSnapshot = {
+  selection: StartupSelection;
+  form: FormState;
+  rentMan: number;
+  /** 진단 생성(A09) 응답의 진단 ID. 다시 열 때 생존 결과를 A11 로 불러온다 (SCRUM-125). 예전 기록에는 없다 */
+  diagnosisId?: string;
+};
 
 /** 계약서 검토 때의 항목과 손익 반영값, 그때의 진단 입력 */
 export type ContractSnapshot = {
@@ -117,7 +123,9 @@ export function toDiagnosisSnapshot(value: unknown): DiagnosisSnapshot | null {
   const selection = toSelection(value.selection);
   const rentMan = value.rentMan;
   if (!selection || !isFormState(value.form) || typeof rentMan !== "number" || !Number.isFinite(rentMan)) return null;
-  return { selection, form: value.form, rentMan };
+  const snapshot: DiagnosisSnapshot = { selection, form: value.form, rentMan };
+  if (typeof value.diagnosisId === "string" && value.diagnosisId) snapshot.diagnosisId = value.diagnosisId;
+  return snapshot;
 }
 
 function isContractField(value: unknown): value is ContractField {
