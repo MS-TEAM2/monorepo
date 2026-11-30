@@ -4,6 +4,7 @@ import { ChevronDown, History, LogIn, LogOut, UserRound } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { useOptionalStartup } from "@/components/screens/startup-provider";
 import {
   DropdownMenu,
@@ -12,29 +13,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { logout } from "@/lib/api/users";
-import { isProtectedPath, markLogoutRedirect, saveLoginReturn, showsHeaderAccount } from "@/lib/return-to";
+import { isProtectedPath, markLogoutRedirect, showsHeaderAccount } from "@/lib/return-to";
 import { useSessionStatus } from "@/lib/use-session";
 
 /** 참고 시안처럼 테두리만 있는 네모 버튼 */
 const PILL =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-input bg-card px-4 text-[15px] font-bold whitespace-nowrap text-foreground transition-colors hover:border-brand-light hover:text-primary";
 
-function currentPath(): string {
-  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
-}
-
 /** 로그인 후 보던 화면으로 돌아오도록 주소를 기억하고 로그인 화면으로 간다 (specs/social-login R4) */
 export function HeaderLoginButton() {
-  const router = useRouter();
+  const { openLogin } = useRequireLogin();
   return (
-    <button
-      type="button"
-      onClick={() => {
-        saveLoginReturn(currentPath());
-        router.push("/login");
-      }}
-      className={PILL}
-    >
+    <button type="button" onClick={() => openLogin()} className={PILL}>
       <LogIn className="w-4 h-4" aria-hidden="true" />
       로그인
     </button>

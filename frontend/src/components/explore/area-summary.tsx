@@ -2,9 +2,9 @@
 
 import { Lock, LogIn, Stethoscope } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,6 @@ import {
 } from "@/lib/area-summary";
 import { CATEGORY_LABELS } from "@/lib/categories";
 import { exploreHref, radiusLabel, type ExploreCenter, type RadiusM } from "@/lib/explore";
-import { loginRequiredHref } from "@/lib/return-to";
 import { CATEGORY_IDS, diagnoseHref, type CategoryId } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
@@ -172,7 +171,7 @@ export function AreaSummaryPanel({
   initialCategory?: CategoryId | null;
 }) {
   const session = useSessionStatus();
-  const router = useRouter();
+  const { openLogin } = useRequireLogin();
   const options = selectedCategories.length > 0 ? selectedCategories : CATEGORY_IDS;
   const [picked, setPicked] = useState<CategoryId | null>(initialCategory);
   // A07 은 업종 1개만 받는다. 탐색에서 여러 개를 골랐으면 그중 하나를 고르게 한다 (기획서 14장 미결정 사항)
@@ -249,10 +248,8 @@ export function AreaSummaryPanel({
               category={category}
               center={center}
               onLogin={() =>
-                router.push(
-                  loginRequiredHref(
-                    exploreHref({ center, radius, categories: [...selectedCategories], summaryCategory: category }),
-                  ),
+                openLogin(
+                  exploreHref({ center, radius, categories: [...selectedCategories], summaryCategory: category }),
                 )
               }
             />
