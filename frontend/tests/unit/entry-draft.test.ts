@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { collapsesPanel, EMPTY_DRAFT, isCompleteDraft, mapLayers, type EntryDraft } from "@/lib/entry-draft";
+import {
+  collapsesPanel,
+  EMPTY_DRAFT,
+  isCompleteDraft,
+  mapLayers,
+  opensSummary,
+  type EntryDraft,
+} from "@/lib/entry-draft";
 import { INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 
 const located: EntryDraft = { ...EMPTY_DRAFT, neighborhood: NEIGHBORHOODS[0]!, pin: INITIAL_PIN };
@@ -43,5 +50,16 @@ describe("시작 선택 패널 접기 (SCRUM-207)", () => {
 
   it("적용은 이어서 고칠 수 있게 펼친 채로 둔다", () => {
     expect(collapsesPanel("apply")).toBe(false);
+  });
+});
+
+describe("분석하기 후 상권 요약 창 (SCRUM-213)", () => {
+  it("분석하기를 누를 때마다 접어 둔 요약 창을 다시 펼친다", () => {
+    expect(opensSummary("analyze")).toBe(true);
+  });
+
+  it("적용이나 자동 적용은 요약 창을 펼치지 않는다", () => {
+    expect(opensSummary("apply")).toBe(false);
+    expect(opensSummary("auto-apply")).toBe(false);
   });
 });

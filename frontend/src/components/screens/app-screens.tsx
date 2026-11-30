@@ -13,7 +13,14 @@ import { GuideView } from "@/components/screens/guide-view";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
-import { collapsesPanel, EMPTY_DRAFT, isCompleteDraft, mapLayers, type EntryDraft } from "@/lib/entry-draft";
+import {
+  collapsesPanel,
+  EMPTY_DRAFT,
+  isCompleteDraft,
+  mapLayers,
+  opensSummary,
+  type EntryDraft,
+} from "@/lib/entry-draft";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Point } from "@/lib/mock/startup/types";
 import { loginRequiredHref } from "@/lib/return-to";
@@ -43,6 +50,8 @@ export function ExploreScreen() {
   // 처음 적용하기 전에 업종·반경을 직접 골랐는지. 관심 상권까지 셋 다 고르면 바로 적용한다
   const [touched, setTouched] = useState({ category: false, radius: false });
   const [collapseKey, setCollapseKey] = useState(0);
+  // 분석하기를 누를 때마다 바뀌어 상권 요약 창을 다시 펼친다
+  const [summaryKey, setSummaryKey] = useState(0);
   // 초기화하면 패널을 새로 그려 처음처럼 펼친다
   const [panelKey, setPanelKey] = useState(0);
   const layers = mapLayers({ applied: applied !== null, analyzed });
@@ -134,6 +143,7 @@ export function ExploreScreen() {
         dongLocked={session !== "logged_in"}
         // 선택값은 StartupProvider 가 탭 저장소에 두므로 지금 화면 주소만 기억하면 된다
         onLogin={() => router.push(loginRequiredHref(pathname))}
+        summaryKey={summaryKey}
       />
       <EntryModal
         key={panelKey}
@@ -147,6 +157,7 @@ export function ExploreScreen() {
           setAnalyzed(true);
           // 분석 결과 창과 겹치지 않게 조건 패널을 접는다. `조건 변경`으로 다시 펼친다
           if (collapsesPanel("analyze")) setCollapseKey((n) => n + 1);
+          if (opensSummary("analyze")) setSummaryKey((n) => n + 1);
         }}
         applied={applied !== null}
         picking={picking}
