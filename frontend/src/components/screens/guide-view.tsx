@@ -394,22 +394,25 @@ export function GuideView({
 
       {/* 기록이 있는 업종에서 다른 업종을 고르면 기록이 지워진다고 먼저 묻는다 */}
       <AlertDialog open={pendingCategory !== null} onOpenChange={(open) => !open && setPendingCategory(null)}>
-        <AlertDialogContent className="max-w-sm">
+        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면(sm 이상)은 공통 모달 크기 그대로 */}
+        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-extrabold text-foreground">
+            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
               {categoryNameOf(pendingCategory)}
               {particleRo(categoryNameOf(pendingCategory))} 바꿀까요?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-ink-600">
+            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
               체크리스트는 한 업종만 기록해요. 바꾸면 {categoryNameOf(recordCategory)}에서 체크한 기록이 지워지고
               처음부터 다시 시작해요.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="min-h-11 rounded-xl font-bold">그대로 두기</AlertDialogCancel>
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              그대로 두기
+            </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              className="min-h-11 rounded-xl font-bold"
+              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
               onClick={confirmCategoryChange}
             >
               바꾸고 새로 시작
