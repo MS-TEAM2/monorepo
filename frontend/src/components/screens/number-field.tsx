@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCcw } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { addAmount, formatManInput, sanitizeNumber } from "@/lib/number-input";
@@ -90,6 +91,22 @@ export function NumberField({
     [description ? descriptionId : null, error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") ||
     undefined;
   const hasPresets = !!presets && presets.length > 0;
+  // 값을 비우는 버튼. 입력 칸 바로 위 오른쪽에 둔다. 라벨 줄이 기본이고,
+  // 추천 값 줄이 있으면 넓은 화면은 그 줄 끝에 둔다(휴대폰 폭은 추천 값이 한 줄을 다 쓰므로 라벨 줄에 남긴다)
+  const clearButton = (className?: string) =>
+    value !== "" && (
+      <button
+        type="button"
+        onClick={() => onChange("")}
+        className={cn(
+          "-my-2 -mr-2 size-11 shrink-0 items-center justify-center rounded-xl text-ink-400 transition-colors hover:text-brand",
+          className,
+        )}
+      >
+        <RotateCcw className="size-4" aria-hidden="true" />
+        <span className="sr-only">{label} 비우기</span>
+      </button>
+    );
   return (
     <div>
       <div className="mb-1.5 flex min-h-8 items-center gap-2">
@@ -125,6 +142,7 @@ export function NumberField({
           </p>
         )}
         {labelAside && <div className="ml-auto shrink-0 self-end">{labelAside}</div>}
+        {clearButton(cn("flex", !labelAside && "ml-auto", hasPresets && "sm:hidden"))}
       </div>
       {hasPresets && (
         <div className="mb-2 flex items-center gap-1.5 sm:gap-2" role="group" aria-label={`${label} 추천 값`}>
@@ -160,6 +178,7 @@ export function NumberField({
               );
             })}
           </div>
+          {clearButton("ml-auto hidden sm:flex")}
         </div>
       )}
       {/* 칸 전체를 테두리로 두고 숫자와 단위를 붙여 오른쪽에 둔다 */}
