@@ -331,24 +331,34 @@ def test_live_risk_rules():
     assert not {line for line, _ in found} & set(RULE_CLEAN_LINES)
 
 
-# 부가세는 판단하지 않으므로, 어떻게 적혀 있든 이 문장들에서는 R04 가 나오면 안 된다
+# 부가세 불명은 코드가 판단한다(SCRUM-229). LLM 은 부가세만을 이유로 R04 를 내지 않아야 한다.
+# 줄 번호는 R04 가 나와야 하는 줄이다
 VAT_PAGES = {
-    "부가세 말이 없음": [
-        "시험용 가상 문서",
-        "월세는 매달 2,100,000원을 낸다.",
-        "별도의 관리비는 걷지 않는다.",
-    ],
-    "금액 줄에 적힘": [
-        "시험용 가상 문서",
-        "월세는 매달 2,100,000원이며 부가가치세를 포함한 금액이다.",
-        "별도의 관리비는 걷지 않는다.",
-    ],
-    "다른 줄에 적힘": [
-        "시험용 가상 문서",
-        "월세는 매달 2,100,000원을 낸다.",
-        "별도의 관리비는 걷지 않는다.",
-        "이 계약에 적은 모든 금액에는 부가가치세가 들어 있지 않으며 따로 낸다.",
-    ],
+    "부가세 말이 없음": (
+        [
+            "시험용 가상 문서",
+            "월세는 매달 2,100,000원을 낸다.",
+            "별도의 관리비는 걷지 않는다.",
+        ],
+        [2],
+    ),
+    "금액 줄에 적힘": (
+        [
+            "시험용 가상 문서",
+            "월세는 매달 2,100,000원이며 부가가치세를 포함한 금액이다.",
+            "별도의 관리비는 걷지 않는다.",
+        ],
+        [],
+    ),
+    "다른 줄에 적힘": (
+        [
+            "시험용 가상 문서",
+            "월세는 매달 2,100,000원을 낸다.",
+            "별도의 관리비는 걷지 않는다.",
+            "이 계약에 적은 모든 금액에는 부가가치세가 들어 있지 않으며 따로 낸다.",
+        ],
+        [],
+    ),
 }
 
 
@@ -370,10 +380,11 @@ VAT_CASES = [
 
 @needs_live
 @pytest.mark.parametrize("case", VAT_CASES)
-def test_live_vat_is_not_flagged(case):
+def test_live_vat_r04_lines(case):
     from azure.identity.aio import DefaultAzureCredential
 
-    masked = mask_pages([VAT_PAGES[case]])
+    lines, expected = VAT_PAGES[case]
+    masked = mask_pages([lines])
 
     async def scenario():
         async with DefaultAzureCredential() as credential:
@@ -384,4 +395,4 @@ def test_live_vat_is_not_flagged(case):
             ) as llm:
                 return await analyze_risks(masked, llm)
 
-    assert [finding for finding in run(scenario()) if finding.rule_id == "R04"] == []
+    assert [finding.line_no for finding in run(scenario()) if finding.rule_id == "R04"] == expected

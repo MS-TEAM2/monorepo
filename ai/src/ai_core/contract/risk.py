@@ -1,14 +1,14 @@
-"""위험 특약 R01–R08 분석 (스펙 R5, R6, R9, R10 / SCRUM-139, SCRUM-227).
+"""위험 특약 R01–R08 분석 (스펙 R5, R6, R9, R10 / SCRUM-139, SCRUM-227, SCRUM-229).
 
 마스킹을 통과한 `MaskedContract` 만 받아 위험 특약 후보를 돌려준다.
 결과는 A16 `ContractFinding` 형식에 맞춘다.
 
 규칙의 정의와 중요도는 D2 가 확정한 판정 기준(2026-11-26)을 따른다. 법률 검토 전이며, "위험"은
 위법이라는 뜻이 아니라 계약 전에 확인해야 한다는 뜻이다.
-판정 기준의 R04 에는 월세·관리비의 부가세 불명도 있지만 여기서는 판단하지 않는다. LLM 은 계약서
-전체에 부가세 말이 있는지를 믿을 만하게 판단하지 못했다 (SCRUM-227 실제 호출).
+판정 기준의 R04 에 있는 월세·관리비의 부가세 불명은 LLM 에 맡기지 않고 `vat` 이 코드로 판단한다.
+LLM 은 계약서 전체에 부가세 말이 있는지를 믿을 만하게 판단하지 못했다 (SCRUM-227 실제 호출).
 
-LLM 은 위험한 줄의 위치(규칙·쪽·줄·신뢰도)만 고른다.
+LLM 은 위험한 줄의 위치(규칙·쪽·줄·신뢰도)만 고른다. 부가세 불명 R04 만 코드가 찾아 더한다.
 이유·확인할 내용·질문은 규칙마다 고정한 문구를 쓴다.
 LLM 이 쓴 설명을 보여 주지 않으므로 위법이라고 단정하는 문구가 화면에 나가지 않는다 (R9).
 
@@ -23,12 +23,13 @@ LLM 이 쓴 설명을 보여 주지 않으므로 위법이라고 단정하는 �
 import json
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ai_core.contract.extract import ERROR_LLM, ERROR_RESPONSE, LlmClient, build_prompt
 from ai_core.contract.masking import MaskedContract
 from ai_core.contract.synth import RULE_IDS
+from ai_core.contract.vat import unclear_vat_positions
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,13 @@ RULES: dict[str, Rule] = {
 }
 assert tuple(RULES) == RULE_IDS
 
+# 코드가 찾은 부가세 불명 R04 의 문구. 중요도는 R04 를 따른다
+VAT_REASON = "부가세에 따라 실제로 내는 금액이 달라질 수 있습니다."
+VAT_CHECK_POINTS = ("해당 금액의 부가세 포함 여부", "부가세가 별도라면 실제로 내는 금액")
+VAT_QUESTION = "이 금액에 부가세가 포함되나요? 별도라면 매달 내는 총액은 얼마인가요?"
+# API 에 값이 필요해 넣는다. 코드 판정이라는 뜻일 뿐 정확도가 100% 라는 뜻이 아니다
+VAT_CONFIDENCE = 1.0
+
 _RULE_LINES = "\n".join(f"- {r.rule_id} {r.name}: {r.criterion}" for r in RULES.values())
 
 SYSTEM_PROMPT = f"""너는 상가 임대차계약서에서 임차인에게 불리할 수 있는 특약을 찾는 도구다.
@@ -237,9 +245,36 @@ async def analyze_risks(contract: MaskedContract, llm: LlmClient) -> list[Findin
         key = (finding.rule_id, finding.page_no, finding.line_no)
         if key not in found or found[key].confidence < finding.confidence:
             found[key] = finding
+    dropped = len(items) - len(found)
+    # 월세와 관리비가 같은 줄이면 하나다. LLM 의 R04 가 같은 줄에 있으면 두 문구를 모두 남긴다
+    for page, line in sorted(set(unclear_vat_positions(lines).values())):
+        key = ("R04", page, line)
+        found[key] = _with_vat(found.get(key), page, line, lines[(page, line)])
     result = sorted(found.values(), key=lambda f: (f.page_no, f.line_no, f.rule_id))
-    logger.info("특약 분석 완료 found=%d dropped=%d", len(result), len(items) - len(result))
+    logger.info("특약 분석 완료 found=%d dropped=%d", len(result), dropped)
     return result
+
+
+def _with_vat(other: Finding | None, page: int, line: int, text: str) -> Finding:
+    if other is not None:
+        return replace(
+            other,
+            reason=f"{other.reason} {VAT_REASON}",
+            check_points=other.check_points + VAT_CHECK_POINTS,
+            question=f"{other.question} {VAT_QUESTION}",
+            confidence=VAT_CONFIDENCE,
+        )
+    return Finding(
+        rule_id="R04",
+        severity=RULES["R04"].severity,
+        evidence_text=text,
+        page_no=page,
+        line_no=line,
+        reason=VAT_REASON,
+        check_points=VAT_CHECK_POINTS,
+        question=VAT_QUESTION,
+        confidence=VAT_CONFIDENCE,
+    )
 
 
 def _parse(answer: str) -> list[Any]:
