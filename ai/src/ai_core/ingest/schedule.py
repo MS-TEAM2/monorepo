@@ -77,7 +77,11 @@ def run_daily(engine: Engine, api_key: str) -> list[dict]:
             result = clean_licenses(source, fetch_api(source, api_key))
             result.stores = locate(result.stores, boundaries)
             summary = load_stores(engine, source, result)  # 실패하면 스스로 failed로 남긴다.
-            report |= {"status": "succeeded", "run_id": str(summary.run_id), "rows": summary.rows}
+            report |= {
+                "status": "succeeded",
+                "run_id": str(summary.run_id),
+                "rows": summary.row_count,
+            }
         except (FetchError, OSError) as e:
             report |= _failed(engine, source.dataset, e)
         except Exception as e:  # DB 오류 등. 접속 정보가 섞일 수 있어 종류만 출력한다.
