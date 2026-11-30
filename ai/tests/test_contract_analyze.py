@@ -1,12 +1,52 @@
 import asyncio
+import json
 
 import pytest
 
-from ai_core.contract.ocr import ERROR_SERVICE_UNAVAILABLE, OcrDocument, OcrError
+from ai_core.contract import extract, risk
+from ai_core.contract.extract_fake import FakeLlmClient
+from ai_core.contract.ocr import (
+    ERROR_SERVICE_UNAVAILABLE,
+    ERROR_UNREADABLE,
+    OcrDocument,
+    OcrError,
+    OcrPage,
+)
 from ai_core.contract.ocr_fake import FakeOcrClient
-from ai_core.predict import analyze_contract
+from ai_core.contract.pii_detect import PiiDetectionError
+from ai_core.predict import (
+    ERROR_ANALYSIS_FAILED,
+    ERROR_MASKING_FAILED,
+    ContractAnalysis,
+    analyze_contract,
+)
 
 FILES = [("image/jpeg", b"a"), ("image/jpeg", b"b"), ("application/pdf", b"%PDF")]
+# 가짜 계약서 한 쪽. 실제 계약서가 아니다.
+LINES = ("임대차 계약서", "월 차임 2,700,000원", "임차인은 모든 시설을 원상복구한다")
+PAGES = (OcrPage(1, LINES, 0.99),)
+
+
+class FakeDetector:
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+        self.calls = 0
+
+    async def detect(self, texts):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return [[] for _ in texts]
+
+
+def llm(terms: dict | None = None, findings: list | None = None, **kwargs) -> FakeLlmClient:
+    def answer(system: str, user: str) -> str:
+        if system == extract.SYSTEM_PROMPT:
+            return json.dumps({"terms": terms or {}}, ensure_ascii=False)
+        assert system == risk.SYSTEM_PROMPT
+        return json.dumps({"findings": findings or []}, ensure_ascii=False)
+
+    return FakeLlmClient(answer, **kwargs)
 
 
 class FailSecondWait(FakeOcrClient):
@@ -18,7 +58,10 @@ class FailSecondWait(FakeOcrClient):
 
 
 def recorder():
-    events: list[tuple[str, int, str]] = []
+    events: list[tuple] = []
+
+    async def on_ocr_start(index: int) -> None:
+        events.append(("start", index))
 
     async def on_result_id(index: int, result_id: str) -> None:
         events.append(("result_id", index, result_id))
@@ -26,52 +69,135 @@ def recorder():
     async def on_deleted(index: int, result_id: str) -> None:
         events.append(("deleted", index, result_id))
 
-    return events, on_result_id, on_deleted
+    async def on_step(step: str) -> None:
+        events.append(("step", step))
+
+    return events, {
+        "on_ocr_start": on_ocr_start,
+        "on_result_id": on_result_id,
+        "on_deleted": on_deleted,
+        "on_step": on_step,
+    }
 
 
-def test_each_file_reports_id_then_deletion_in_order():
-    client = FakeOcrClient()
-    events, on_id, on_del = recorder()
-
-    result = asyncio.run(
-        analyze_contract(FILES, client=client, on_result_id=on_id, on_deleted=on_del)
+def analyze(files=FILES, client=None, detector=None, llm_client=None, callbacks=None):
+    return analyze_contract(
+        files,
+        client=client or FakeOcrClient(PAGES),
+        detector=detector or FakeDetector(),
+        llm=llm_client or llm(),
+        **callbacks,
     )
+
+
+def test_each_file_reports_start_id_then_deletion_then_steps():
+    client = FakeOcrClient(PAGES)
+    events, callbacks = recorder()
+
+    result = asyncio.run(analyze(client=client, callbacks=callbacks))
 
     assert events == [
+        ("start", 0),
         ("result_id", 0, "fake-1"),
         ("deleted", 0, "fake-1"),
+        ("start", 1),
         ("result_id", 1, "fake-2"),
         ("deleted", 1, "fake-2"),
+        ("start", 2),
         ("result_id", 2, "fake-3"),
         ("deleted", 2, "fake-3"),
+        ("step", "masking"),
+        ("step", "analysis"),
     ]
-    assert result["error_code"] is None
-    assert result["ocr_deleted"] is True
-    assert [d.result_id for d in result["documents"]] == ["fake-1", "fake-2", "fake-3"]
+    assert result.error_code is None
     assert client.stored == set()
 
 
-def test_failure_deletes_started_files_and_stops():
-    client = FailSecondWait()
-    events, on_id, on_del = recorder()
+def test_success_returns_all_terms_and_findings():
+    terms = {"monthly_rent": {"value": 2_700_000, "page": 1, "line": 2, "confidence": 0.95}}
+    findings = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
+    _, callbacks = recorder()
+
+    result = asyncio.run(analyze(FILES[:1], llm_client=llm(terms, findings), callbacks=callbacks))
+
+    assert list(result.terms) == list(extract.TERM_KEYS)
+    assert result.terms["monthly_rent"].value == 2_700_000
+    assert result.terms["deposit"].value is None
+    [finding] = result.findings
+    assert (finding.rule_id, finding.page_no, finding.evidence_text) == ("R02", 1, LINES[2])
+
+
+def test_ocr_failure_deletes_started_files_and_stops():
+    client = FailSecondWait(PAGES)
+    events, callbacks = recorder()
+    detector = FakeDetector()
+
+    result = asyncio.run(analyze(client=client, detector=detector, callbacks=callbacks))
+
+    assert result == ContractAnalysis.failed(ERROR_SERVICE_UNAVAILABLE)
+    assert ("deleted", 0, "fake-1") in events and ("deleted", 1, "fake-2") in events
+    assert ("start", 2) not in events  # 남은 파일은 시작하지 않는다
+    assert client.stored == set()
+    assert detector.calls == 0
+
+
+def test_unreadable_file_is_reported_with_its_code():
+    _, callbacks = recorder()
+    client = FakeOcrClient(wait_error=ERROR_UNREADABLE)
+
+    assert asyncio.run(analyze(client=client, callbacks=callbacks)).error_code == ERROR_UNREADABLE
+
+
+@pytest.mark.parametrize("error", [PiiDetectionError("timeout"), RuntimeError("bug")])
+def test_masking_failure_never_reaches_llm(error):
+    events, callbacks = recorder()
+    llm_client = llm()
 
     result = asyncio.run(
-        analyze_contract(FILES, client=client, on_result_id=on_id, on_deleted=on_del)
+        analyze(detector=FakeDetector(error), llm_client=llm_client, callbacks=callbacks)
     )
 
-    assert result["error_code"] == ERROR_SERVICE_UNAVAILABLE
-    assert ("deleted", 0, "fake-1") in events and ("deleted", 1, "fake-2") in events
-    assert ("start", "fake-3") not in client.calls  # 남은 파일은 시작하지 않는다
-    assert client.stored == set()
+    assert result == ContractAnalysis.failed(ERROR_MASKING_FAILED)
+    assert llm_client.calls == []
+    assert ("step", "analysis") not in events
+
+
+@pytest.mark.parametrize(
+    "llm_client",
+    [llm(error=True), FakeLlmClient("not json")],
+)
+def test_llm_failure_is_analysis_failed(llm_client):
+    _, callbacks = recorder()
+
+    result = asyncio.run(analyze(llm_client=llm_client, callbacks=callbacks))
+
+    assert result == ContractAnalysis.failed(ERROR_ANALYSIS_FAILED)
+
+
+class Stop(Exception):
+    """BE 가 취소된 작업에서 내는 예외 자리."""
+
+
+def test_step_callback_error_stops_before_next_step():
+    events, callbacks = recorder()
+    llm_client = llm()
+
+    async def on_step(step: str) -> None:
+        events.append(("step", step))
+        if step == "analysis":
+            raise Stop
+
+    with pytest.raises(Stop):
+        asyncio.run(analyze(llm_client=llm_client, callbacks=callbacks | {"on_step": on_step}))
+
+    assert llm_client.calls == []
 
 
 def test_cancel_deletes_started_files():
     async def scenario():
         client = FakeOcrClient(hang=True)
-        events, on_id, on_del = recorder()
-        task = asyncio.create_task(
-            analyze_contract(FILES, client=client, on_result_id=on_id, on_deleted=on_del)
-        )
+        events, callbacks = recorder()
+        task = asyncio.create_task(analyze(client=client, callbacks=callbacks))
         await client.waiting.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -80,18 +206,17 @@ def test_cancel_deletes_started_files():
 
     client, events = asyncio.run(scenario())
 
-    assert events == [("result_id", 0, "fake-1"), ("deleted", 0, "fake-1")]
+    assert events == [("start", 0), ("result_id", 0, "fake-1"), ("deleted", 0, "fake-1")]
     assert client.stored == set()
 
 
 def test_delete_failure_is_reported_without_on_deleted():
-    client = FakeOcrClient(delete_failures=3)
-    events, on_id, on_del = recorder()
+    client = FakeOcrClient(PAGES, delete_failures=3)
+    events, callbacks = recorder()
 
     # 실제 재시도 간격(1·2초)을 그대로 기다린다
-    result = asyncio.run(
-        analyze_contract(FILES[:1], client=client, on_result_id=on_id, on_deleted=on_del)
-    )
+    result = asyncio.run(analyze(FILES[:1], client=client, callbacks=callbacks))
 
-    assert result["ocr_deleted"] is False
-    assert events == [("result_id", 0, "fake-1")]
+    # 분석은 끝나지만 삭제를 알리지 않는다. BE 는 ocr_deleted_at 이 없으면 확인 단계로 넘기지 않는다
+    assert result.error_code is None
+    assert ("deleted", 0, "fake-1") not in events

@@ -1,7 +1,7 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
-A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226, 멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서
-구현한다.
+A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226에서 구현했다.
+멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서 구현한다.
 """
 
 import asyncio
@@ -9,17 +9,22 @@ import logging
 import re
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 from sqlalchemy import delete, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ai_core.contract.extract import LlmClient, Term
+from ai_core.contract.ocr import OcrClient
+from ai_core.contract.pii_detect import PiiDetector
+from ai_core.contract.risk import Finding
+from ai_core.predict import ContractAnalysis, analyze_contract
 from app.config import settings
 from app.contracts import models
 from app.contracts.calculations import MAX_PAGES, FileProblem, InspectedFile, inspect_files
@@ -205,9 +210,16 @@ async def _abandon_upload(
         logger.error("업로드 취소 상태 저장 실패")
 
 
+class AnalysisStarter(Protocol):
+    """`dependencies.ContractAnalyzer`. 분석 작업을 요청과 따로 시작한다."""
+
+    def start(self, contract_id: uuid.UUID, files: list["AnalysisFile"]) -> None: ...
+
+
 async def create_contract(
     db: AsyncSession,
     store: TempFileStore,
+    analyzer: AnalysisStarter | None,
     user_id: uuid.UUID,
     files: list[bytes],
     consent_version: str | None,
@@ -218,11 +230,12 @@ async def create_contract(
 
     원본 키는 업로드 전에 DB에 기록한다(컨테이너가 중간에 종료돼도 정리 작업이 지울 수 있다).
     사용자당 처리 중 계약은 1개이며 유일 인덱스가 동시 업로드도 막는다.
-    분석 작업은 SCRUM-226에서 시작한다.
+    원본을 모두 올린 뒤 분석 작업을 시작하고 202를 준다. 분석 서비스가 없으면(analyzer None)
+    아무것도 저장하지 않고 503이다.
     """
     check_consent(consent_version, consented)
     inspected = await _inspect(files)
-    if not analysis_configured():
+    if analyzer is None:
         raise AppError(503, "service_unavailable", "계약서 분석을 사용할 수 없습니다")
 
     now = datetime.now(UTC)
@@ -273,6 +286,13 @@ async def create_contract(
         await _abandon_upload(db, store, contract_id, keys)
         raise AppError(503, "service_unavailable", "계약서를 저장하지 못했습니다") from None
 
+    analyzer.start(
+        contract_id,
+        [
+            AnalysisFile(blob_key=key, media_type=item.media_type, data=data)
+            for key, data, item in zip(keys, files, inspected, strict=True)
+        ],
+    )
     logger.info("계약서 접수 files=%d pages=%d", len(files), sum(i.pages for i in inspected))
     return ContractAcceptedResponse(id=contract_id, status="processing", step="ocr")
 
@@ -794,4 +814,229 @@ async def apply_contract(
         simulation_id=simulation.id,
         exit=ContractExit(**plan.exit),
         created_at=simulation.created_at,
+    )
+
+
+# 분석 작업 (SCRUM-226)
+
+
+class AnalysisCancelled(Exception):
+    """작업 중에 계약이 processing이 아니게 됐다(취소·삭제). 결과를 저장하지 않는다."""
+
+
+@dataclass(frozen=True)
+class AnalysisFile:
+    """업로드에서 받은 원본 하나. 내용은 로그에 남기지 않는다."""
+
+    blob_key: str
+    media_type: str
+    data: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class AnalysisServices:
+    """분석에 쓰는 외부 서비스. 운영은 Azure, 시험은 가짜를 넣는다."""
+
+    ocr: OcrClient
+    detector: PiiDetector
+    llm: LlmClient
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _write(session_factory: async_sessionmaker[AsyncSession], statement) -> int:
+    """한 문장을 짧은 트랜잭션으로 실행한다. 외부 응답을 기다리는 동안 연결을 잡지 않는다."""
+    async with session_factory() as db:
+        result = await db.execute(statement)
+        await db.commit()
+        return result.rowcount
+
+
+async def _delete_originals(
+    session_factory: async_sessionmaker[AsyncSession],
+    store: TempFileStore,
+    contract_id: uuid.UUID,
+    files: list[AnalysisFile],
+) -> bool:
+    """Blob 원본을 지우고 지운 파일 행을 갱신한다. 모두 지웠으면 True."""
+    all_deleted = True
+    for file in files:
+        try:
+            await store.delete(file.blob_key)
+        except Exception as error:
+            # 남은 원본은 blob_key가 남아 정리 작업(SCRUM-144)이 다시 지운다.
+            logger.error("계약서 원본 삭제 실패 error=%s", type(error).__name__)
+            all_deleted = False
+            continue
+        await _write(
+            session_factory,
+            update(models.ContractFile)
+            .where(
+                models.ContractFile.contract_id == contract_id,
+                models.ContractFile.blob_key == file.blob_key,
+            )
+            .values(blob_key=None, blob_deleted_at=_now()),
+        )
+    return all_deleted
+
+
+async def _ocr_left(db: AsyncSession, contract_id: uuid.UUID) -> bool:
+    """OCR을 시작했지만 보관분 삭제를 확인하지 못한 파일이 있는지."""
+    left = await db.scalar(
+        select(func.count()).where(
+            models.ContractFile.contract_id == contract_id,
+            models.ContractFile.ocr_started_at.is_not(None),
+            models.ContractFile.ocr_deleted_at.is_(None),
+        )
+    )
+    return bool(left)
+
+
+def _term_rows(contract_id: uuid.UUID, terms: Mapping[str, Term]) -> list[dict[str, Any]]:
+    rows = []
+    for key in TERM_KEYS:
+        term = terms[key]
+        rows.append(
+            {
+                "contract_id": contract_id,
+                "term_key": key,
+                # 추출하지 못했으면 JSON null이 아니라 SQL NULL로 둔다(A17의 확인 취소와 같다).
+                "extracted_value": null() if term.value is None else term.value,
+                "evidence_text": None if term.evidence is None else term.evidence.text,
+                "page_no": None if term.evidence is None else term.evidence.page,
+                "confidence": term.confidence,
+            }
+        )
+    return rows
+
+
+def _finding_rows(contract_id: uuid.UUID, findings: list[Finding]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": uuid.uuid4(),
+            "contract_id": contract_id,
+            "rule_id": finding.rule_id,
+            "severity": finding.severity,
+            "evidence_text": finding.evidence_text,
+            "page_no": finding.page_no,
+            "reason": finding.reason,
+            "check_points": list(finding.check_points),
+            # 수정 제안은 법률 확인 전이라 비운다(스펙 R5).
+            "suggestion": None,
+            "question": finding.question,
+            "confidence": finding.confidence,
+        }
+        for finding in findings
+    ]
+
+
+async def _finish(
+    session_factory: async_sessionmaker[AsyncSession],
+    contract_id: uuid.UUID,
+    analysis: ContractAnalysis,
+    blobs_deleted: bool,
+) -> str | None:
+    """결과와 상태를 한 트랜잭션으로 저장한다. 취소돼 0건이면 아무것도 남기지 않고 None."""
+    async with session_factory() as db:
+        all_deleted = blobs_deleted and not await _ocr_left(db, contract_id)
+        succeeded = analysis.error_code is None and all_deleted
+        now = _now()
+        status = "needs_review" if succeeded else "failed"
+        result = await db.execute(
+            update(models.Contract)
+            .where(models.Contract.id == contract_id, models.Contract.status == "processing")
+            .values(
+                status=status,
+                step=None,
+                # 분석은 됐어도 원본·OCR 보관분을 지우지 못하면 확인 단계로 넘기지 않는다.
+                error_code=None if succeeded else analysis.error_code or "service_unavailable",
+                original_deleted_at=now if all_deleted else None,
+                updated_at=now,
+            )
+        )
+        if result.rowcount == 0:
+            await db.rollback()
+            return None
+        if succeeded:
+            # SQL NULL(`null()`)은 여러 행 한 번에 넣기의 값으로 쓸 수 없어 행마다 넣는다(9행).
+            for row in _term_rows(contract_id, analysis.terms):
+                await db.execute(insert(models.ContractTerm).values(**row))
+            if analysis.findings:
+                await db.execute(
+                    insert(models.ContractFinding), _finding_rows(contract_id, analysis.findings)
+                )
+        await db.commit()
+        return status
+
+
+async def run_analysis(
+    session_factory: async_sessionmaker[AsyncSession],
+    store: TempFileStore,
+    services: AnalysisServices,
+    contract_id: uuid.UUID,
+    files: list[AnalysisFile],
+) -> None:
+    """올린 계약서를 OCR → 마스킹 → 조건 추출·위험 특약 → 원본 삭제 순으로 처리한다.
+
+    단계를 바꿀 때와 결과를 저장할 때 `WHERE status = 'processing'`으로 확인해, 취소됐으면 다음
+    단계로 가지 않고 결과를 버린다. 성공·실패·취소 모두 Blob 원본을 지우고, OCR 보관분은
+    `analyze_contract`가 지운다. 작업이 중간에 취소되면(컨테이너 종료) SCRUM-144가 처리한다.
+    """
+    processing = (models.Contract.id == contract_id, models.Contract.status == "processing")
+
+    def file_row(index: int):
+        return update(models.ContractFile).where(
+            models.ContractFile.contract_id == contract_id,
+            models.ContractFile.sort_order == index,
+        )
+
+    async def set_step(step: str) -> None:
+        changed = await _write(
+            session_factory,
+            update(models.Contract).where(*processing).values(step=step, updated_at=_now()),
+        )
+        if not changed:
+            raise AnalysisCancelled
+
+    async def on_ocr_start(index: int) -> None:
+        await _write(session_factory, file_row(index).values(ocr_started_at=_now()))
+
+    async def on_result_id(index: int, result_id: str) -> None:
+        await _write(session_factory, file_row(index).values(ocr_result_id=result_id))
+
+    async def on_deleted(index: int, result_id: str) -> None:
+        await _write(
+            session_factory, file_row(index).values(ocr_result_id=None, ocr_deleted_at=_now())
+        )
+
+    try:
+        analysis = await analyze_contract(
+            [(file.media_type, file.data) for file in files],
+            client=services.ocr,
+            detector=services.detector,
+            llm=services.llm,
+            on_ocr_start=on_ocr_start,
+            on_result_id=on_result_id,
+            on_deleted=on_deleted,
+            on_step=set_step,
+        )
+        await set_step("deletion")
+    except AnalysisCancelled:
+        await _delete_originals(session_factory, store, contract_id, files)
+        logger.info("계약서 분석 취소 contract=%s", contract_id)
+        return
+    except Exception as error:
+        # 원래 예외에는 계약서 조각이나 서비스 응답이 섞일 수 있어 형식 이름만 남긴다.
+        logger.error("계약서 분석 오류 error=%s", type(error).__name__)
+        analysis = ContractAnalysis(error_code="analysis_failed")
+
+    blobs_deleted = await _delete_originals(session_factory, store, contract_id, files)
+    status = await _finish(session_factory, contract_id, analysis, blobs_deleted)
+    logger.info(
+        "계약서 분석 종료 contract=%s status=%s error=%s",
+        contract_id,
+        status or "discarded",
+        analysis.error_code,
     )

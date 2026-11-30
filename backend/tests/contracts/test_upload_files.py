@@ -6,7 +6,6 @@ import io
 import pytest
 from pypdf import PdfWriter
 
-from app.config import settings
 from app.contracts import service
 from app.contracts.calculations import (
     JPEG,
@@ -125,21 +124,11 @@ def test_file_count_over_ten_is_too_many_pages():
 # 동의·설정 (DB를 열기 전에 끝난다)
 
 
-@pytest.fixture
-def configured(monkeypatch):
-    for name in (
-        "azure_docintel_endpoint",
-        "azure_language_endpoint",
-        "azure_openai_endpoint",
-        "azure_openai_deployment",
-    ):
-        monkeypatch.setattr(settings, name, "https://example.test")
-
-
 def create(files, consent_version="contract-draft-2026-11", consented=True):
-    # db·store가 None이므로 DB에 닿으면 실패한다. 여기서 끝나는 검사만 확인한다.
+    # db·store·analyzer가 None이므로 DB에 닿기 전에 끝나는 검사만 확인한다.
     return asyncio.run(
         service.create_contract(
+            None,
             None,
             None,
             None,
@@ -161,7 +150,7 @@ def error_of(call) -> tuple[int, str]:
     ("consent_version", "consented"),
     [("contract-draft-2026-11", False), ("old-version", True), (None, True)],
 )
-def test_missing_or_unknown_consent_is_422(configured, consent_version, consented):
+def test_missing_or_unknown_consent_is_422(consent_version, consented):
     assert error_of(lambda: create([pdf()], consent_version, consented)) == (
         422,
         "consent_required",
@@ -177,15 +166,14 @@ def test_missing_or_unknown_consent_is_422(configured, consent_version, consente
         ([pdf(1, password="secret")], (422, "encrypted_file")),
     ],
 )
-def test_file_problems_map_to_api_errors(configured, files, expected):
+def test_file_problems_map_to_api_errors(files, expected):
     assert error_of(lambda: create(files)) == expected
 
 
-def test_consent_is_checked_before_files(configured):
+def test_consent_is_checked_before_files():
     assert error_of(lambda: create([b"GIF89a"], consented=False))[1] == "consent_required"
 
 
-def test_without_analysis_services_upload_is_503(monkeypatch):
-    monkeypatch.setattr(settings, "azure_openai_endpoint", None)
-
+def test_without_analysis_services_upload_is_503():
+    # 분석 서비스 주소가 없으면 실행기(analyzer)가 None이다.
     assert error_of(lambda: create([pdf()])) == (503, "service_unavailable")

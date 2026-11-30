@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     azure_language_endpoint: str | None = None
     azure_openai_endpoint: str | None = None
     azure_openai_deployment: str | None = None
+    # 동시에 도는 분석 작업 수. 측정한 값이 아니라 시작값이며 부하를 보고 조정한다.
+    contract_analysis_concurrency: int = 2
 
 
 settings = Settings()

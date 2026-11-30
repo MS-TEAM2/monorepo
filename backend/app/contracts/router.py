@@ -7,6 +7,7 @@ from starlette.datastructures import UploadFile
 
 from app.contracts import service
 from app.contracts.calculations import MAX_FILE_BYTES
+from app.contracts.dependencies import ContractAnalyzerDep
 from app.contracts.schemas import (
     ContractAcceptedResponse,
     ContractApplication,
@@ -77,7 +78,11 @@ UPLOAD_BODY = {
     openapi_extra={"requestBody": UPLOAD_BODY},
 )
 async def create_contract(
-    user: CurrentUser, request: Request, db: DbSession, store: TempStore
+    user: CurrentUser,
+    request: Request,
+    db: DbSession,
+    store: TempStore,
+    analyzer: ContractAnalyzerDep,
 ) -> ContractAcceptedResponse:
     # 파일 수가 많으면 쪽수 검사에서 막히지만, 그 전에 본문을 끝없이 받지 않도록 상한을 둔다.
     async with request.form(max_files=MAX_FORM_FILES, max_fields=MAX_FORM_FIELDS) as form:
@@ -102,6 +107,7 @@ async def create_contract(
     return await service.create_contract(
         db,
         store,
+        analyzer,
         user.user_id,
         files,
         consent_version=fields.consent_version,
