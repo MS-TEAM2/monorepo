@@ -44,7 +44,7 @@ function currentPath(): string {
 type SheetState = { target: string | null };
 
 /**
- * 하단 로그인 창 (Notion 기획서 2장: 로그인이 필요한 기능을 누르면 이유를 알리고 로그인을 받는다).
+ * 로그인 창: 휴대폰 폭은 하단에서 올라오고, 넓은 화면은 가운데 모달로 뜬다 (Notion 기획서 2장: 로그인이 필요한 기능을 누르면 이유를 알리고 로그인을 받는다).
  * 로그아웃 상태로 보호 화면을 누르거나 로그인 버튼을 누르면 화면 아래에서 창이 올라온다.
  * 열 때 돌아갈 주소를 기억해 두므로 로그인하면 그 화면으로 돌아온다(specs/social-login R4).
  * 주소를 직접 열거나 401 이 나면 AuthGuard 가 로그인 화면(/login)으로 보낸다.
@@ -82,10 +82,7 @@ export function LoginRequiredProvider({ children }: { children: ReactNode }) {
     <LoginRequiredContext.Provider value={value}>
       {children}
       <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
-        <SheetContent
-          side="bottom"
-          className="mx-auto w-full max-w-md gap-0 overflow-y-auto sm:bottom-4 sm:rounded-2xl sm:border"
-        >
+        <SheetContent side="adaptive" className="gap-0 overflow-y-auto">
           <SheetHeader>
             {sheet?.target ? (
               <span className="inline-flex w-fit items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[12px] font-extrabold text-primary">
