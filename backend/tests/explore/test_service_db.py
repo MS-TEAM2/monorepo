@@ -5,6 +5,7 @@ TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 �
 """
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -31,6 +32,9 @@ REGIONS = [
     ("11110530", "사직동", "종로구", (126.97, 37.58, 126.98, 37.59), True),
     # 없어진 동은 지우지 않고 false로 둔다. 판정에 쓰지 않아야 한다.
     ("11110999", "없어진동", "종로구", (126.96, 37.57, 126.98, 37.58), False),
+    # A07 행정동 지표용. 상권 자료의 한 동(11110540)이 두 동으로 나뉘었다.
+    ("11110540", "나뉜동1", "종로구", (126.98, 37.60, 126.99, 37.61), True),
+    ("11110550", "나뉜동2", "종로구", (126.99, 37.60, 127.00, 37.61), True),
 ]
 CATEGORIES = [
     ("korean", "한식", 1, True),
@@ -210,7 +214,148 @@ def seed(url: str) -> None:
                     "run": run_ids[run_key],
                 },
             )
+        seed_area(connection)
     engine.dispose()
+
+
+# --- A07 행정동 지표 자료 ---
+
+# 마지막 성공 분기: 점포·매출 20254, 유동인구 20262. 실패한 수집(20263)은 보지 않는다.
+AREA_RUNS = [
+    ("region_store_stats", "succeeded", "20254"),
+    ("region_store_stats", "succeeded", "20253"),
+    ("region_sales", "succeeded", "20254"),
+    ("region_population", "succeeded", "20262"),
+    ("region_population", "failed", "20263"),
+]
+STAT_REGIONS = ["11110515", "11110531", "11110532", "11110540", "11110599"]
+# (원천 동, 현재 동, 시작, 종료, 관계)
+CODE_MAPPINGS = [
+    ("11110515", "11110515", "20191", None, "same"),
+    # 끝난 매핑은 쓰지 않는다.
+    ("11110599", "11110515", "20191", "20244", "same"),
+    ("11110531", "11110530", "20191", None, "merged"),
+    ("11110532", "11110530", "20191", None, "merged"),
+    ("11110540", "11110540", "20191", None, "split"),
+    ("11110540", "11110550", "20191", None, "split"),
+]
+# (분기, 원천 동, 업종, 유사 업종, 일반, 프랜차이즈, 개업, 폐업, 개업률, 폐업률)
+AREA_STORE_STATS = [
+    ("20254", "11110515", "korean", 10, 8, 2, 1, 2, 0.1, 0.2),
+    # 공통 분기가 아닌 분기의 값은 쓰지 않는다.
+    ("20253", "11110515", "korean", 99, 90, 9, 9, 9, 0.9, 0.9),
+    ("20254", "11110599", "korean", 50, 50, 0, 5, 5, 0.1, 0.1),
+    ("20254", "11110531", "korean", 4, 3, 1, 1, 0, 0.25, 0.0),
+    ("20254", "11110532", "korean", 6, 4, 2, 2, 1, 0.33, 0.17),
+    ("20254", "11110540", "korean", 20, 15, 5, 2, 2, 0.1, 0.1),
+]
+# (분기, 원천 동, 업종, 분기 매출 원천 금액)
+AREA_SALES = [
+    ("20254", "11110515", "korean", 30_000_000),
+    ("20254", "11110531", "korean", 1_200_000),
+]
+TIME = {"00_06": 300, "06_11": 600, "11_14": 900, "14_17": 600, "17_21": 450, "21_24": 150}
+AGE = {"10": 300, "20": 600, "30": 900, "40": 600, "50": 300, "60_plus": 300}
+# (분기, 원천 동, 총 유동인구)
+AREA_POPULATION = [
+    ("20254", "11110515", 3000),
+    ("20262", "11110515", 6000),
+    ("20254", "11110531", 300),
+]
+
+
+def seed_area(connection) -> None:
+    run_ids = {}
+    for dataset, status, quarter in AREA_RUNS:
+        run_ids.setdefault(
+            dataset,
+            connection.execute(
+                text(
+                    "INSERT INTO ingest_runs (id, dataset, status, base_quarter, started_at) "
+                    "VALUES (gen_random_uuid(), :dataset, :status, :quarter, now()) RETURNING id"
+                ),
+                {"dataset": dataset, "status": status, "quarter": quarter},
+            ).scalar_one(),
+        )
+    for code in STAT_REGIONS:
+        connection.execute(
+            text("INSERT INTO stat_regions (source_code, name) VALUES (:code, :name)"),
+            {"code": code, "name": f"원천{code[-3:]}"},
+        )
+    for source, dong, start, end, relation in CODE_MAPPINGS:
+        connection.execute(
+            text(
+                "INSERT INTO region_code_mappings (source_code, dong_code, valid_from, valid_to, "
+                "relation) VALUES (:source, :dong, :start, :end, :relation)"
+            ),
+            {"source": source, "dong": dong, "start": start, "end": end, "relation": relation},
+        )
+    for (
+        quarter,
+        code,
+        category,
+        similar,
+        store,
+        franchise,
+        opened,
+        closed,
+        o,
+        c,
+    ) in AREA_STORE_STATS:
+        connection.execute(
+            text(
+                "INSERT INTO region_store_stats (quarter, source_code, category_id, "
+                "similar_store_count, store_count, franchise_count, opened_count, closed_count, "
+                "open_rate, close_rate, ingest_run_id) VALUES (:quarter, :code, :category, "
+                ":similar, :store, :franchise, :opened, :closed, :o, :c, :run)"
+            ),
+            {
+                "quarter": quarter,
+                "code": code,
+                "category": category,
+                "similar": similar,
+                "store": store,
+                "franchise": franchise,
+                "opened": opened,
+                "closed": closed,
+                "o": o,
+                "c": c,
+                "run": run_ids["region_store_stats"],
+            },
+        )
+    for quarter, code, category, amount in AREA_SALES:
+        connection.execute(
+            text(
+                "INSERT INTO region_sales (quarter, source_code, category_id, raw_sales_amount, "
+                "raw_sales_count, by_time, by_day, ingest_run_id) VALUES (:quarter, :code, "
+                ":category, :amount, 1, '{}'::jsonb, '{}'::jsonb, :run)"
+            ),
+            {
+                "quarter": quarter,
+                "code": code,
+                "category": category,
+                "amount": amount,
+                "run": run_ids["region_sales"],
+            },
+        )
+    for quarter, code, total in AREA_POPULATION:
+        scale = total // 3000 if total >= 3000 else None
+        connection.execute(
+            text(
+                "INSERT INTO region_population (quarter, source_code, total, by_age, by_gender, "
+                "by_time, by_day, ingest_run_id) VALUES (:quarter, :code, :total, "
+                "CAST(:age AS jsonb), '{}'::jsonb, CAST(:time AS jsonb), '{}'::jsonb, :run)"
+            ),
+            {
+                "quarter": quarter,
+                "code": code,
+                "total": total,
+                # 3000 단위 동만 시간대·연령 값을 넣는다. 나머지는 값이 비어 있다.
+                "age": json.dumps({k: v * scale for k, v in AGE.items()} if scale else {}),
+                "time": json.dumps({k: v * scale for k, v in TIME.items()} if scale else {}),
+                "run": run_ids["region_population"],
+            },
+        )
 
 
 def run(url: str, call):
@@ -468,3 +613,154 @@ def test_unknown_category_is_422(database_url):
         radius(database_url, 150, category="unknown")
 
     assert (raised.value.status, raised.value.code) == (422, "validation_error")
+
+
+# --- A07 행정동 지표 ---
+
+
+def dong(url, dong_code, category="korean", suspended=False):
+    return run(
+        url,
+        lambda db: service.dong_stats(db, dong_code, category, population_suspended=suspended),
+    )
+
+
+def test_same_dong_uses_latest_common_quarter(database_url):
+    stats = dong(database_url, "11110515")
+
+    # 유동인구는 20262까지 있지만 세 자료가 모두 있는 20254를 쓴다. 끝난 매핑(11110599)은 뺀다.
+    assert stats.model_dump(mode="json") == {
+        "source_regions": [{"code": "11110515", "name": "원천515"}],
+        "relation": "same",
+        "quarter": "20254",
+        "population_quarter": "20254",
+        "population_reference_only": False,
+        "floating_population": 1000,
+        "population_by_time": {k: v // 3 for k, v in TIME.items()},
+        "population_by_age": {k: v // 3 for k, v in AGE.items()},
+        "population_per_store": 100,
+        "avg_sales_per_store": 1_000_000,
+        "sales_unit_verified": True,
+        "open_rate": 0.1,
+        "close_rate": 0.2,
+        "franchise_ratio": 0.2,
+    }
+    assert service.missing_dong_fields(stats) == []
+
+
+def test_suspended_population_uses_last_population_quarter(database_url):
+    stats = dong(database_url, "11110515", suspended=True)
+
+    assert (stats.quarter, stats.population_quarter) == ("20254", "20262")
+    assert stats.population_reference_only is True
+    assert stats.floating_population == 2000
+    # 두 분기가 다르면 점포당 유동인구는 주지 않는다.
+    assert stats.population_per_store is None
+    assert stats.avg_sales_per_store == 1_000_000
+
+
+def test_merged_dong_adds_sources_and_recomputes_rates(database_url):
+    stats = dong(database_url, "11110530")
+
+    assert stats.relation == "merged"
+    assert [region.code for region in stats.source_regions] == ["11110531", "11110532"]
+    assert (stats.open_rate, stats.close_rate, stats.franchise_ratio) == (0.3, 0.1, 0.3)
+    # 매출·유동인구는 한 원천 동에만 있다. 분모는 합친 유사 업종 점포 10곳이다.
+    assert stats.avg_sales_per_store == 40_000
+    assert (stats.floating_population, stats.population_per_store) == (100, 10)
+    assert stats.population_by_time is None
+
+
+@pytest.mark.parametrize("dong_code", ["11110540", "11110550"])
+def test_split_dongs_show_undivided_source_value(database_url, dong_code):
+    stats = dong(database_url, dong_code)
+
+    assert stats.relation == "split"
+    assert [region.code for region in stats.source_regions] == ["11110540"]
+    assert stats.open_rate == 0.1
+    # 매출·유동인구 자료가 없으면 0이 아니라 null이고 missing에 들어간다.
+    assert service.missing_dong_fields(stats) == [
+        "floating_population",
+        "population_by_time",
+        "population_by_age",
+        "population_per_store",
+        "avg_sales_per_store",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dong_code", "category"),
+    [
+        # 매핑은 있지만 이 업종의 점포·매출도, 이 동의 유동인구도 없다
+        ("11110540", "cafe"),
+        # 매핑이 없다
+        ("11110999", "korean"),
+    ],
+)
+def test_dong_without_any_data_is_null(database_url, dong_code, category):
+    assert dong(database_url, dong_code, category) is None
+
+
+def test_population_is_shown_without_category_data(database_url):
+    # 유동인구는 업종과 관계없는 동 단위 값이라, 업종 자료가 없어도 보여 준다.
+    stats = dong(database_url, "11110515", category="cafe")
+
+    assert stats.floating_population == 1000
+    assert service.missing_dong_fields(stats) == [
+        "population_per_store",
+        "avg_sales_per_store",
+        "open_rate",
+        "close_rate",
+        "franchise_ratio",
+    ]
+
+
+def summary(url, logged_in, category="korean", center=CENTER):
+    lat, lng = center
+    return run(
+        url,
+        lambda db: service.get_area_summary(
+            db, lat, lng, 500, category, logged_in=logged_in, population_suspended=False
+        ),
+    )
+
+
+def test_summary_keeps_radius_and_dong_values_apart(database_url):
+    result = summary(database_url, logged_in=True)
+
+    assert result.region.model_dump() == {
+        "dong_code": "11110515",
+        "dong_name": "청운효자동",
+        "gu_name": "종로구",
+    }
+    assert result.radius_stats == radius_of(database_url)
+    assert result.dong_stats == dong(database_url, "11110515")
+    assert (result.missing, result.locked) == ([], [])
+
+
+def radius_of(url):
+    lat, lng = CENTER
+    return run(url, lambda db: service.radius_stats(db, lat, lng, 500, "korean"))
+
+
+def test_summary_without_login_locks_dong_values(database_url):
+    result = summary(database_url, logged_in=False)
+
+    assert result.dong_stats is None
+    assert (result.missing, result.locked) == ([], ["dong_stats"])
+    assert result.radius_stats.same_category_count == 1
+
+
+def test_summary_without_dong_data_marks_missing(database_url):
+    # 나뉜동1 안. 이 동에는 카페 점포·매출과 유동인구가 모두 없다.
+    result = summary(database_url, logged_in=True, category="cafe", center=(37.605, 126.985))
+
+    assert result.dong_stats is None
+    assert (result.missing, result.locked) == (["dong_stats"], [])
+
+
+def test_summary_outside_seoul_is_400(database_url):
+    with pytest.raises(AppError) as raised:
+        summary(database_url, logged_in=True, center=(37.70, 127.20))
+
+    assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")

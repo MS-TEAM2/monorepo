@@ -280,18 +280,71 @@ def test_summary_examples_cover_login_states():
     assert logged_out.missing == []
 
 
+LOGGED_OUT_SUMMARY = AreaSummaryResponse.model_validate(
+    AREA_SUMMARY_EXAMPLES["logged_out"]["value"]
+)
+
+
+@pytest.fixture
+def summary_calls(db_client, monkeypatch):
+    calls = []
+
+    async def fake(db, lat, lng, radius, category, *, logged_in):
+        assert isinstance(db, FakeSession)
+        calls.append((lat, lng, radius, category, logged_in))
+        return LOGGED_OUT_SUMMARY
+
+    monkeypatch.setattr(service, "get_area_summary", fake)
+    return calls
+
+
 @pytest.mark.parametrize("radius", [150, 300, 500, 1000])
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer example-token"}])
-def test_summary_is_not_implemented_yet_with_or_without_login(client, radius, headers):
-    response = client.get(f"{SUMMARY}?{HERE}&category=cafe&radius={radius}", headers=headers)
+def test_summary_passes_query_and_stays_logged_out(db_client, summary_calls, radius, headers):
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe&radius={radius}", headers=headers)
 
-    # 로그인 선택이므로 토큰이 없어도 401이 아니다.
+    # 로그인 선택이므로 토큰이 없어도 401이 아니다. 토큰을 확인하는 SCRUM-183 전에는 토큰이
+    # 있어도 로그인 전으로 처리해 행정동 값을 내주지 않는다.
+    assert response.status_code == 200
+    assert response.json() == LOGGED_OUT_SUMMARY.model_dump(mode="json")
+    assert summary_calls == [(37.5665, 126.978, radius, "cafe", False)]
+
+
+def test_summary_default_radius_is_500(db_client, summary_calls):
+    db_client.get(f"{SUMMARY}?{HERE}&category=cafe")
+
+    assert summary_calls[0][2] == 500
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다"),
+        AppError(422, "validation_error", "지원하지 않는 업종이 있습니다"),
+    ],
+)
+def test_summary_errors_follow_spec(db_client, monkeypatch, error):
+    async def fake(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(service, "get_area_summary", fake)
+
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe")
+
+    assert response.status_code == error.status
+    assert response.json() == {"detail": error.detail, "code": error.code}
+
+
+def test_summary_without_database_is_503(client):
+    response = client.get(f"{SUMMARY}?{HERE}&category=cafe")
+
     assert response.status_code == 503
     assert response.json()["code"] == "service_unavailable"
 
 
 @pytest.mark.parametrize("authorization", ["Basic abc", "Bearer", "token-only"])
 def test_summary_rejects_malformed_token(client, authorization):
+    # 토큰 확인이 DB보다 먼저라 DB가 없어도 401이다.
     response = client.get(
         f"{SUMMARY}?{HERE}&category=cafe", headers={"Authorization": authorization}
     )
@@ -301,16 +354,17 @@ def test_summary_rejects_malformed_token(client, authorization):
 
 
 @pytest.mark.parametrize("query", ["", "&radius=200", "&radius=abc"])
-def test_summary_rejects_invalid_filter(client, query):
+def test_summary_rejects_invalid_filter(db_client, query):
     # category 누락, 허용하지 않는 반경
     category = "" if query == "" else "&category=cafe"
-    response = client.get(f"{SUMMARY}?{HERE}{category}{query}")
+    response = db_client.get(f"{SUMMARY}?{HERE}{category}{query}")
 
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
 
 
-def test_summary_validation_error_does_not_echo_coordinates(client):
+def test_summary_validation_error_does_not_echo_coordinates(db_client):
+    client = db_client
     response = client.get(f"{SUMMARY}?lat=97.123456&lng=126.987654&category=cafe")
 
     assert response.status_code == 422
