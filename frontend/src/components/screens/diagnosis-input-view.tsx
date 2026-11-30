@@ -1,14 +1,17 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MapPin, MapPinOff } from "lucide-react";
 import { useState } from "react";
 
+import { AddressSearch } from "@/components/address-search";
 import { MascotTip } from "@/components/mascot";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
+import type { SelectedAddress } from "@/lib/address/select";
+import { matchSampleNeighborhood } from "@/lib/diagnose-location";
 import { formatCount, formatManAmount } from "@/lib/mock/startup/calc";
-import { EXAMPLE_FORM } from "@/lib/mock/startup/data";
+import { CATEGORIES, EXAMPLE_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { Category, DongSummary, FormState, Neighborhood, RadiusM, RadiusStats } from "@/lib/mock/startup/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +21,10 @@ type DiagnosisInputViewProps = {
   radiusM: RadiusM;
   radiusStats: RadiusStats;
   dongSummary: DongSummary;
+  /** 탐색에서 동·업종을 고르고 왔는지. 아니면 1단계에서 주소 검색과 업종 1개를 고른다 */
+  hasSelection: boolean;
+  /** 1단계에서 고른 위치·업종을 진단 조건으로 반영한다 */
+  onPickLocation: (neighborhood: Neighborhood, category: Category) => void;
   formState: FormState;
   onChangeForm: (update: (previous: FormState) => FormState) => void;
   onFillExample: () => void;
@@ -56,6 +63,8 @@ export function DiagnosisInputView({
   radiusM,
   radiusStats,
   dongSummary,
+  hasSelection,
+  onPickLocation,
   formState,
   onChangeForm,
   onFillExample,
@@ -67,6 +76,14 @@ export function DiagnosisInputView({
   isRunning,
 }: DiagnosisInputViewProps) {
   const [page, setPage] = useState(0);
+  // 1단계 위치 고르기. 탐색에서 오지 않았거나, 여기서 고른 위치를 `변경`하면 검색을 보여 준다
+  const [editing, setEditing] = useState(false);
+  const [pickedHere, setPickedHere] = useState(false);
+  const [address, setAddress] = useState<SelectedAddress | null>(null);
+  const [pickedCategory, setPickedCategory] = useState<Category | null>(null);
+  const picking = !hasSelection || editing;
+  const matched = address ? matchSampleNeighborhood(address, NEIGHBORHOODS) : null;
+  const locationBlocked = picking && (matched === null || pickedCategory === null);
 
   const rentValue = Number(formState.rentMan);
   const variableRate = Number(formState.variableCostRate);
@@ -75,7 +92,7 @@ export function DiagnosisInputView({
     formState.variableCostRate === "" || Number.isNaN(variableRate) || variableRate < 0 || variableRate > 95;
   const exampleUnconfirmed = usedExample && !exampleConfirmed;
 
-  const pageBlocked = [false, rentInvalid, variableInvalid || exampleUnconfirmed, false];
+  const pageBlocked = [locationBlocked, rentInvalid, variableInvalid || exampleUnconfirmed, false];
   const canRun = !rentInvalid && !variableInvalid && !exampleUnconfirmed && !isRunning;
   const current = PAGES[page] ?? PAGES[0];
 
@@ -84,7 +101,18 @@ export function DiagnosisInputView({
   const isExample = (key: keyof FormState) =>
     usedExample && EXAMPLE_FORM[key] !== undefined && formState[key] === EXAMPLE_FORM[key];
 
-  const [areaMin, areaMax, areaNote] = category.areaRec;
+  const shownCategory = picking ? (pickedCategory ?? category) : category;
+  const [areaMin, areaMax, areaNote] = shownCategory.areaRec;
+
+  function goNext() {
+    if (page === 0 && picking) {
+      if (!matched || !pickedCategory) return;
+      onPickLocation(matched, pickedCategory);
+      setEditing(false);
+      setPickedHere(true);
+    }
+    setPage(page + 1);
+  }
   const areaValue = Number(formState.areaM2);
   const areaPyeong = areaValue > 0 ? (areaValue / 3.3058).toFixed(1) : null;
   const salesExample = Math.round(0.55 * dongSummary.avgSalesMan);
@@ -114,27 +142,37 @@ export function DiagnosisInputView({
 
             {page === 0 && (
               <div className="space-y-5">
-                <div className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="font-bold text-foreground">
-                        {neighborhood.name} · {category.label}
-                      </p>
-                      <p className="mt-0.5 text-sm text-ink-500 tabular-nums">
-                        반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 영업 {formatCount(radiusStats.activeCount)} ·
-                        1년 폐업 {formatCount(radiusStats.close1yCount)}
-                      </p>
+                {picking ? (
+                  <LocationPicker
+                    address={address}
+                    matched={matched !== null}
+                    category={pickedCategory}
+                    onAddress={setAddress}
+                    onCategory={setPickedCategory}
+                  />
+                ) : (
+                  <div className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-foreground">
+                          {neighborhood.name} · {category.label}
+                        </p>
+                        <p className="mt-0.5 text-sm text-ink-500 tabular-nums">
+                          반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 영업 {formatCount(radiusStats.activeCount)} ·
+                          1년 폐업 {formatCount(radiusStats.close1yCount)}
+                        </p>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={pickedHere ? () => setEditing(true) : onBackToMap}
+                      className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+                    >
+                      변경
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onBackToMap}
-                    className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
-                  >
-                    변경
-                  </button>
-                </div>
+                )}
 
                 <NumberField
                   label="매장 면적"
@@ -144,6 +182,7 @@ export function DiagnosisInputView({
                   presets={[areaMin, Math.round((areaMin + areaMax) / 2), areaMax].map((value) => ({
                     value,
                     label: `${value}㎡ · ${Math.round(value / 3.3058)}평`,
+                    shortLabel: `${value}㎡·${Math.round(value / 3.3058)}평`,
                   }))}
                   max={1000}
                   value={formState.areaM2}
@@ -160,7 +199,7 @@ export function DiagnosisInputView({
                   description={
                     areaPyeong
                       ? undefined
-                      : `${category.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`
+                      : `${shownCategory.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`
                   }
                 />
               </div>
@@ -188,7 +227,7 @@ export function DiagnosisInputView({
                     onChange={(value) => updateField("rentMan", value)}
                     error={formState.rentMan !== "" && rentInvalid ? "월세는 1만원 이상으로 적어 주세요." : undefined}
                     labelAside={
-                      <label className="-my-2 inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none">
+                      <label className="-my-1.5 inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none">
                         <input
                           type="checkbox"
                           checked={formState.rentVatSeparate}
@@ -334,7 +373,7 @@ export function DiagnosisInputView({
               <button
                 type="button"
                 disabled={pageBlocked[page]}
-                onClick={() => setPage(page + 1)}
+                onClick={goNext}
                 className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
               >
                 다음
@@ -351,6 +390,11 @@ export function DiagnosisInputView({
               </button>
             )}
           </div>
+          {page === 0 && locationBlocked && (
+            <p className="mt-2 text-center text-sm text-ink-500">
+              {address && !matched ? "예시 데이터가 있는 주소를 골라 주세요." : "주소와 업종을 골라 주세요."}
+            </p>
+          )}
           {page === OPERATING_PAGE && exampleUnconfirmed && (
             <p className="mt-2 text-center text-sm text-warning-700">
               예시값을 확인했다고 체크해야 다음으로 갈 수 있어요.
@@ -358,6 +402,77 @@ export function DiagnosisInputView({
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+type LocationPickerProps = {
+  address: SelectedAddress | null;
+  /** 고른 주소에 예시 진단 데이터가 있는지 */
+  matched: boolean;
+  category: Category | null;
+  onAddress: (address: SelectedAddress) => void;
+  onCategory: (category: Category) => void;
+};
+
+/** 탐색을 거치지 않고 왔을 때 1단계: 주소 검색과 업종 1개 선택 (SCRUM-128) */
+function LocationPicker({ address, matched, category, onAddress, onCategory }: LocationPickerProps) {
+  return (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <AddressSearch label="진단할 주소" defaultQuery={address?.address ?? ""} onSelect={onAddress} />
+        {address &&
+          (matched ? (
+            <p className="flex items-start gap-2 rounded-2xl border border-border bg-secondary p-3 text-sm">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
+              <span>
+                <strong className="font-bold text-foreground">{address.address}</strong>
+                <span className="block text-ink-500">
+                  {address.guName} {address.dongName}
+                </span>
+              </span>
+            </p>
+          ) : (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-2xl border border-warning-line bg-warning-soft p-3 text-sm text-foreground"
+            >
+              <MapPinOff className="mt-0.5 size-4 shrink-0 text-warning-700" aria-hidden="true" />
+              <span>
+                <strong className="font-bold">{address.dongName}은 아직 예시 데이터가 없어요.</strong> 지금은 서교동,
+                역삼1동 주소로 확인할 수 있어요.
+              </span>
+            </p>
+          ))}
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-bold text-foreground">업종 (1개)</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {CATEGORIES.map((c) => {
+            const selected = category?.id === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onCategory(c)}
+                className={cn(
+                  "relative flex min-h-12 items-center justify-center rounded-2xl border px-2 text-sm font-bold transition-colors",
+                  selected
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-input bg-card text-ink-600 hover:border-brand-light",
+                )}
+              >
+                {c.label}
+                {selected && (
+                  <Check className="absolute top-1 right-1 size-3.5 text-primary" aria-hidden="true" strokeWidth={3} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
     </div>
   );
 }
