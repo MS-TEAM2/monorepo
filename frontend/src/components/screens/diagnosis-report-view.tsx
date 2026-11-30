@@ -11,6 +11,7 @@ import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, RadiusM, Report, SurvivalHorizon } from "@/lib/mock/startup/types";
 import { cn } from "@/lib/utils";
+import { sliderAffordableMan } from "@/lib/rent-slider";
 
 type DiagnosisReportViewProps = {
   neighborhood: Neighborhood;
@@ -24,6 +25,8 @@ type DiagnosisReportViewProps = {
   sliderRentMan: number;
   initialRentMan: number;
   onSliderRentChange: (rentMan: number) => void;
+  /** 슬라이더를 놓았거나 버튼으로 월세를 정했을 때. 서버 계산(A13)을 한 번 부른다 */
+  onSliderRentCommit?: (rentMan: number) => void;
   isSliderSyncing: boolean;
   apiFallbackMessage: string;
   onEditInputs: () => void;
@@ -42,6 +45,7 @@ export function DiagnosisReportView({
   sliderRentMan,
   initialRentMan,
   onSliderRentChange,
+  onSliderRentCommit,
   isSliderSyncing,
   apiFallbackMessage,
   onEditInputs,
@@ -116,6 +120,7 @@ export function DiagnosisReportView({
             sliderRentMan={sliderRentMan}
             initialRentMan={initialRentMan}
             onSliderRentChange={onSliderRentChange}
+            onSliderRentCommit={onSliderRentCommit}
             isSliderSyncing={isSliderSyncing}
             formState={formState}
             onChangeForm={onChangeForm}
@@ -265,6 +270,7 @@ function ProfitPanel({
   sliderRentMan,
   initialRentMan,
   onSliderRentChange,
+  onSliderRentCommit,
   isSliderSyncing,
   formState,
   onChangeForm,
@@ -273,18 +279,29 @@ function ProfitPanel({
   sliderRentMan: number;
   initialRentMan: number;
   onSliderRentChange: (rentMan: number) => void;
+  /** 슬라이더를 놓았거나 버튼으로 월세를 정했을 때. 서버 계산(A13)을 한 번 부른다 */
+  onSliderRentCommit?: (rentMan: number) => void;
   isSliderSyncing: boolean;
   formState: FormState;
   onChangeForm: (update: (previous: FormState) => FormState) => void;
 }) {
   const { profit } = report;
   const sliderMax = Math.max(1000, 50 * Math.ceil((2 * initialRentMan) / 50));
-  const affordableMan = profit.affordableRentKrw !== null ? Math.round(profit.affordableRentKrw / 10000) : null;
+  // 슬라이더는 입력한 기준(부가세 포함·별도)의 월세라 한도도 같은 기준으로 바꾼다. 위 카드는 늘 부가세 제외다
+  const affordableMan = sliderAffordableMan(profit.affordableRentKrw, formState.rentVatSeparate);
+  const affordableVatNote = formState.rentVatSeparate ? "" : " · 부가세 포함";
   const hasAffordable = affordableMan !== null && affordableMan >= 0;
   const affordableInRange = hasAffordable && affordableMan <= sliderMax;
   const affordablePct = affordableInRange ? Math.min(100, Math.max(0, (affordableMan / sliderMax) * 100)) : 0;
   const filledPct = (sliderRentMan / sliderMax) * 100;
   const monthly = profit.expectedMonthlyProfitKrw;
+  // 버튼으로 월세를 정하면 놓은 것과 같이 서버 계산을 한 번 부른다
+  const setRent = (rentMan: number) => {
+    onSliderRentChange(rentMan);
+    onSliderRentCommit?.(rentMan);
+  };
+  const commitFromInput = (e: { currentTarget: HTMLInputElement }) =>
+    onSliderRentCommit?.(Number(e.currentTarget.value));
 
   return (
     <>
@@ -305,7 +322,13 @@ function ProfitPanel({
             label="감당 가능한 월세"
             value={profit.hasExpectedSales ? formatMan(profit.affordableRentKrw) : "매출 미입력"}
             tone={!profit.hasExpectedSales ? "muted" : profit.isDeficitWithoutRent ? "bad" : "good"}
-            note={profit.isDeficitWithoutRent ? "월세가 없어도 적자예요" : undefined}
+            note={
+              !profit.hasExpectedSales
+                ? undefined
+                : profit.isDeficitWithoutRent
+                  ? "월세가 없어도 적자예요"
+                  : "부가세 제외"
+            }
           />
         </dl>
 
@@ -322,8 +345,9 @@ function ProfitPanel({
                 style={{ left: `${affordablePct}%` }}
                 className="pointer-events-none absolute top-0 z-10 flex -translate-x-1/2 flex-col items-center"
               >
-                <span className="rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+                <span className="rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white tabular-nums">
                   한도 {formatManAmount(affordableMan)}
+                  {affordableVatNote}
                 </span>
                 <span className="mt-0.5 h-5 w-0.5 bg-success-500" />
               </div>
@@ -336,6 +360,10 @@ function ProfitPanel({
               step={10}
               value={sliderRentMan}
               onChange={(e) => onSliderRentChange(Number(e.target.value))}
+              // 움직이는 동안은 브라우저가 계산하고, 손을 놓으면(마우스·터치·키보드) 서버 계산을 한 번 부른다
+              onPointerUp={commitFromInput}
+              onTouchEnd={commitFromInput}
+              onKeyUp={commitFromInput}
               aria-valuetext={formatManAmount(sliderRentMan)}
               className="h-2.5 w-full cursor-pointer appearance-none rounded-full accent-brand"
               style={{
@@ -352,8 +380,7 @@ function ProfitPanel({
               type="button"
               disabled={!hasAffordable}
               onClick={() =>
-                affordableMan !== null &&
-                onSliderRentChange(Math.min(sliderMax, Math.max(0, 10 * Math.round(affordableMan / 10))))
+                affordableMan !== null && setRent(Math.min(sliderMax, Math.max(0, 10 * Math.round(affordableMan / 10))))
               }
               className="min-h-11 rounded-xl bg-success-500 px-3 text-sm font-bold text-white disabled:bg-line disabled:text-ink-400"
             >
@@ -362,7 +389,7 @@ function ProfitPanel({
             {sliderRentMan !== initialRentMan && (
               <button
                 type="button"
-                onClick={() => onSliderRentChange(initialRentMan)}
+                onClick={() => setRent(initialRentMan)}
                 className="min-h-11 rounded-xl border border-line-strong bg-card px-3 text-sm font-bold text-ink-600"
               >
                 입력한 월세로 되돌리기
@@ -370,6 +397,11 @@ function ProfitPanel({
             )}
           </div>
           <p className="text-xs text-ink-400">월세를 바꿔도 생존확률은 그대로예요. 바뀌는 건 손익뿐이에요.</p>
+          {profit.hasExpectedSales && (
+            <p className="text-xs text-ink-400">
+              감당 가능한 월세는 입력한 매출·비용으로 계산한 값(부가세 제외)이고, 주변 월세 시세가 아니에요.
+            </p>
+          )}
         </div>
       </section>
 
@@ -516,7 +548,9 @@ function ProfitStat({
       >
         {value}
       </dd>
-      {note && <dd className="text-xs font-bold text-destructive">{note}</dd>}
+      {note && (
+        <dd className={cn("text-xs font-bold", tone === "bad" ? "text-destructive" : "text-ink-500")}>{note}</dd>
+      )}
     </div>
   );
 }
