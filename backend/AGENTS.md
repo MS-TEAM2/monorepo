@@ -66,7 +66,7 @@ backend/
 - 엔진은 `main.py`의 lifespan이 만들고 닫는다. 전역 엔진을 만들지 않는다.
 - `AsyncSession` 하나를 여러 작업이 동시에 쓰지 않는다. `asyncio.gather`로 쿼리를 나누려면 세션도 나눈다.
 - 관계는 `relationship(lazy="raise")`로 두고(검사) 필요한 것은 `selectinload` 등으로 미리 읽는다. DB 기본값은 `flush` 뒤 `refresh`로 읽는다.
-- 모델 추론, PDF 해석, 파일 처리처럼 CPU를 쓰거나 동기인 작업은 `await asyncio.to_thread(함수, 인자)`로 넘긴다. `ai_core` 함수를 바로 부르지 않는다(검사). 세션은 스레드로 넘기지 않는다.
+- 모델 추론, PDF 해석, 파일 처리처럼 CPU를 쓰거나 동기인 작업은 `await asyncio.to_thread(함수, 인자)`로 넘긴다. `ai_core` 동기 함수를 바로 부르지 않는다(검사). 계약서 분석처럼 네트워크를 기다리는 `ai_core`의 `async def` 함수는 스레드로 넘기지 않고 바로 `await` 한다(검사). 세션은 스레드로 넘기지 않는다.
 - 외부 호출은 비동기 클라이언트와 제한 시간을 쓴다. `requests`·동기 `httpx.Client`·`time.sleep`은 쓰지 않는다(검사).
 - 외부 응답(OCR·LLM·로그인 공급자)을 기다리는 동안 트랜잭션과 DB 연결을 잡지 않는다.
 - 백그라운드 작업은 요청의 세션을 쓰지 않고 `session_factory`로 새 세션을 연다. 계약 분석은 동시 실행 수를 제한한다.
@@ -90,7 +90,7 @@ backend/
 
 - 설정은 `app/config.py`의 `Settings`로만 읽는다. 코드에 비밀 값·URL을 하드코딩하지 않는다.
 - 토큰, 로그인 코드, 정확한 좌표, 주소, 계약서 내용을 로그에 남기지 않는다. `print`는 쓰지 않는다(검사).
-- 모델 추론은 service에서 `ai_core.predict`만 `asyncio.to_thread`로 호출한다. 학습 코드를 백엔드에 넣지 않는다.
+- 모델 추론은 service에서 `ai_core.predict`만 `asyncio.to_thread`로 호출한다(비동기 함수는 `await`). 학습 코드를 백엔드에 넣지 않는다.
 
 ## 테스트
 

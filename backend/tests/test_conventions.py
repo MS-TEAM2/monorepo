@@ -121,13 +121,20 @@ def blocking_usage(source: str) -> list[str]:
         return f"{full}.{rest}" if rest else full
 
     found = {m for m in imported_modules(source) if m in BLOCKING_IMPORTS}
+    # ai_core의 비동기 함수(OCR·LLM 같은 네트워크 호출)는 스레드로 넘기지 않고 바로 await 한다.
+    # await 하는 호출은 코루틴이라 이벤트 루프를 막지 않는다.
+    awaited = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Await)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and resolve(node) in BLOCKING_IMPORTS:
             found.add(resolve(node))
         if isinstance(node, ast.Call):
             name = resolve(node.func)
             # 대문자로 시작하면 입력값 같은 자료형이라 막지 않는다.
-            if name.startswith("ai_core.") and not name.split(".")[-1][0].isupper():
+            if (
+                name.startswith("ai_core.")
+                and not name.split(".")[-1][0].isupper()
+                and id(node) not in awaited
+            ):
                 found.add(f"{name}() without asyncio.to_thread")
     return sorted(found)
 
@@ -326,6 +333,8 @@ def test_call_check_detects_violations():
         "from ai_core.predict import predict\npredict(1, 2)",
         "from ai_core import predict as p\np.predict(1, 2)",
         "import ai_core.predict\nai_core.predict.predict(1, 2)",
+        # await 하지 않으면 동기 함수로 보고 막는다.
+        "from ai_core.predict import analyze_contract\nx = analyze_contract([])",
     ],
 )
 def test_blocking_check_detects_violations(source):
@@ -337,6 +346,8 @@ def test_blocking_check_detects_violations(source):
     [
         "import asyncio\nfrom ai_core.predict import predict\nasyncio.to_thread(predict, 1, 2)",
         "from ai_core.survival import SurvivalInput\nSurvivalInput(1)",
+        "from ai_core.predict import analyze_contract\n"
+        "async def f():\n    await analyze_contract([])",
         "import httpx\nhttpx.AsyncClient()",
         "from sqlalchemy.orm import Mapped, mapped_column",
     ],

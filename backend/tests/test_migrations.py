@@ -114,6 +114,10 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0007은 위험 규칙 기준 데이터만 넣는다.
+    alembic(database_url, "downgrade", "0006")
+    assert table_names(engine) == TABLES
+    assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [0]
     # 0006은 컬럼 제약만 바꾼다.
     alembic(database_url, "downgrade", "0005")
     assert table_names(engine) == TABLES
@@ -128,6 +132,7 @@ def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == set()
     alembic(database_url, "upgrade", "head")
     assert table_names(engine) == TABLES
+    assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [8]
 
 
 def test_models_match_migrations(database_url, engine):
@@ -789,7 +794,8 @@ def add_term(db, contract_id, term_key="monthly_rent", confidence=0.96) -> None:
     )
 
 
-def add_rule(db, rule_id="R02", severity="high", law_article_id=None) -> None:
+def add_rule(db, rule_id="T01", severity="high", law_article_id=None) -> None:
+    """시험용 규칙. R01–R08은 0007이 넣어 두었다."""
     db.execute(
         text(
             "INSERT INTO risk_rules (id, title, default_severity, law_article_id, is_active) "
@@ -1064,3 +1070,53 @@ def test_risk_rule_rejects_unknown_severity(db):
 def test_risk_rule_rejects_unknown_law_article(db):
     with pytest.raises(IntegrityError):
         add_rule(db, law_article_id="없는 조문")
+
+
+def test_risk_rules_are_seeded_without_laws(engine):
+    rows = execute_committed(
+        engine,
+        "SELECT id || ':' || default_severity || ':' || (law_article_id IS NULL) || ':' "
+        "|| is_active FROM risk_rules ORDER BY id",
+    )
+
+    assert rows == [
+        "R01:high:true:true",
+        "R02:high:true:true",
+        "R03:high:true:true",
+        "R04:medium:true:true",
+        "R05:high:true:true",
+        "R06:high:true:true",
+        "R07:medium:true:true",
+        "R08:medium:true:true",
+    ]
+
+
+def test_downgrade_risk_rules_fails_while_findings_use_them(database_url, engine):
+    # 위험 특약 결과를 자동으로 지우지 않는다.
+    user_id = execute_committed(
+        engine,
+        "INSERT INTO users (id, provider, provider_subject, terms_version, terms_agreed_at, "
+        "created_at, last_login_at) VALUES (gen_random_uuid(), 'google', 'rule-user', 'v1', "
+        "now(), now(), now()) RETURNING id::text",
+    )[0]
+    contract_id = execute_committed(
+        engine,
+        "INSERT INTO contracts (id, user_id, status, page_count, consent_version, consented_at, "
+        f"original_deleted_at, created_at, updated_at, expires_at) VALUES (gen_random_uuid(), "
+        f"'{user_id}', 'needs_review', 1, 'v1', now(), now(), now(), now(), "
+        "now() + interval '30 days') RETURNING id::text",
+    )[0]
+    execute_committed(
+        engine,
+        "INSERT INTO contract_findings (id, contract_id, rule_id, severity, evidence_text, "
+        f"reason, check_points, question, confidence) VALUES (gen_random_uuid(), '{contract_id}', "
+        "'R02', 'high', '원문', '이유', '[]', '질문', 0.9)",
+    )
+    try:
+        with pytest.raises(AssertionError):
+            alembic(database_url, "downgrade", "0006")
+
+        assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [8]
+    finally:
+        execute_committed(engine, "DELETE FROM users")
+        alembic(database_url, "upgrade", "head")

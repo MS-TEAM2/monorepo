@@ -521,7 +521,9 @@ def uploads(monkeypatch):
     """A15 서비스를 가짜로 바꿔 라우트가 넘긴 값을 모은다."""
     calls = []
 
-    async def fake(db, store, user_id, files, *, consent_version, consented, diagnosis_id):
+    async def fake(
+        db, store, analyzer, user_id, files, *, consent_version, consented, diagnosis_id
+    ):
         calls.append(
             {
                 "files": files,
