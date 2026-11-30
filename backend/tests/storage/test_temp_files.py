@@ -41,6 +41,17 @@ def test_local_keys_are_unique(tmp_path):
     assert len(asyncio.run(scenario())) == 5
 
 
+def test_local_save_with_key_made_first(tmp_path):
+    # 업로드 전에 키를 DB에 기록하고 그 키로 저장한다(SCRUM-142).
+    store = LocalTempFileStore(tmp_path)
+    key = store.new_key()
+    assert not asyncio.run(store.exists(key))
+
+    asyncio.run(store.save_as(key, CONTENT, "application/pdf"))
+
+    assert (tmp_path / key).read_bytes() == CONTENT
+
+
 @pytest.mark.parametrize("key", ["../etc/passwd", "a" * 31, "A" * 32, "x/../" + "a" * 27, ""])
 def test_rejects_keys_not_made_by_server(tmp_path, key):
     store = LocalTempFileStore(tmp_path)
@@ -48,6 +59,9 @@ def test_rejects_keys_not_made_by_server(tmp_path, key):
         asyncio.run(store.delete(key))
     with pytest.raises(ValueError):
         asyncio.run(store.exists(key))
+    with pytest.raises(ValueError):
+        asyncio.run(store.save_as(key, CONTENT, "image/png"))
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_local_file_io_runs_outside_event_loop_thread(tmp_path, monkeypatch):

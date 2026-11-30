@@ -65,6 +65,14 @@ TERM_VALUE_DESCRIPTION = (
 )
 
 
+class ContractUploadForm(BaseModel):
+    """A15 multipart의 파일 외 필드. 명세의 요청 형식은 router의 UPLOAD_BODY에 있다."""
+
+    consent_version: str = Field(max_length=100)
+    consented: bool
+    diagnosis_id: UUID | None = None
+
+
 class ContractAcceptedResponse(BaseModel):
     id: UUID = Field(examples=["00000000-0000-4000-8000-000000000004"])
     status: Literal["processing"]

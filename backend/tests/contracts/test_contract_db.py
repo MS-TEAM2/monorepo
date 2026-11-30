@@ -1,4 +1,4 @@
-"""실제 PostGIS에서 계약 조회(A16), 조건 확인(A17), 조건 반영(A18)을 확인한다.
+"""실제 PostGIS에서 계약서 업로드(A15), 조회(A16), 조건 확인(A17), 반영(A18)을 확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -16,11 +16,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from app.config import settings
 from app.contracts import service
 from app.contracts.schemas import ContractApplyRequest, ContractTermsUpdateRequest
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
+from app.storage.local import LocalTempFileStore
 
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not SERVER_URL, reason="TEST_DATABASE_URL이 없음 (PostGIS 필요)")
@@ -602,3 +604,193 @@ def test_hidden_contract_apply_is_404(database_url, status, user_id, days):
     assert error_of(lambda: apply(database_url, contract_id))[0] == 404
     assert error_of(lambda: apply(database_url, uuid.uuid4()))[0] == 404
     assert contract_simulations(database_url, contract_id) == []
+
+
+# A15 계약서 업로드
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + "임대인 홍길동".encode()
+JPG_BYTES = b"\xff\xd8\xff\xe0" + b"0" * 10
+
+
+@pytest.fixture
+def configured(monkeypatch):
+    for name in (
+        "azure_docintel_endpoint",
+        "azure_language_endpoint",
+        "azure_openai_endpoint",
+        "azure_openai_deployment",
+    ):
+        monkeypatch.setattr(settings, name, "https://example.test")
+
+
+def upload(url, store, files=(PNG_BYTES, JPG_BYTES), user_id=OWNER, diagnosis_id=DIAGNOSIS):
+    return run(
+        url,
+        lambda db: service.create_contract(
+            db,
+            store,
+            user_id,
+            list(files),
+            consent_version="contract-draft-2026-11",
+            consented=True,
+            diagnosis_id=diagnosis_id,
+        ),
+    )
+
+
+def contract_rows(url):
+    return execute(
+        url,
+        "SELECT id, user_id, diagnosis_id, status, step, page_count, consent_version, "
+        "error_code, original_deleted_at, expires_at - created_at AS kept FROM contracts",
+    )
+
+
+def file_rows(url, contract_id):
+    return execute(
+        url,
+        "SELECT sort_order, blob_key, blob_deleted_at, ocr_result_id FROM contract_files "
+        "WHERE contract_id = :id ORDER BY sort_order",
+        id=contract_id,
+    )
+
+
+def test_upload_saves_contract_files_and_originals(database_url, configured, tmp_path, caplog):
+    store = LocalTempFileStore(tmp_path)
+
+    accepted = upload(database_url, store)
+
+    assert (accepted.status, accepted.step) == ("processing", "ocr")
+    [row] = contract_rows(database_url)
+    assert row["id"] == accepted.id
+    assert (row["user_id"], row["diagnosis_id"]) == (OWNER, DIAGNOSIS)
+    assert (row["status"], row["step"], row["page_count"]) == ("processing", "ocr", 2)
+    assert row["consent_version"] == "contract-draft-2026-11"
+    assert row["kept"].days == 30
+    files = file_rows(database_url, accepted.id)
+    assert [f["sort_order"] for f in files] == [0, 1]
+    # 보낸 순서대로 저장했고, 파일명이 아니라 서버가 만든 키를 쓴다.
+    assert [(tmp_path / f["blob_key"]).read_bytes() for f in files] == [PNG_BYTES, JPG_BYTES]
+    assert "홍길동" not in caplog.text
+
+
+def test_upload_without_diagnosis(database_url, configured, tmp_path):
+    accepted = upload(database_url, LocalTempFileStore(tmp_path), diagnosis_id=None)
+
+    assert contract_rows(database_url)[0]["diagnosis_id"] is None
+    assert accepted.status == "processing"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE diagnoses SET user_id = :other",
+        "UPDATE diagnoses SET deletion_requested_at = now()",
+        "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
+    ],
+)
+def test_hidden_diagnosis_is_404_and_saves_nothing(database_url, configured, tmp_path, change):
+    execute(database_url, change, **({"other": OTHER} if ":other" in change else {}))
+
+    assert error_of(lambda: upload(database_url, LocalTempFileStore(tmp_path)))[0] == 404
+    assert (
+        error_of(
+            lambda: upload(database_url, LocalTempFileStore(tmp_path), diagnosis_id=uuid.uuid4())
+        )[0]
+        == 404
+    )
+    assert contract_rows(database_url) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_second_upload_while_processing_is_409(database_url, configured, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    upload(database_url, store)
+    saved = sorted(tmp_path.iterdir())
+
+    assert error_of(lambda: upload(database_url, store)) == (409, "contract_processing")
+    assert len(contract_rows(database_url)) == 1
+    # 막힌 업로드의 원본은 올리지 않는다.
+    assert sorted(tmp_path.iterdir()) == saved
+
+
+@pytest.mark.parametrize("status", ["failed", "needs_review", "confirmed"])
+def test_finished_contract_does_not_block_new_upload(database_url, configured, tmp_path, status):
+    add_contract(database_url, status=status)
+
+    upload(database_url, LocalTempFileStore(tmp_path))
+
+    assert sorted(r["status"] for r in contract_rows(database_url)) == sorted(
+        [status, "processing"]
+    )
+
+
+def test_other_users_processing_contract_does_not_block(database_url, configured, tmp_path):
+    add_contract(database_url, status="processing", user_id=OTHER, diagnosis_id=None)
+
+    upload(database_url, LocalTempFileStore(tmp_path))
+
+    assert len(contract_rows(database_url)) == 2
+
+
+def test_concurrent_uploads_keep_one_processing_contract(database_url, configured, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+
+    async def main():
+        engine = create_async_engine(database_url)
+        factory = create_session_factory(engine)
+
+        async def one():
+            async with factory() as db:
+                return await service.create_contract(
+                    db,
+                    store,
+                    OWNER,
+                    [PNG_BYTES],
+                    consent_version="contract-draft-2026-11",
+                    consented=True,
+                    diagnosis_id=None,
+                )
+
+        try:
+            return await asyncio.gather(one(), one(), return_exceptions=True)
+        finally:
+            await engine.dispose()
+
+    results = asyncio.run(main())
+
+    errors = [r for r in results if isinstance(r, AppError)]
+    assert [(e.status, e.code) for e in errors] == [(409, "contract_processing")]
+    assert len(contract_rows(database_url)) == 1
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+class FailingStore(LocalTempFileStore):
+    """두 번째 파일부터 저장에 실패한다."""
+
+    saved = 0
+
+    async def _put(self, key, data, content_type):
+        if self.saved:
+            raise OSError("disk full")
+        self.saved += 1
+        await super()._put(key, data, content_type)
+
+
+def test_failed_original_upload_deletes_originals_and_fails_contract(
+    database_url, configured, tmp_path
+):
+    assert error_of(lambda: upload(database_url, FailingStore(tmp_path))) == (
+        503,
+        "service_unavailable",
+    )
+
+    [row] = contract_rows(database_url)
+    assert (row["status"], row["step"]) == ("failed", None)
+    assert row["error_code"] == "service_unavailable"
+    assert row["original_deleted_at"] is not None
+    assert list(tmp_path.iterdir()) == []
+    files = file_rows(database_url, row["id"])
+    assert all(f["blob_key"] is None and f["blob_deleted_at"] is not None for f in files)
+    # 실패한 계약은 다음 업로드를 막지 않는다.
+    upload(database_url, LocalTempFileStore(tmp_path))

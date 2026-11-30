@@ -1,24 +1,30 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
-A15는 SCRUM-142, 멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서 구현한다.
+A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226, 멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서
+구현한다.
 """
 
+import asyncio
+import logging
 import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, NoReturn
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 from sqlalchemy import delete, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.contracts import models
+from app.contracts.calculations import MAX_PAGES, FileProblem, InspectedFile, inspect_files
 from app.contracts.schemas import (
+    ContractAcceptedResponse,
     ContractApplication,
     ContractApplyExit,
     ContractApplyRequest,
@@ -41,6 +47,9 @@ from app.diagnoses.calculations import (
 )
 from app.diagnoses.models import Diagnosis, Simulation
 from app.errors import AppError
+from app.storage import TempFileStore
+
+logger = logging.getLogger(__name__)
 
 NOTICE = "법률 자문이 아닌 검토 보조입니다"
 # 응답의 조건 순서. 테이블 정의서의 조건 키 표와 같다.
@@ -81,8 +90,191 @@ def _invalid_term(key: str) -> AppError:
     return AppError(422, "invalid_term", f"{key} 값의 형식이 올바르지 않습니다")
 
 
-async def create_contract() -> NoReturn:
-    _not_implemented()
+# 업로드 (A15)
+
+CONTRACT_DAYS = 30
+FILE_ERRORS = {
+    "file_too_large": (413, "파일당 10MB, 합계 20MB까지 올릴 수 있습니다"),
+    "unsupported_file": (415, "JPG·PNG·PDF 파일만 올릴 수 있습니다"),
+    "too_many_pages": (422, "계약서는 10쪽까지 올릴 수 있습니다"),
+    "encrypted_file": (422, "암호가 걸린 PDF는 올릴 수 없습니다"),
+}
+PROCESSING_INDEX = "ix_contracts_processing"
+
+
+def _consent_required() -> AppError:
+    return AppError(422, "consent_required", "계약서 처리 방식에 동의해야 올릴 수 있습니다")
+
+
+def _processing() -> AppError:
+    return AppError(409, "contract_processing", "분석 중인 계약서가 있습니다")
+
+
+def check_file_count(count: int) -> None:
+    """이미지 1장도 1쪽이므로 파일이 10개를 넘으면 쪽수를 세지 않아도 422 too_many_pages다."""
+    if count > MAX_PAGES:
+        status, detail = FILE_ERRORS["too_many_pages"]
+        raise AppError(status, "too_many_pages", detail)
+
+
+def check_consent(consent_version: str | None, consented: bool) -> None:
+    """동의하지 않았거나 서버가 허용하지 않는 문구 버전이면 422 consent_required."""
+    if not consented or consent_version not in settings.contract_consent_versions:
+        raise _consent_required()
+
+
+def analysis_configured() -> bool:
+    """OCR·개인정보 탐지·조항 분석 서비스 주소가 모두 있어야 분석할 수 있다."""
+    return all(
+        (
+            settings.azure_docintel_endpoint,
+            settings.azure_language_endpoint,
+            settings.azure_openai_endpoint,
+            settings.azure_openai_deployment,
+        )
+    )
+
+
+async def _inspect(files: list[bytes]) -> list[InspectedFile]:
+    try:
+        # PDF 해석은 CPU를 쓰므로 이벤트 루프 밖에서 한다.
+        return await asyncio.to_thread(inspect_files, files)
+    except FileProblem as problem:
+        status, detail = FILE_ERRORS[problem.code]
+        raise AppError(status, problem.code, detail) from None
+
+
+async def _check_diagnosis(db: AsyncSession, user_id: uuid.UUID, diagnosis_id: uuid.UUID) -> None:
+    """연결할 진단은 본인 소유 + 삭제 요청 없음 + 만료 전이어야 한다. 아니면 404."""
+    found = await db.scalar(
+        select(Diagnosis.id).where(
+            Diagnosis.id == diagnosis_id,
+            Diagnosis.user_id == user_id,
+            Diagnosis.deletion_requested_at.is_(None),
+            Diagnosis.expires_at > func.now(),
+        )
+    )
+    if found is None:
+        raise AppError(404, "not_found", "진단을 찾을 수 없습니다")
+
+
+def _is_processing_conflict(error: IntegrityError) -> bool:
+    diag = getattr(error.orig, "diag", None)
+    return getattr(diag, "constraint_name", None) == PROCESSING_INDEX
+
+
+async def _abandon_upload(
+    db: AsyncSession, store: TempFileStore, contract_id: uuid.UUID, keys: list[str]
+) -> None:
+    """원본을 다 올리지 못했다. 올린 원본을 지우고 계약을 실패로 둔다.
+
+    지우지 못한 원본은 `blob_key`가 남아 정리 작업(SCRUM-144)이 다시 지운다.
+    """
+    deleted = []
+    for key in keys:
+        try:
+            await store.delete(key)
+            deleted.append(key)
+        except Exception as error:
+            logger.error("업로드 취소 중 원본 삭제 실패 error=%s", type(error).__name__)
+    now = datetime.now(UTC)
+    try:
+        if deleted:
+            await db.execute(
+                update(models.ContractFile)
+                .where(
+                    models.ContractFile.contract_id == contract_id,
+                    models.ContractFile.blob_key.in_(deleted),
+                )
+                .values(blob_key=None, blob_deleted_at=now)
+            )
+        await db.execute(
+            update(models.Contract)
+            .where(models.Contract.id == contract_id, models.Contract.status == "processing")
+            .values(
+                status="failed",
+                step=None,
+                error_code="service_unavailable",
+                updated_at=now,
+                original_deleted_at=now if len(deleted) == len(keys) else None,
+            )
+        )
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        logger.error("업로드 취소 상태 저장 실패")
+
+
+async def create_contract(
+    db: AsyncSession,
+    store: TempFileStore,
+    user_id: uuid.UUID,
+    files: list[bytes],
+    consent_version: str | None,
+    consented: bool,
+    diagnosis_id: uuid.UUID | None,
+) -> ContractAcceptedResponse:
+    """A15. 검사를 모두 통과하면 계약과 파일 행을 저장하고 원본을 임시 저장소에 올린다.
+
+    원본 키는 업로드 전에 DB에 기록한다(컨테이너가 중간에 종료돼도 정리 작업이 지울 수 있다).
+    사용자당 처리 중 계약은 1개이며 유일 인덱스가 동시 업로드도 막는다.
+    분석 작업은 SCRUM-226에서 시작한다.
+    """
+    check_consent(consent_version, consented)
+    inspected = await _inspect(files)
+    if not analysis_configured():
+        raise AppError(503, "service_unavailable", "계약서 분석을 사용할 수 없습니다")
+
+    now = datetime.now(UTC)
+    contract_id = uuid.uuid4()
+    keys = [store.new_key() for _ in files]
+    try:
+        if diagnosis_id is not None:
+            await _check_diagnosis(db, user_id, diagnosis_id)
+        db.add(
+            models.Contract(
+                id=contract_id,
+                user_id=user_id,
+                diagnosis_id=diagnosis_id,
+                status="processing",
+                step="ocr",
+                page_count=sum(item.pages for item in inspected),
+                consent_version=consent_version,
+                consented_at=now,
+                created_at=now,
+                updated_at=now,
+                expires_at=now + timedelta(days=CONTRACT_DAYS),
+            )
+        )
+        await db.flush()
+        db.add_all(
+            models.ContractFile(contract_id=contract_id, sort_order=order, blob_key=key)
+            for order, key in enumerate(keys)
+        )
+        await db.commit()
+    except IntegrityError as error:
+        await db.rollback()
+        if _is_processing_conflict(error):
+            raise _processing() from None
+        raise _database_error() from None
+    except AppError:
+        await db.rollback()
+        raise
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+
+    try:
+        for key, data, item in zip(keys, files, inspected, strict=True):
+            await store.save_as(key, data, item.media_type)
+    except Exception as error:
+        # 저장소 오류 메시지에는 주소가 섞일 수 있어 형식 이름만 남긴다.
+        logger.error("계약서 원본 업로드 실패 error=%s", type(error).__name__)
+        await _abandon_upload(db, store, contract_id, keys)
+        raise AppError(503, "service_unavailable", "계약서를 저장하지 못했습니다") from None
+
+    logger.info("계약서 접수 files=%d pages=%d", len(files), sum(i.pages for i in inspected))
+    return ContractAcceptedResponse(id=contract_id, status="processing", step="ocr")
 
 
 async def delete_contract() -> NoReturn:
