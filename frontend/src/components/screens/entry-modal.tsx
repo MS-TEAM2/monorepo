@@ -26,6 +26,8 @@ type EntryModalProps = {
   /** 지도에서 관심 상권 위치를 고르는 중인지 */
   picking: boolean;
   onPickingChange: (picking: boolean) => void;
+  /** `현재 위치`로 찾은 동·핀. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다 (SCRUM-219) */
+  onLocate: (location: { neighborhood: Neighborhood; pin: Point }) => void;
   /** 바뀌면 패널을 접는다. 처음 세 항목을 다 골랐을 때·분석하기·분석 창을 펼칠 때 쓴다 */
   collapseKey: number;
   /** 사용자가 접힌 패널을 펼쳤다. 화면은 분석 창을 접어 서로 겹치지 않게 한다 (SCRUM-219) */
@@ -273,6 +275,7 @@ export function EntryModal({
   applied,
   picking,
   onPickingChange,
+  onLocate,
   collapseKey,
   onExpand,
 }: EntryModalProps) {
@@ -403,7 +406,7 @@ export function EntryModal({
                 <AreaSearchStep
                   selected={draft.neighborhood}
                   onSelect={(area) => pick({ neighborhood: area, pin: INITIAL_PIN }, "neighborhood")}
-                  onLocate={(location) => pick(location, "neighborhood")}
+                  onLocate={onLocate}
                   picking={picking}
                   onPickingChange={onPickingChange}
                 />

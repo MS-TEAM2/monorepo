@@ -19,6 +19,9 @@ export type StartupSelection = {
   categoryIds?: string[];
   radiusM: (typeof RADII)[number];
   pin: { x: number; y: number };
+  /** 지도에서 고른 곳의 행정동 이름(A04). 예시 동과 다르면 이 이름으로 보여 준다. 예전 저장값에는 없다 (SCRUM-219) */
+  dongName?: string;
+  guName?: string;
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -50,7 +53,7 @@ export function parseSelection(raw: string | null): StartupSelection | null {
 /** 읽어 온 값이 선택값 모양인지 확인한다. 분석기록에 저장한 선택값도 이것으로 확인한다 (SCRUM-208) */
 export function toSelection(value: unknown): StartupSelection | null {
   if (typeof value !== "object" || value === null) return null;
-  const { dongCode, categoryId, categoryIds, radiusM, pin } = value as Record<string, unknown>;
+  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName } = value as Record<string, unknown>;
   if (typeof dongCode !== "string" || typeof categoryId !== "string") return null;
   const radius = RADII.find((r) => r === radiusM);
   if (radius === undefined) return null;
@@ -60,6 +63,10 @@ export function toSelection(value: unknown): StartupSelection | null {
   const selection: StartupSelection = { dongCode, categoryId, radiusM: radius, pin: { x, y } };
   if (Array.isArray(categoryIds) && categoryIds.every((id) => typeof id === "string")) {
     selection.categoryIds = categoryIds;
+  }
+  if (typeof dongName === "string" && typeof guName === "string") {
+    selection.dongName = dongName;
+    selection.guName = guName;
   }
   return selection;
 }

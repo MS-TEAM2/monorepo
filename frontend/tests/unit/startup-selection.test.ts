@@ -34,6 +34,26 @@ describe("지도 업종 복수 선택 보관 (specs/area-map R3)", () => {
     expect(loadSelection({ storage })?.categoryIds).toEqual(["cafe", "korean"]);
     expect(parseSelection(JSON.stringify(selection))?.categoryIds).toBeUndefined();
   });
+
+  it("지도에서 고른 행정동 이름을 함께 저장하고 되살린다 (SCRUM-219)", () => {
+    const storage = memoryStorage();
+    saveSelection({ ...selection, dongName: "효창동", guName: "용산구" }, { storage });
+    expect(loadSelection({ storage })).toMatchObject({ dongName: "효창동", guName: "용산구" });
+    expect(parseSelection(JSON.stringify(selection))?.dongName).toBeUndefined();
+  });
+});
+
+describe("지도에서 고른 행정동 이름 보관 (SCRUM-219)", () => {
+  it("A04 로 찾은 동·구 이름을 함께 저장하고 되살린다. 예전 저장값에는 없어도 된다", () => {
+    const storage = memoryStorage();
+    saveSelection({ ...selection, dongName: "효창동", guName: "용산구" }, { storage });
+    expect(loadSelection({ storage })).toMatchObject({ dongName: "효창동", guName: "용산구" });
+    expect(parseSelection(JSON.stringify(selection))?.dongName).toBeUndefined();
+  });
+
+  it("동·구 이름 중 하나만 있으면 쓰지 않는다", () => {
+    expect(parseSelection(JSON.stringify({ ...selection, dongName: "효창동" }))?.dongName).toBeUndefined();
+  });
 });
 
 describe("시안 화면 선택값 보관 (Notion 기획서 2장: 로그인 후 위치·반경·업종 복귀)", () => {
