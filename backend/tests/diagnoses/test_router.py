@@ -148,11 +148,11 @@ def response_model(name: str):
 @pytest.mark.parametrize(
     ("url", "method", "statuses"),
     [
-        (LIST, "post", {"201", "400", "401", "422", "429", "503"}),
-        (LIST, "get", {"200", "401", "422", "429", "503"}),
-        (DETAIL_PATH, "get", {"200", "401", "404", "422", "429", "503"}),
-        (SIMULATIONS_PATH, "post", {"201", "401", "404", "422", "429", "503"}),
-        (DETAIL_PATH, "delete", {"202", "204", "401", "404", "422", "429", "503"}),
+        (LIST, "post", {"201", "400", "401", "403", "422", "429", "503"}),
+        (LIST, "get", {"200", "401", "403", "422", "429", "503"}),
+        (DETAIL_PATH, "get", {"200", "401", "403", "404", "422", "429", "503"}),
+        (SIMULATIONS_PATH, "post", {"201", "401", "403", "404", "422", "429", "503"}),
+        (DETAIL_PATH, "delete", {"202", "204", "401", "403", "404", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_and_bearer_auth(url, method, statuses):

@@ -254,6 +254,16 @@ def test_start_makes_new_state_and_nonce_each_time(client):
     assert first["nonce"] != second["nonce"]
 
 
+@BOTH
+def test_released_app_request_with_terms_version_still_works(client, store, provider):
+    """이미 배포된 앱은 A26에 `terms_version`을 계속 보낸다."""
+    url, _ = location(start(client, provider, client="app"))
+
+    assert url == PROVIDERS[provider].authorize_url
+    [row] = store.attempts.values()
+    assert (row["client"], row["terms_version"]) == ("app", TERMS)
+
+
 @pytest.mark.parametrize(
     ("overrides", "error"),
     [

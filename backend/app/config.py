@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     # 로그인 뒤에는 아래 두 곳으로만 돌려보낸다. 웹은 뒤에 /auth/callback을 붙인다.
     web_base_url: str = "http://localhost:3000"
     app_return_url: str = "axservice://auth/callback"
-    # 로그인 시작에서 허용하는 약관 동의 버전. 웹의 TERMS_VERSION과 맞춘다.
+    # 로그인 시작에서 허용하는 약관 동의 버전이며 마지막 값이 현재 버전이다.
+    # 웹의 TERMS_VERSION과 맞춘다.
     terms_versions: list[str] = ["draft-2026-11"]
 
 
