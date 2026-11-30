@@ -8,7 +8,7 @@ import { useState } from "react";
 import { SocialLoginButton } from "@/components/auth/social-login-button";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { completeLogin, prepareLogin } from "@/lib/api/auth";
-import { isMockMode } from "@/lib/api/mock";
+import { isAuthMockMode } from "@/lib/api/mock";
 import { callApp, getAppInfo, isInApp } from "@/lib/bridge";
 import { LOGIN_ERROR_COPY, parseCallbackQuery, type LoginError, type LoginProvider } from "@/lib/auth";
 import { takeLoginReturn } from "@/lib/return-to";
@@ -52,7 +52,7 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
       setLocalError("invalid_request");
       return;
     }
-    if (!inApp || isMockMode()) {
+    if (!inApp || isAuthMockMode()) {
       window.location.assign(url);
       return;
     }
@@ -98,7 +98,7 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      {isMockMode() && (
+      {isAuthMockMode() && (
         <SampleDataNotice>예시 모드라 구글·카카오로 가지 않고 예시 계정으로 로그인해요.</SampleDataNotice>
       )}
 

@@ -1,6 +1,6 @@
 import { apiBaseUrl, apiRequest } from "./client";
 import { ApiError } from "./errors";
-import { isMockMode } from "./mock";
+import { isAuthMockMode } from "./mock";
 import type { components } from "./schema";
 import {
   codeChallengeFor,
@@ -28,7 +28,7 @@ export const issueToken = (body: TokenRequest) =>
 export async function prepareLogin(provider: LoginProvider, client: "web" | "app" = "web"): Promise<string | null> {
   const verifier = createCodeVerifier();
   if (!storeVerifier(verifier)) return null;
-  if (isMockMode()) return `/auth/callback?${new URLSearchParams({ code: MOCK_LOGIN_CODE }).toString()}`;
+  if (isAuthMockMode()) return `/auth/callback?${new URLSearchParams({ code: MOCK_LOGIN_CODE }).toString()}`;
   return loginStartUrl(provider, {
     baseUrl: apiBaseUrl(),
     codeChallenge: await codeChallengeFor(verifier),

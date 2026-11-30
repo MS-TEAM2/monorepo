@@ -179,6 +179,27 @@ describe("예시 응답", () => {
     await expect(apiRequest("/health")).resolves.toEqual({ status: "ok" });
   });
 
+  it("로그인만 live 면 로그인·계정 API는 실제 서버로, 나머지는 예시 응답을 쓴다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "mock");
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "live");
+    defineMock("GET", "/api/v1/users/me", () => ({ mocked: true }));
+    defineMock("POST", "/api/v1/auth/token", () => ({ mocked: true }));
+    defineMock("GET", "/api/v1/stores", () => ({ mocked: true }));
+    respond(200, { id: "u1" });
+    respond(200, { token: "t" });
+    await expect(apiRequest("/api/v1/users/me")).resolves.toEqual({ id: "u1" });
+    await expect(apiRequest("/api/v1/auth/token", { method: "POST", body: {} })).resolves.toEqual({ token: "t" });
+    await expect(apiRequest("/api/v1/stores")).resolves.toEqual({ mocked: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("API_MODE 가 live 면 AUTH_MODE 와 상관없이 예시 응답을 쓰지 않는다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "mock");
+    defineMock("GET", "/api/v1/users/me", () => ({ mocked: true }));
+    respond(200, { id: "u1" });
+    await expect(apiRequest("/api/v1/users/me")).resolves.toEqual({ id: "u1" });
+  });
+
   it("예시 응답에서도 401 이면 토큰을 지운다", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_MODE", "mock");
     session.token = "tok";
