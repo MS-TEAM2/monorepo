@@ -1,6 +1,12 @@
-import type { DiagnosisDetail, DiagnosisListItem } from "@/lib/api/diagnoses";
+import type {
+  DiagnosisDetail,
+  DiagnosisListItem,
+  SimulationCreateRequest,
+  SimulationResponse,
+} from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
+import { calculateProfit, type ProfitInput } from "@/lib/profit";
 
 /** 예시 진단 ID. 화면 이동 확인에 같은 ID를 쓴다 (frontend-task 스킬) */
 export const SAMPLE_DIAGNOSIS_ID = "00000000-0000-4000-8000-000000000001";
@@ -72,4 +78,42 @@ defineMock("GET", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   if (!path.endsWith(`/${SAMPLE_DIAGNOSIS_ID}`)) throw new ApiError("not_found", 404, "not_found");
   return SAMPLE_DIAGNOSIS_DETAIL;
+});
+
+/** A13 예시 계산의 기준 비용. 예시 진단 상세(A11)의 저장된 입력과 같다 */
+const SAMPLE_PROFIT_INPUT: ProfitInput = {
+  monthly_rent: SAMPLE_DIAGNOSIS_DETAIL.costs.monthly_rent,
+  rent_vat_included: SAMPLE_DIAGNOSIS_DETAIL.costs.rent_vat_included,
+  management_fee: SAMPLE_DIAGNOSIS_DETAIL.costs.management_fee,
+  labor_cost: SAMPLE_DIAGNOSIS_DETAIL.costs.labor_cost,
+  other_fixed_cost: SAMPLE_DIAGNOSIS_DETAIL.costs.other_fixed_cost,
+  variable_cost_rate: SAMPLE_DIAGNOSIS_DETAIL.costs.variable_cost_rate,
+  expected_monthly_sales: SAMPLE_DIAGNOSIS_DETAIL.costs.expected_monthly_sales,
+};
+
+// A13: 로그인 필요. 보낸 비용만 덮어쓰고 lib/profit.ts 로 계산한다(서버와 같은 산식). 예상 손실은 계산하지 않는다
+defineMock("POST", "/api/v1/diagnoses/{id}/simulations", ({ authenticated, body }): SimulationResponse => {
+  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  const request = (body ?? {}) as SimulationCreateRequest;
+  if (!request.overrides && !request.exit) throw new ApiError("validation", 422, "validation_error");
+  const overrides = request.overrides ?? {};
+  const result = calculateProfit({
+    monthly_rent: overrides.monthly_rent ?? SAMPLE_PROFIT_INPUT.monthly_rent,
+    rent_vat_included: overrides.rent_vat_included ?? SAMPLE_PROFIT_INPUT.rent_vat_included,
+    management_fee: overrides.management_fee ?? SAMPLE_PROFIT_INPUT.management_fee,
+    labor_cost: overrides.labor_cost ?? SAMPLE_PROFIT_INPUT.labor_cost,
+    other_fixed_cost: overrides.other_fixed_cost ?? SAMPLE_PROFIT_INPUT.other_fixed_cost,
+    variable_cost_rate: overrides.variable_cost_rate ?? SAMPLE_PROFIT_INPUT.variable_cost_rate,
+    expected_monthly_sales:
+      overrides.expected_monthly_sales !== undefined
+        ? overrides.expected_monthly_sales
+        : SAMPLE_PROFIT_INPUT.expected_monthly_sales,
+  });
+  return {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    source: "user",
+    ...result,
+    estimated_loss: null,
+    assumptions: [],
+  };
 });

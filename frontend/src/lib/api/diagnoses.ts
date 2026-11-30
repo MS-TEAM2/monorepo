@@ -24,3 +24,14 @@ export type DiagnosisDetail = components["schemas"]["DiagnosisDetailResponse"];
 
 export const getDiagnosis = (diagnosisId: string) =>
   apiRequest<DiagnosisDetail>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}`);
+
+export type SimulationCreateRequest = components["schemas"]["SimulationCreateRequest"];
+export type SimulationResponse = components["schemas"]["SimulationResponse"];
+
+/** A13 POST /api/v1/diagnoses/{id}/simulations. 비용을 덮어써 손익을 다시 계산한다. 생존확률은 그대로다 */
+export const createSimulation = (diagnosisId: string, body: SimulationCreateRequest, signal?: AbortSignal) =>
+  apiRequest<SimulationResponse>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}/simulations`, {
+    method: "POST",
+    body,
+    signal,
+  });

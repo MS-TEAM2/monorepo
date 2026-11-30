@@ -14,6 +14,9 @@ import { GuideView } from "@/components/screens/guide-view";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
+import { useRentSimulation } from "@/components/screens/use-rent-simulation";
+import { isMockMode } from "@/lib/api/mock";
+import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import {
   collapsesPanel,
   EMPTY_DRAFT,
@@ -229,6 +232,10 @@ export function DiagnosisReportScreen() {
     if (!report) runDiagnosis();
   }, [report, runDiagnosis]);
 
+  // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 연결(SCRUM-125) 전까지 예시 모드에서만 있다
+  const diagnosisId = isMockMode() ? SAMPLE_DIAGNOSIS_ID : null;
+  const rentSimulation = useRentSimulation(diagnosisId);
+
   // 중도 종료 조건은 결과 화면에서 바꾸므로 손실만 지금 입력값으로 다시 계산한다. 생존확률은 그대로다.
   const loss = useMemo(() => calcLoss(buildCostParams(sliderRentMan)), [buildCostParams, sliderRentMan]);
 
@@ -246,8 +253,9 @@ export function DiagnosisReportScreen() {
           sliderRentMan={s.sliderRentMan}
           initialRentMan={s.initialRentMan}
           onSliderRentChange={s.changeSliderRent}
-          isSliderSyncing={false}
-          apiFallbackMessage=""
+          onSliderRentCommit={rentSimulation.commit}
+          isSliderSyncing={rentSimulation.syncing}
+          apiFallbackMessage={rentSimulation.failed ? "월세를 바꾼 계산은 서버에 저장되지 않았어요." : ""}
           onEditInputs={() => go("diagnose")}
           onGoContract={() => go("contract")}
         />
