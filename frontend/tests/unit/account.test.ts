@@ -69,7 +69,12 @@ describe("계정 화면", () => {
   it("로그인 수단을 보여 준다", () => {
     const markup = renderToStaticMarkup(
       createElement(SignedInAs, {
-        me: { id: "00000000-0000-4000-8000-000000000010", provider: "kakao", created_at: "2026-11-25T00:00:00Z" },
+        me: {
+          id: "00000000-0000-4000-8000-000000000010",
+          provider: "kakao",
+          terms_agreed: true,
+          created_at: "2026-11-25T00:00:00Z",
+        },
       }),
     );
     expect(markup).toContain("카카오");

@@ -6,7 +6,6 @@ import {
   getConsentStatus,
   hasRememberedConsent,
   notifyTermsNotAgreed,
-  readTermsAgreed,
   rememberConsent,
   setConsentStatus,
   subscribeConsent,
@@ -24,17 +23,6 @@ function memoryStorage(): SessionStorageLike {
 }
 
 afterEach(() => setConsentStatus("unknown"));
-
-describe("A28 terms_agreed 읽기 (SCRUM-211)", () => {
-  it("terms_agreed 가 false 일 때만 동의가 필요하다", () => {
-    expect(readTermsAgreed({ terms_agreed: false })).toBe(false);
-    expect(readTermsAgreed({ terms_agreed: true })).toBe(true);
-  });
-
-  it("필드가 없는 응답(명세 반영 전 서버)은 동의한 것으로 본다", () => {
-    expect(readTermsAgreed({ id: "u1" })).toBe(true);
-  });
-});
 
 describe("동의 창과 보호 화면 (기획 M10 R8)", () => {
   it("로그아웃 상태나 동의한 사용자는 막지 않는다", () => {

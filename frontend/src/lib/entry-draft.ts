@@ -57,3 +57,11 @@ export type PanelAction = "auto-apply" | "apply" | "analyze";
 export function collapsesPanel(action: PanelAction): boolean {
   return action !== "apply";
 }
+
+/**
+ * 조건을 반영한 뒤 상권 요약(분석 결과) 창을 펼칠지 (SCRUM-213).
+ * `분석하기`는 누를 때마다 결과를 보여 줘야 하므로, 사용자가 앞서 창을 접어 두었어도 다시 펼친다.
+ */
+export function opensSummary(action: PanelAction): boolean {
+  return action === "analyze";
+}

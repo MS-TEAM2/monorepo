@@ -122,7 +122,7 @@ paths:
       summary: 소셜 로그인 시작 (A26)
       description: 브라우저가 직접 여는 주소다. 성공하면 공급자 로그인 화면으로 이동한다. `client`가 올바르면 입력 오류도
         JSON 대신 돌아갈 주소의 `error=terms_outdated` 또는 `error=invalid_request`로 302 이동한다.
-        `client`가 잘못되면 422, 지원하지 않는 공급자는 404다.
+        `client`가 잘못되면 422, 지원하지 않는 공급자는 404다. 약관 동의는 시작할 때가 아니라 로그인 직후 A34에서 받는다.
       operationId: start_login_api_v1_auth__provider__start_get
       parameters:
       - name: provider
@@ -160,9 +160,9 @@ paths:
           anyOf:
           - type: string
           - type: 'null'
-          description: 필수. 동의한 약관 버전
+          description: 선택. 이미 배포된 앱용이며 보내면 그 버전으로 동의한 것으로 본다. 새 웹은 보내지 않는다
           title: Terms Version
-        description: 필수. 동의한 약관 버전
+        description: 선택. 이미 배포된 앱용이며 보내면 그 버전으로 동의한 것으로 본다. 새 웹은 보내지 않는다
       responses:
         '302':
           description: Successful Response
@@ -196,7 +196,8 @@ paths:
       - auth
       summary: 소셜 로그인 콜백 (A27)
       description: 공급자가 부른다. 성공하면 1회용 `code`를, 실패하면 `error`(`cancelled`, `provider_error`,
-        `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다.
+        `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다. 신규 가입자는 약관에 동의하지
+        않은 상태로 만들고 동의는 A34에서 받는다. A26에 `terms_version`이 있었으면 그 버전으로 동의한 것으로 보고 가입·갱신한다.
       operationId: finish_login_api_v1_auth__provider__callback_get
       parameters:
       - name: provider
@@ -297,6 +298,8 @@ paths:
       tags:
       - users
       summary: 내 정보 (A28)
+      description: '`terms_agreed`는 사용자가 동의한 약관 버전이 서버의 현재 버전과 같을 때만 true다. false면
+        화면은 동의 화면(A34)을 보여 준다.'
       operationId: get_me_api_v1_users_me_get
       responses:
         '200':
@@ -361,6 +364,54 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
+  /api/v1/users/me/consent:
+    post:
+      tags:
+      - users
+      summary: 약관 동의 (A34)
+      description: 약관·개인정보 처리방침·만 14세 이상 확인에 동의한 뒤 부른다. 약관에 동의하지 않은 사용자도 부를 수 있다.
+        `terms_version`이 서버의 현재 버전이 아니면 422 `terms_outdated`다. 이미 같은 버전에 동의했으면 아무것도
+        바꾸지 않는다. 응답은 A28과 같다.
+      operationId: agree_terms_api_v1_users_me_consent_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/v1/users/me/data:
     delete:
       tags:
@@ -381,6 +432,12 @@ paths:
                 $ref: '#/components/schemas/DeletingResponse'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -749,6 +806,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '422':
           content:
             application/json:
@@ -808,6 +871,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '422':
           content:
             application/json:
@@ -856,6 +925,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -913,6 +988,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -975,6 +1056,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -1048,6 +1135,12 @@ paths:
                 $ref: '#/components/schemas/ContractAcceptedResponse'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -1126,6 +1219,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -1183,6 +1282,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -1247,6 +1352,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -1318,6 +1429,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         '404':
           content:
             application/json:
@@ -1481,6 +1598,18 @@ components:
       required:
       - items
       title: CategoryListResponse
+    ConsentRequest:
+      properties:
+        terms_version:
+          type: string
+          title: Terms Version
+          description: 동의한 약관 버전
+          examples:
+          - draft-2026-11
+      type: object
+      required:
+      - terms_version
+      title: ConsentRequest
     ContractAcceptedResponse:
       properties:
         id:
@@ -2848,6 +2977,12 @@ components:
           title: Provider
           examples:
           - kakao
+        terms_agreed:
+          type: boolean
+          title: Terms Agreed
+          description: 서버의 현재 약관 버전에 동의했으면 true
+          examples:
+          - true
         created_at:
           type: string
           format: date-time
@@ -2858,6 +2993,7 @@ components:
       required:
       - id
       - provider
+      - terms_agreed
       - created_at
       title: MeResponse
     PredictRequest:

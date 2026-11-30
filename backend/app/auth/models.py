@@ -30,7 +30,8 @@ class LoginAttempt(Base):
     provider_verifier: Mapped[str | None] = mapped_column(Text)
     # ID 토큰 확인용. 콜백 처리 뒤에는 NULL이다.
     nonce: Mapped[str | None] = mapped_column(Text)
-    terms_version: Mapped[str] = mapped_column(Text)
+    # 이미 배포된 앱이 A26에 보낸 동의 버전. 새 웹은 보내지 않아 NULL이다.
+    terms_version: Mapped[str | None] = mapped_column(Text)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     exchange_code_hash: Mapped[str | None] = mapped_column(CHAR(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

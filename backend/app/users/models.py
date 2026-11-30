@@ -23,8 +23,9 @@ class User(Base):
     provider: Mapped[str] = mapped_column(Text)
     # 공급자가 준 사용자 식별값. 공급자가 다르면 같은 사람이어도 합치지 않는다.
     provider_subject: Mapped[str] = mapped_column(Text)
-    terms_version: Mapped[str] = mapped_column(Text)
-    terms_agreed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # 동의 전(로그인 직후의 신규 가입자)에는 둘 다 NULL이다.
+    terms_version: Mapped[str | None] = mapped_column(Text)
+    terms_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # 탈퇴를 요청하면 모든 토큰을 즉시 중지한다.

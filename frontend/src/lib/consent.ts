@@ -9,14 +9,6 @@ import { isProtectedPath } from "@/lib/return-to";
 
 export type ConsentStatus = "unknown" | "checking" | "agreed" | "needed" | "error";
 
-/**
- * A28 응답의 terms_agreed 를 읽는다. 명시적으로 false 일 때만 동의가 필요하다.
- * openapi.yaml 에 terms_agreed 가 들어오기 전(SCRUM-209)의 서버는 이 필드를 주지 않으므로 동의한 것으로 본다.
- */
-export function readTermsAgreed(me: object): boolean {
-  return !("terms_agreed" in me && me.terms_agreed === false);
-}
-
 /** 약관 문서와 로그인 화면은 동의 창 없이 볼 수 있어야 한다 */
 const CONSENT_FREE_PATHS = ["/terms", "/privacy", "/login", "/auth"] as const;
 

@@ -26,6 +26,7 @@ from app.db import create_session_factory, normalize_database_url
 from app.deps import get_login_user
 from app.errors import AppError
 from app.main import app
+from app.users import service as users_service
 from app.users.models import User
 
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")
@@ -180,6 +181,95 @@ def test_login_creates_one_user_and_records_terms_only_when_changed(database_url
             "f" * 64,
             third + service.CODE_TTL,
         )
+
+    run(database_url, scenario)
+
+
+def test_login_without_terms_creates_unagreed_user(database_url):
+    async def scenario(factory):
+        assert await login(factory, "1" * 64, "d" * 64, terms_version=None)
+
+        [user] = await rows(factory, User)
+        assert (user.terms_version, user.terms_agreed_at) == (None, None)
+
+    run(database_url, scenario)
+
+
+def test_login_without_terms_keeps_existing_agreement(database_url):
+    async def scenario(factory):
+        first = datetime(2026, 11, 27, tzinfo=UTC)
+        later = first + timedelta(days=1)
+        assert await login(factory, "1" * 64, "d" * 64, now=first)
+        assert await login(factory, "2" * 64, "e" * 64, terms_version=None, now=later)
+
+        [user] = await rows(factory, User)
+        assert (user.terms_version, user.terms_agreed_at) == ("v1", first)
+        assert user.last_login_at == later
+
+    run(database_url, scenario)
+
+
+def test_released_app_login_records_agreement_of_unagreed_user(database_url):
+    async def scenario(factory):
+        first = datetime(2026, 11, 27, tzinfo=UTC)
+        later = first + timedelta(days=1)
+        assert await login(factory, "1" * 64, "d" * 64, terms_version=None, now=first)
+        assert await login(factory, "2" * 64, "e" * 64, now=later)
+
+        [user] = await rows(factory, User)
+        assert (user.terms_version, user.terms_agreed_at) == ("v1", later)
+
+    run(database_url, scenario)
+
+
+async def agree(factory, user_id, version):
+    async with factory() as db:
+        return await users_service.agree_terms(db, user_id, version)
+
+
+def test_consent_records_once_per_version(database_url, monkeypatch):
+    monkeypatch.setattr(settings, "terms_versions", ["v1"])
+
+    async def scenario(factory):
+        assert await login(factory, "1" * 64, "d" * 64, terms_version=None)
+        [user] = await rows(factory, User)
+        async with factory() as db:
+            assert not (await users_service.get_me(db, user.id)).terms_agreed
+
+        assert (await agree(factory, user.id, "v1")).terms_agreed
+        [agreed] = await rows(factory, User)
+        assert (await agree(factory, user.id, "v1")).terms_agreed
+        [again] = await rows(factory, User)
+        assert agreed.terms_agreed_at is not None
+        assert again.terms_agreed_at == agreed.terms_agreed_at
+
+        # 약관 버전이 바뀌면 다시 동의해야 한다.
+        monkeypatch.setattr(settings, "terms_versions", ["v1", "v2"])
+        async with factory() as db:
+            assert not (await users_service.get_me(db, user.id)).terms_agreed
+        assert (await agree(factory, user.id, "v2")).terms_agreed
+        [new] = await rows(factory, User)
+        assert (new.terms_version, new.terms_agreed_at > agreed.terms_agreed_at) == ("v2", True)
+
+    run(database_url, scenario)
+
+
+def test_consent_does_not_change_deleting_account(database_url, monkeypatch):
+    monkeypatch.setattr(settings, "terms_versions", ["v1"])
+
+    async def scenario(factory):
+        assert await login(factory, "1" * 64, "d" * 64, terms_version=None)
+        async with factory() as db:
+            await db.execute(text("UPDATE users SET deletion_requested_at = now()"))
+            await db.commit()
+        [user] = await rows(factory, User)
+
+        with pytest.raises(AppError) as error:
+            await agree(factory, user.id, "v1")
+
+        assert error.value.status == 401
+        [unchanged] = await rows(factory, User)
+        assert (unchanged.terms_version, unchanged.terms_agreed_at) == (None, None)
 
     run(database_url, scenario)
 

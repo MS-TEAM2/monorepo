@@ -55,7 +55,7 @@ UPLOAD_BODY = {
     "",
     status_code=202,
     response_model=ContractAcceptedResponse,
-    responses=error_responses(401, 404, 409, 413, 415, 422, 429, 503),
+    responses=error_responses(401, 403, 404, 409, 413, 415, 422, 429, 503),
     summary="계약서 업로드 (A15)",
     description=(
         "파일 확장자가 아니라 실제 형식을 검사하고 이미지 1장은 1쪽으로 센다. "
@@ -75,7 +75,7 @@ async def create_contract(token: BearerToken) -> ContractAcceptedResponse:
 @router.get(
     "/{contract_id}",
     response_model=ContractDetailResponse,
-    responses=error_responses(401, 404, 422, 429, 503),
+    responses=error_responses(401, 403, 404, 422, 429, 503),
     summary="계약서 분석 상태와 결과 (A16)",
     description=(
         "처리 중에는 2초 간격으로 조회하고 오래 걸리면 간격을 늘린다. "
@@ -89,7 +89,7 @@ async def get_contract(token: BearerToken, contract_id: UUID) -> ContractDetailR
 @router.patch(
     "/{contract_id}/terms",
     response_model=ContractDetailResponse,
-    responses=error_responses(401, 404, 409, 422, 429, 503),
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
     summary="계약 조건 확인·수정 (A17)",
     description=(
         "조건 키에 맞지 않는 값은 422 `invalid_term`이다. `start_date`는 `end_date`보다 "
@@ -110,7 +110,7 @@ async def update_terms(
     "/{contract_id}/apply",
     status_code=201,
     response_model=ContractApplication,
-    responses=error_responses(401, 404, 409, 422, 429, 503),
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
     summary="계약 조건 손익 반영 (A18)",
     description=(
         "확인을 마친(confirmed) 계약의 조건을 연결된 진단 입력에 반영해 전후 손익과 "
@@ -132,7 +132,7 @@ async def apply_contract(
 @router.delete(
     "/{contract_id}",
     status_code=204,
-    responses={**DELETING_RESPONSE, **error_responses(401, 404, 422, 429, 503)},
+    responses={**DELETING_RESPONSE, **error_responses(401, 403, 404, 422, 429, 503)},
     summary="계약 삭제 (A19)",
     description=(
         "처리 중이면 취소하고, 원본·OCR 보관분을 지운 뒤 조건·근거·위험 결과와 이 계약으로 만든 "

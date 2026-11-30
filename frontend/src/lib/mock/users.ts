@@ -40,7 +40,7 @@ function mockMe() {
   };
 }
 
-// A28: 예시 계정. terms_agreed 는 Notion API 명세서 A28 기준(openapi.yaml 반영 전)
+// A28: 예시 계정
 defineMock("GET", "/api/v1/users/me", ({ authenticated }) => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   return mockMe();
