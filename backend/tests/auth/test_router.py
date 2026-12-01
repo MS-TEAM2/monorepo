@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.models import UserSession
+from app.config import settings
 from app.deps import get_db
 from app.main import app
 
@@ -68,7 +69,9 @@ class Row(tuple):
 
 
 def login_row():
-    return Row(user_id=uuid.uuid4(), session_id=uuid.uuid4())
+    return Row(
+        user_id=uuid.uuid4(), session_id=uuid.uuid4(), terms_version=settings.terms_versions[-1]
+    )
 
 
 @pytest.fixture

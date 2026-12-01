@@ -460,7 +460,7 @@ async def exchange_code(
 async def _find_session(db: AsyncSession, token_hash: str, now: datetime):
     row = (
         await db.execute(
-            select(UserSession.user_id, UserSession.id.label("session_id"))
+            select(UserSession.user_id, UserSession.id.label("session_id"), User.terms_version)
             .join(User, User.id == UserSession.user_id)
             .where(
                 UserSession.token_hash == token_hash,
@@ -475,12 +475,22 @@ async def _find_session(db: AsyncSession, token_hash: str, now: datetime):
     return row
 
 
+def is_terms_agreed(terms_version: str | None) -> bool:
+    """사용자가 동의한 약관 버전이 서버의 현재 버전(설정 목록의 마지막 값)과 같을 때만 true."""
+    return terms_version == settings.terms_versions[-1]
+
+
 async def find_login(
     db: AsyncSession, token: str, now: datetime
-) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """쓸 수 있는 세션이면 (user_id, session_id), 아니면 None."""
+) -> tuple[uuid.UUID, uuid.UUID, bool] | None:
+    """쓸 수 있는 세션이면 (user_id, session_id, 약관 동의 여부), 아니면 None.
+
+    없는 토큰, 만료·폐기된 세션, 탈퇴를 요청한 사용자는 모두 None이다.
+    """
     row = await _db(_find_session(db, _hash(token), now))
-    return None if row is None else (row.user_id, row.session_id)
+    if row is None:
+        return None
+    return row.user_id, row.session_id, is_terms_agreed(row.terms_version)
 
 
 async def _revoke(db: AsyncSession, session_id: uuid.UUID, now: datetime) -> None:

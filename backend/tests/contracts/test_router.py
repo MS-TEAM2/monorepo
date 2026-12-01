@@ -528,7 +528,7 @@ def signed_in():
         yield object()
 
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4(), True)
     yield
     app.dependency_overrides.clear()
 
@@ -857,7 +857,7 @@ def test_delete_contract_returns_204_or_202(client, monkeypatch, finished, statu
 
     monkeypatch.setattr(service, "delete_contract", fake_delete)
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(user_id, uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(user_id, uuid.uuid4(), True)
     try:
         response = client.delete(DETAIL, headers=AUTH)
     finally:

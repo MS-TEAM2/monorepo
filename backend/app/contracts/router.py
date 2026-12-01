@@ -19,7 +19,7 @@ from app.contracts.schemas import (
     ContractTermsUpdateRequest,
     ContractUploadForm,
 )
-from app.deps import CurrentUser, DbSession, TempStore
+from app.deps import ConsentedUser, DbSession, TempStore
 from app.errors import error_responses
 from app.responses import deleted_response
 from app.schemas import DELETING_RESPONSE
@@ -82,7 +82,7 @@ UPLOAD_BODY = {
     openapi_extra={"requestBody": UPLOAD_BODY},
 )
 async def create_contract(
-    user: CurrentUser,
+    user: ConsentedUser,
     request: Request,
     db: DbSession,
     store: TempStore,
@@ -131,7 +131,7 @@ async def create_contract(
     ),
 )
 async def list_contracts(
-    user: CurrentUser,
+    user: ConsentedUser,
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(description="이전 응답의 `next_cursor`")] = None,
@@ -150,7 +150,7 @@ async def list_contracts(
     ),
 )
 async def get_contract(
-    user: CurrentUser, db: DbSession, contract_id: UUID
+    user: ConsentedUser, db: DbSession, contract_id: UUID
 ) -> ContractDetailResponse:
     return await service.get_contract(db, user.user_id, contract_id)
 
@@ -170,7 +170,7 @@ async def get_contract(
     ),
 )
 async def update_terms(
-    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractTermsUpdateRequest
+    user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractTermsUpdateRequest
 ) -> ContractDetailResponse:
     return await service.update_terms(db, user.user_id, contract_id, body)
 
@@ -192,7 +192,7 @@ async def update_terms(
     ),
 )
 async def link_diagnosis(
-    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractDiagnosisLinkRequest
+    user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractDiagnosisLinkRequest
 ) -> ContractDetailResponse:
     return await service.link_diagnosis(db, user.user_id, contract_id, body)
 
@@ -215,7 +215,7 @@ async def link_diagnosis(
     ),
 )
 async def apply_contract(
-    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractApplyRequest
+    user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractApplyRequest
 ) -> ContractApplication:
     return await service.apply_contract(db, user.user_id, contract_id, body)
 
@@ -232,6 +232,6 @@ async def apply_contract(
     ),
 )
 async def delete_contract(
-    user: CurrentUser, db: DbSession, store: TempStore, contract_id: UUID
+    user: ConsentedUser, db: DbSession, store: TempStore, contract_id: UUID
 ) -> Response:
     return deleted_response(await service.delete_contract(db, store, user.user_id, contract_id))

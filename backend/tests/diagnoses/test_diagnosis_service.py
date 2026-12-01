@@ -140,7 +140,7 @@ def setup(model=None, *results) -> FakeDb:
         yield db
 
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4(), True)
     app.dependency_overrides[get_survival_model] = lambda: model
     return db
 
@@ -408,7 +408,7 @@ def test_real_login_dependency_marks_response_no_store(client, monkeypatch):
     del app.dependency_overrides[get_login_user]
 
     async def find_login(db, token, now):
-        return USER_ID, uuid.uuid4()
+        return USER_ID, uuid.uuid4(), True
 
     monkeypatch.setattr(auth_service, "find_login", find_login)
 

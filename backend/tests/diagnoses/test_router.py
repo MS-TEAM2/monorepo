@@ -94,7 +94,7 @@ def signed_in():
         yield object()
 
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4(), True)
     yield
     app.dependency_overrides.clear()
 

@@ -466,6 +466,29 @@ def test_valid_token_finds_user_and_session(database_url):
     run(database_url, scenario)
 
 
+@pytest.mark.parametrize(
+    ("terms_version", "agreed"),
+    [(settings.terms_versions[-1], True), (None, False), ("older-version", False)],
+    ids=["current", "never-agreed", "old-version"],
+)
+def test_find_reports_whether_the_user_agreed_to_current_terms(database_url, terms_version, agreed):
+    async def scenario(factory):
+        await issue_code(factory)
+        issued = await exchange(factory)
+        async with factory() as db:
+            await db.execute(
+                text("UPDATE users SET terms_version = :version"), {"version": terms_version}
+            )
+            await db.commit()
+
+        _, _, found = await find(factory, issued.token)
+        assert found is agreed
+        async with factory() as db:
+            assert (await get_login_user(issued.token, db, Response())).terms_agreed is agreed
+
+    run(database_url, scenario)
+
+
 def test_expired_token_is_rejected(database_url):
     async def scenario(factory):
         now = datetime(2026, 11, 27, tzinfo=UTC)
@@ -503,7 +526,7 @@ def test_revoke_keeps_first_time_and_other_sessions(database_url):
         first = await exchange(factory, code="first")
         await issue_code(factory, code="second")
         second = await exchange(factory, code="second")
-        _, session_id = await find(factory, first.token)
+        _, session_id, _ = await find(factory, first.token)
         revoked_at = datetime(2026, 11, 27, tzinfo=UTC)
 
         for at in (revoked_at, revoked_at + timedelta(minutes=1)):
