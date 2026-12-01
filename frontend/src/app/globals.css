@@ -461,7 +461,12 @@ html[data-navigating]
     [data-slot="dropdown-menu-content"]
   )[data-state="closed"] {
   visibility: hidden;
-  animation: none;
+  /*
+   * 닫힘 애니메이션을 취소(animation: none)하면 Radix 가 animationend 를 받지 못해 닫힌 창이 숨은 채 DOM 에 남고,
+   * 이 규칙이 풀리는 0.4초 뒤에 닫힘 모션이 처음부터 다시 재생된다. 바로 끝나게 해 animationend 를 받아 정리되게 한다.
+   */
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
 }
 
 /*
