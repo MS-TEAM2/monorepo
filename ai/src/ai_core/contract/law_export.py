@@ -1,6 +1,8 @@
 """대조한 법령 자료를 색인 입력 파일로 합친다(SCRUM-233).
 
 실행: `uv run python -m ai_core.contract.law_export <PDF 폴더> <본문 HTML 폴더>`
+먼저 `law_collect`를 실행해 7일 안의 `articles.jsonl`이 있어야 한다. 색인할 조문이 API 현행본과
+다르면 아무 파일도 만들지 않는다(`law_current.py`).
 
 - `law_articles.jsonl`: SCRUM-234의 적재 형식(조문 하나가 한 줄). `law_scope.csv`의 1·2단계
   조문만 담는다. 하나라도 대조 전이거나 빠지면 아무 파일도 만들지 않는다.
@@ -23,7 +25,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ai_core.contract import law_annex, law_case, law_pdf, law_supplement
+from ai_core.contract import law_annex, law_case, law_current, law_pdf, law_supplement
 from ai_core.contract.law_collect import DEFAULT_OUT, HERE, load_targets
 
 CAUTIONS_PATH = HERE / "law_cautions.csv"
@@ -150,7 +152,9 @@ def _supplement_rows(html_dir: Path) -> list[dict]:
     return rows
 
 
-def export(pdf_dir: Path, html_dir: Path, checked_on: date) -> dict[str, list[dict]]:
+def export(
+    pdf_dir: Path, html_dir: Path, checked_on: date, api_path: Path
+) -> dict[str, list[dict]]:
     candidates, _, _, report = law_pdf.extract(
         law_pdf.read_pdfs(pdf_dir),
         load_targets(),
@@ -168,9 +172,19 @@ def export(pdf_dir: Path, html_dir: Path, checked_on: date) -> dict[str, list[di
         raise ExportError(str(exc)) from None
     with CAUTIONS_PATH.open(encoding="utf-8") as f:
         cautions = list(csv.DictReader(f))
-    articles, conditions = build_articles(
-        law_supplement.scoped_articles(INDEX_TIERS), candidates, links, cautions
-    )
+    scope = law_supplement.scoped_articles(INDEX_TIERS)
+    wanted = [(law, article) for law, articles in scope.items() for article in articles]
+    try:
+        rows = law_current.current_rows(
+            wanted,
+            candidates,
+            law_current.load_api(api_path),
+            law_current.load_overrides(),
+            checked_on,
+        )
+    except law_current.CurrencyError as exc:
+        raise ExportError(str(exc)) from None
+    articles, conditions = build_articles(scope, rows, links, cautions)
     extras = build_extras(
         law_case.build(pdf_dir, checked_on)[1],
         law_annex.build(pdf_dir, checked_on)[1],
@@ -200,10 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("pdf_dir", type=Path)
     parser.add_argument("html_dir", type=Path)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT / "index")
+    parser.add_argument("--api", type=Path, default=DEFAULT_OUT / "articles.jsonl")
     args = parser.parse_args(argv)
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
     try:
-        outputs = export(args.pdf_dir, args.html_dir, today)
+        outputs = export(args.pdf_dir, args.html_dir, today, args.api)
     except (ExportError, OSError) as exc:
         print(f"색인 파일을 만들지 않았습니다: {exc}", file=sys.stderr)
         return 1

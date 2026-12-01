@@ -29,3 +29,16 @@ def test_excluded_articles_are_not_in_scope():
     }
     assert not scoped & excluded
     assert not {law for law, _ in scoped} & {"이자제한법", "주택임대차보호법"}
+
+
+def test_every_indexed_article_is_an_api_target():
+    """색인 조문이 API 수집 대상에서 빠지면 API 본문과 비교할 수 없다."""
+    targets = {t.law_name: t for t in lc.load_targets()}
+    with (lc.HERE / "law_scope.csv").open(encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["tier"] in ("1", "2")]
+
+    for row in rows:
+        number, _, branch = row["article"].partition("조")
+        assert targets[row["law_name"]].wants(int(number), int(branch.removeprefix("의") or 0)), (
+            f"{row['law_name']} {row['article']}"
+        )
