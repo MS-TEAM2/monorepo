@@ -383,7 +383,7 @@ export function DiagnosisInputScreen() {
             <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
               이 값으로 진단할까요?
             </AlertDialogTitle>
-            <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft p-3 text-left text-[13px] text-warning-700 sm:text-sm">
+            <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft px-3 py-2 text-left text-[13px] text-warning-700 sm:text-sm">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>
                 <b>진단하면 입력값을 바꿀 수 없어요.</b> 다른 값으로 보려면 새로 진단해야 해요.
