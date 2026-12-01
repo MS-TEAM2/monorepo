@@ -10,6 +10,8 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ai_core.contract.extract import LlmClient
+from ai_core.contract.law_review import LawServices
 from app.config import Settings
 from app.contracts import service
 from app.contracts.service import AnalysisFile, AnalysisServices
@@ -62,6 +64,28 @@ class ContractAnalyzer:
 
 
 @asynccontextmanager
+async def open_law_services(
+    settings: Settings, credential, llm: LlmClient
+) -> AsyncIterator[LawServices | None]:
+    """법령 검색 설정이 모두 있으면 클라이언트를 연다. 아니면 None이고 법령 확인만 끈다."""
+    if not service.law_search_configured():
+        yield None
+        return
+
+    from ai_core.contract.law_search_azure import AzureEmbeddingClient, AzureLawIndex
+
+    async with (
+        AzureEmbeddingClient(
+            settings.azure_openai_endpoint, settings.azure_openai_embedding_deployment, credential
+        ) as embedder,
+        AzureLawIndex(
+            settings.azure_search_endpoint, settings.azure_search_index, credential
+        ) as searcher,
+    ):
+        yield LawServices(embedder=embedder, searcher=searcher, llm=llm)
+
+
+@asynccontextmanager
 async def open_contract_analyzer(
     settings: Settings,
     session_factory: async_sessionmaker[AsyncSession] | None,
@@ -90,16 +114,17 @@ async def open_contract_analyzer(
                 settings.azure_openai_endpoint, settings.azure_openai_deployment, credential
             ) as llm,
         ):
-            analyzer = ContractAnalyzer(
-                session_factory,
-                store,
-                AnalysisServices(ocr=ocr, detector=detector, llm=llm),
-                settings.contract_analysis_concurrency,
-            )
-            try:
-                yield analyzer
-            finally:
-                await analyzer.close()
+            async with open_law_services(settings, credential, llm) as laws:
+                analyzer = ContractAnalyzer(
+                    session_factory,
+                    store,
+                    AnalysisServices(ocr=ocr, detector=detector, llm=llm, laws=laws),
+                    settings.contract_analysis_concurrency,
+                )
+                try:
+                    yield analyzer
+                finally:
+                    await analyzer.close()
 
 
 def get_contract_analyzer(request: Request) -> ContractAnalyzer | None:

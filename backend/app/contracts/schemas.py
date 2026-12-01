@@ -37,6 +37,7 @@ TermKey = Literal[
 ]
 RuleId = Literal["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]
 Severity = Literal["high", "medium", "low"]
+LawCheckStatus = Literal["ok", "failed"]
 
 
 class EarlyTerminationValue(BaseModel):
@@ -114,6 +115,38 @@ class ContractFinding(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
+class ContractLawCitation(BaseModel):
+    """추가 확인 항목의 근거 조문. 분석할 때 검색한 조문의 값이다."""
+
+    law_name: str
+    article_no: str = Field(description="'10' 또는 '19의2' 형식")
+    title: str
+    effective_on: date
+    source_url: str
+
+
+class ContractAdditionalCheck(BaseModel):
+    """R01–R08 밖의 `추가 확인 항목`. rule_id와 중요도가 없다."""
+
+    id: UUID
+    page_no: int
+    evidence_text: str = Field(description="마스킹한 원문")
+    reason: str
+    check_points: list[str]
+    question: str = Field(description="중개사에게 물을 질문")
+    laws: list[ContractLawCitation] = Field(
+        min_length=1,
+        description="검색 결과에 있던 조문. 그 조항에 적용된다는 뜻은 아니다",
+    )
+
+
+class ContractLawCheck(BaseModel):
+    """R01–R08 밖 조항의 법령 확인 결과. failed는 확인하지 못했다는 뜻이라 '항목 없음'과 다르다."""
+
+    status: LawCheckStatus
+    items: list[ContractAdditionalCheck] = Field(description="failed면 빈 배열")
+
+
 # 아래 네 모델은 계약 반영(A18) 응답 형식이다. A16의 application이 같은 형식을 쓴다.
 class ContractProfitSnapshot(BaseModel):
     monthly_rent: int = Field(description="부가세를 뺀 공급가")
@@ -162,6 +195,9 @@ class ContractDetailResponse(BaseModel):
     original_deleted: bool
     terms: list[ContractTerm]
     findings: list[ContractFinding]
+    law_check: ContractLawCheck | None = Field(
+        description="법령 확인을 실행하지 않았거나 분석 전·실패면 null"
+    )
     application: ContractApplication | None = Field(description="가장 최근 계약 반영 결과")
     error_code: ContractErrorCode | None
     created_at: datetime

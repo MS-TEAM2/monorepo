@@ -51,6 +51,7 @@ TABLES = {
     "contract_files",
     "contract_terms",
     "contract_findings",
+    "contract_additional_checks",
 }
 LOGIN_TABLES = {"users", "login_attempts", "sessions"}
 DIAGNOSIS_TABLES = {"model_versions", "diagnoses", "simulations"}
@@ -61,6 +62,7 @@ CONTRACT_TABLES = {
     "contract_files",
     "contract_terms",
     "contract_findings",
+    "contract_additional_checks",
 }
 
 
@@ -114,13 +116,17 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0008은 법령 확인 테이블과 contracts의 컬럼 하나를 더한다.
+    alembic(database_url, "downgrade", "0007")
+    assert table_names(engine) == TABLES - {"contract_additional_checks"}
+    assert "law_check_status" not in {c["name"] for c in inspect(engine).get_columns("contracts")}
     # 0007은 위험 규칙 기준 데이터만 넣는다.
     alembic(database_url, "downgrade", "0006")
-    assert table_names(engine) == TABLES
+    assert table_names(engine) == TABLES - {"contract_additional_checks"}
     assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [0]
     # 0006은 컬럼 제약만 바꾼다.
     alembic(database_url, "downgrade", "0005")
-    assert table_names(engine) == TABLES
+    assert table_names(engine) == TABLES - {"contract_additional_checks"}
     # 리비전마다 그 리비전의 테이블만 사라지고 이전 리비전의 테이블은 남는다.
     alembic(database_url, "downgrade", "0004")
     assert table_names(engine) == TABLES - CONTRACT_TABLES
@@ -193,6 +199,7 @@ def test_indexes(engine):
         "ix_contracts_user_id_created_at_id": "(user_id, created_at DESC, id DESC)",
         "ix_contract_files_contract_id": "(contract_id)",
         "ix_contract_findings_contract_id": "(contract_id)",
+        "ix_contract_additional_checks_contract_id": "(contract_id)",
     }
     for name, definition in expected.items():
         assert definition in indexes.get(name, ""), name
@@ -834,6 +841,7 @@ def test_contract_tables_have_only_agreed_columns(engine):
             "consented_at",
             "original_deleted_at",
             "error_code",
+            "law_check_status",
             "created_at",
             "updated_at",
             "expires_at",
@@ -857,6 +865,17 @@ def test_contract_tables_have_only_agreed_columns(engine):
             "page_no",
             "confidence",
             "confirmed_at",
+        },
+        "contract_additional_checks": {
+            "id",
+            "contract_id",
+            "page_no",
+            "line_no",
+            "evidence_text",
+            "reason",
+            "check_points",
+            "question",
+            "laws",
         },
         "contract_findings": {
             "id",
@@ -994,6 +1013,16 @@ def test_analyzed_contract_requires_deleted_original(db, status):
 def test_contract_rejects_invalid_values(db, values):
     with pytest.raises(IntegrityError, match="ck_contracts"):
         add_contract(db, add_user(db), **values)
+
+
+def test_contract_rejects_unknown_law_check_status(db):
+    contract_id = add_contract(db, add_user(db))
+
+    with pytest.raises(IntegrityError, match="ck_contracts_law_check_status"):
+        db.execute(
+            text("UPDATE contracts SET law_check_status = 'skipped' WHERE id = :id"),
+            {"id": contract_id},
+        )
 
 
 def test_contract_accepts_failed_with_error_code(db):

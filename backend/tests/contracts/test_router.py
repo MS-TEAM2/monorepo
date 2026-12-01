@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.auth import service as auth_service
 from app.contracts import service
@@ -100,11 +101,36 @@ DETAIL_EXAMPLE = {
             "confidence": 0.88,
         }
     ],
+    "law_check": None,
     "application": None,
     "error_code": None,
     "created_at": "2026-11-25T00:00:00Z",
     "expires_at": "2026-12-25T00:00:00Z",
     "notice": "법률 자문이 아닌 검토 보조입니다",
+}
+
+# API 명세서 A16 `law_check` 예시
+LAW_CHECK_EXAMPLE = {
+    "status": "ok",
+    "items": [
+        {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "page_no": 2,
+            "evidence_text": "임대인은 언제든지 점포에 들어올 수 있다",
+            "reason": "검색한 법령과 함께 계약 전에 확인해 볼 조항입니다.",
+            "check_points": ["이 조항이 실제로 뜻하는 범위와 조건"],
+            "question": "이 조항은 어떤 경우에 적용되나요?",
+            "laws": [
+                {
+                    "law_name": "예시 임대차법",
+                    "article_no": "19의2",
+                    "title": "예시 제목",
+                    "effective_on": "2025-01-01",
+                    "source_url": "https://law.example.test/19",
+                }
+            ],
+        }
+    ],
 }
 
 # API 명세서 A18 응답 예시. A16의 application이 같은 형식이다.
@@ -331,13 +357,14 @@ def test_upload_is_documented_as_multipart():
                 "original_deleted",
                 "terms",
                 "findings",
+                "law_check",
                 "application",
                 "error_code",
                 "created_at",
                 "expires_at",
                 "notice",
             },
-            {"diagnosis_id", "step", "application", "error_code"},
+            {"diagnosis_id", "step", "law_check", "application", "error_code"},
         ),
         (
             "ContractTerm",
@@ -500,6 +527,22 @@ def test_spec_example_fits_detail_response(application, diagnosis_id):
     model = contract_model("ContractDetailResponse").model_validate(example)
 
     assert model.model_dump(mode="json") == example
+
+
+@pytest.mark.parametrize("law_check", [LAW_CHECK_EXAMPLE, {"status": "failed", "items": []}, None])
+def test_law_check_example_fits_detail_response(law_check):
+    example = {**DETAIL_EXAMPLE, "law_check": law_check}
+
+    model = contract_model("ContractDetailResponse").model_validate(example)
+
+    assert model.model_dump(mode="json") == example
+
+
+def test_additional_check_without_law_is_rejected():
+    item = {**LAW_CHECK_EXAMPLE["items"][0], "laws": []}
+
+    with pytest.raises(ValidationError):
+        contract_model("ContractAdditionalCheck").model_validate(item)
 
 
 def test_spec_example_fits_accepted_response():
@@ -678,6 +721,40 @@ def test_upload_errors_do_not_echo_file_name_or_content(client, signed_in, uploa
     for text in ("계약서-홍길동", "example", "x" * 101):
         assert text not in response.text
         assert text not in caplog.text
+
+
+LAW_CHECK_ITEM = LAW_CHECK_EXAMPLE["items"][0]
+
+
+@pytest.mark.parametrize(
+    "law_check",
+    [
+        # 근거 조문이 있는 추가 확인 항목
+        LAW_CHECK_EXAMPLE,
+        # 근거 조문이 여러 개
+        {
+            "status": "ok",
+            "items": [{**LAW_CHECK_ITEM, "laws": LAW_CHECK_ITEM["laws"] * 2}],
+        },
+        # 근거를 찾은 항목 없음, 검색 실패, 실행하지 않음
+        {"status": "ok", "items": []},
+        {"status": "failed", "items": []},
+        None,
+    ],
+    ids=["one-law", "many-laws", "no-items", "search-failed", "not-run"],
+)
+def test_read_returns_law_check(client, signed_in, monkeypatch, law_check):
+    example = {**DETAIL_EXAMPLE, "law_check": law_check}
+
+    async def fake(*args):
+        return contract_model("ContractDetailResponse").model_validate(example)
+
+    monkeypatch.setattr(service, "get_contract", fake)
+
+    response = client.get(DETAIL, headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == example
 
 
 def test_read_reaches_the_service(client, signed_in, reached):

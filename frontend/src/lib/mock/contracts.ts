@@ -136,6 +136,7 @@ export function sampleContractDetail(): ContractDetail {
       };
     }),
     findings: sampleFindings(),
+    law_check: null,
     application: null,
     error_code: null,
     created_at: "2026-11-30T00:00:00Z",

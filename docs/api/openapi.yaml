@@ -1782,6 +1782,49 @@ components:
       - status
       - step
       title: ContractAcceptedResponse
+    ContractAdditionalCheck:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        page_no:
+          type: integer
+          title: Page No
+        evidence_text:
+          type: string
+          title: Evidence Text
+          description: 마스킹한 원문
+        reason:
+          type: string
+          title: Reason
+        check_points:
+          items:
+            type: string
+          type: array
+          title: Check Points
+        question:
+          type: string
+          title: Question
+          description: 중개사에게 물을 질문
+        laws:
+          items:
+            $ref: '#/components/schemas/ContractLawCitation'
+          type: array
+          minItems: 1
+          title: Laws
+          description: 검색 결과에 있던 조문. 그 조항에 적용된다는 뜻은 아니다
+      type: object
+      required:
+      - id
+      - page_no
+      - evidence_text
+      - reason
+      - check_points
+      - question
+      - laws
+      title: ContractAdditionalCheck
+      description: R01–R08 밖의 `추가 확인 항목`. rule_id와 중요도가 없다.
     ContractApplication:
       properties:
         before:
@@ -1926,6 +1969,11 @@ components:
             $ref: '#/components/schemas/ContractFinding'
           type: array
           title: Findings
+        law_check:
+          anyOf:
+          - $ref: '#/components/schemas/ContractLawCheck'
+          - type: 'null'
+          description: 법령 확인을 실행하지 않았거나 분석 전·실패면 null
         application:
           anyOf:
           - $ref: '#/components/schemas/ContractApplication'
@@ -1966,6 +2014,7 @@ components:
       - original_deleted
       - terms
       - findings
+      - law_check
       - application
       - error_code
       - created_at
@@ -2135,6 +2184,54 @@ components:
       - effective_on
       - checked_at
       title: ContractLaw
+    ContractLawCheck:
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - failed
+          title: Status
+        items:
+          items:
+            $ref: '#/components/schemas/ContractAdditionalCheck'
+          type: array
+          title: Items
+          description: failed면 빈 배열
+      type: object
+      required:
+      - status
+      - items
+      title: ContractLawCheck
+      description: R01–R08 밖 조항의 법령 확인 결과. failed는 확인하지 못했다는 뜻이라 '항목 없음'과 다르다.
+    ContractLawCitation:
+      properties:
+        law_name:
+          type: string
+          title: Law Name
+        article_no:
+          type: string
+          title: Article No
+          description: '''10'' 또는 ''19의2'' 형식'
+        title:
+          type: string
+          title: Title
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+        source_url:
+          type: string
+          title: Source Url
+      type: object
+      required:
+      - law_name
+      - article_no
+      - title
+      - effective_on
+      - source_url
+      title: ContractLawCitation
+      description: 추가 확인 항목의 근거 조문. 분석할 때 검색한 조문의 값이다.
     ContractListDiagnosis:
       properties:
         id:

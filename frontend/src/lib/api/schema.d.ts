@@ -571,6 +571,38 @@ export interface components {
              */
             step: "ocr" | "masking" | "analysis" | "deletion";
         };
+        /**
+         * ContractAdditionalCheck
+         * @description R01–R08 밖의 `추가 확인 항목`. rule_id와 중요도가 없다.
+         */
+        ContractAdditionalCheck: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Page No */
+            page_no: number;
+            /**
+             * Evidence Text
+             * @description 마스킹한 원문
+             */
+            evidence_text: string;
+            /** Reason */
+            reason: string;
+            /** Check Points */
+            check_points: string[];
+            /**
+             * Question
+             * @description 중개사에게 물을 질문
+             */
+            question: string;
+            /**
+             * Laws
+             * @description 검색 결과에 있던 조문. 그 조항에 적용된다는 뜻은 아니다
+             */
+            laws: components["schemas"]["ContractLawCitation"][];
+        };
         /** ContractApplication */
         ContractApplication: {
             before: components["schemas"]["ContractProfitSnapshot"];
@@ -662,6 +694,8 @@ export interface components {
             terms: components["schemas"]["ContractTerm"][];
             /** Findings */
             findings: components["schemas"]["ContractFinding"][];
+            /** @description 법령 확인을 실행하지 않았거나 분석 전·실패면 null */
+            law_check: components["schemas"]["ContractLawCheck"] | null;
             /** @description 가장 최근 계약 반영 결과 */
             application: components["schemas"]["ContractApplication"] | null;
             /** Error Code */
@@ -777,6 +811,44 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+        };
+        /**
+         * ContractLawCheck
+         * @description R01–R08 밖 조항의 법령 확인 결과. failed는 확인하지 못했다는 뜻이라 '항목 없음'과 다르다.
+         */
+        ContractLawCheck: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "failed";
+            /**
+             * Items
+             * @description failed면 빈 배열
+             */
+            items: components["schemas"]["ContractAdditionalCheck"][];
+        };
+        /**
+         * ContractLawCitation
+         * @description 추가 확인 항목의 근거 조문. 분석할 때 검색한 조문의 값이다.
+         */
+        ContractLawCitation: {
+            /** Law Name */
+            law_name: string;
+            /**
+             * Article No
+             * @description '10' 또는 '19의2' 형식
+             */
+            article_no: string;
+            /** Title */
+            title: string;
+            /**
+             * Effective On
+             * Format: date
+             */
+            effective_on: string;
+            /** Source Url */
+            source_url: string;
         };
         /**
          * ContractListDiagnosis

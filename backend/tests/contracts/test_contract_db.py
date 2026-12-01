@@ -18,8 +18,10 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from ai_core.contract import extract
+from ai_core.contract import extract, law_review
 from ai_core.contract.extract_fake import FakeLlmClient
+from ai_core.contract.law_search import LawArticle, LawHit
+from ai_core.contract.law_search_fake import FakeEmbedder, FakeLawSearcher
 from ai_core.contract.ocr import OcrPage
 from ai_core.contract.ocr_fake import FakeOcrClient
 from ai_core.contract.pii_detect import PiiDetectionError
@@ -1651,3 +1653,120 @@ def test_list_pages_without_gaps_when_created_at_ties(database_url, limit):
     assert seen == expected
     # 마지막 쪽이 꽉 차도 빈 쪽을 하나 더 만들지 않는다.
     assert sizes == [min(limit, 5 - start) for start in range(0, 5, limit)]
+
+
+# 법령 확인 (SCRUM-237). 검색·임베딩·LLM은 가짜라 실제 검색 품질을 확인한 것이 아니다.
+
+# R02가 찾는 3번 줄 뒤에 R01–R08 밖의 가짜 조항을 둔다.
+LAW_LINES = (*LINES, "임대인은 언제든지 점포에 들어올 수 있다", "임차인은 간판을 달 수 없다")
+
+
+def law_article(number: str) -> LawArticle:
+    return LawArticle(
+        law_name="예시 임대차법",
+        article_no=number,
+        title=f"예시 제목 {number}",
+        text="예시 조문",
+        effective_date="2025-01-01",
+        source_url=f"https://law.example.test/{number}",
+        checked_on="2026-12-01",
+    )
+
+
+def law_services(items, *, search_error=None):
+    """services()에 법령 확인을 더한다. items는 법령 판단 LLM의 가짜 응답이다."""
+    base = fake_llm()
+
+    def answer(system, user):
+        if system == law_review.SYSTEM_PROMPT:
+            return json.dumps({"items": items})
+        return base.answer(system, user)
+
+    llm = FakeLlmClient(answer)
+    hits = [LawHit(law_article(number), 1.0) for number in ("10", "19의2")]
+    searcher = FakeLawSearcher(
+        {"원상복구": hits[:1], "들어올": hits, "간판": hits[1:]}, error=search_error
+    )
+    return service.AnalysisServices(
+        ocr=FakeOcrClient((OcrPage(1, LAW_LINES, 0.99),)),
+        detector=FakeDetector(),
+        llm=llm,
+        laws=law_review.LawServices(embedder=FakeEmbedder(), searcher=searcher, llm=llm),
+    )
+
+
+def analyzed_detail(url, tmp_path, used):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(url, store)
+    analyze(url, store, contract_id, files, used)
+    return contract_id, get(url, contract_id)
+
+
+def test_law_check_saves_additional_checks_with_laws(database_url, tmp_path, caplog):
+    items = [
+        # 뒤의 줄을 먼저 답해도 쪽·줄 순서로 준다.
+        {"page": 1, "line": 5, "laws": ["A2"]},
+        {"page": 1, "line": 4, "laws": ["A1", "A2"]},
+        # R01–R08이 찾은 줄은 추가 확인 항목에서 빠진다.
+        {"page": 1, "line": 3, "laws": ["A1"]},
+        # 근거 조문이 없는 항목은 버린다.
+        {"page": 1, "line": 2, "laws": []},
+    ]
+
+    contract_id, detail = analyzed_detail(database_url, tmp_path, law_services(items))
+
+    assert detail.status == "needs_review"
+    assert [f.rule_id for f in detail.findings] == ["R02"]
+    assert detail.law_check.status == "ok"
+    first, second = detail.law_check.items
+    assert (first.page_no, first.evidence_text) == (1, LAW_LINES[3])
+    assert second.evidence_text == LAW_LINES[4]
+    assert (first.reason, first.check_points, first.question) == (
+        law_review.REASON,
+        list(law_review.CHECK_POINTS),
+        law_review.QUESTION,
+    )
+    assert [law.article_no for law in first.laws] == ["10", "19의2"]
+    law = first.laws[0]
+    assert (law.law_name, law.title, law.effective_on.isoformat(), law.source_url) == (
+        "예시 임대차법",
+        "예시 제목 10",
+        "2025-01-01",
+        "https://law.example.test/10",
+    )
+    for secret in LAW_LINES[1:]:
+        assert secret not in caplog.text
+
+    execute(database_url, "DELETE FROM contract_files WHERE contract_id = :id", id=contract_id)
+    execute(database_url, "DELETE FROM contracts WHERE id = :id", id=contract_id)
+    assert execute(database_url, "SELECT id FROM contract_additional_checks") == []
+
+
+@pytest.mark.parametrize(
+    ("used", "status"),
+    [
+        (lambda: law_services([]), "ok"),
+        (lambda: law_services([], search_error=ConnectionError("가짜 검색 실패")), "failed"),
+    ],
+)
+def test_law_check_without_items_keeps_analysis(database_url, tmp_path, used, status):
+    _, detail = analyzed_detail(database_url, tmp_path, used())
+
+    # 검색에 실패해도 R01–R08 결과로 분석은 성공한다.
+    assert (detail.status, detail.error_code) == ("needs_review", None)
+    assert [f.rule_id for f in detail.findings] == ["R02"]
+    assert (detail.law_check.status, detail.law_check.items) == (status, [])
+
+
+def test_analysis_without_law_search_has_no_law_check(database_url, tmp_path):
+    _, detail = analyzed_detail(database_url, tmp_path, services())
+
+    assert (detail.status, detail.law_check) == ("needs_review", None)
+
+
+@pytest.mark.parametrize("status", ["processing", "failed", "needs_review"])
+def test_contract_without_saved_law_check_returns_null(database_url, status):
+    # needs_review는 법령 확인이 생기기 전에 분석한 계약이다.
+    contract_id = add_contract(database_url, status=status)
+
+    assert get(database_url, contract_id).law_check is None
