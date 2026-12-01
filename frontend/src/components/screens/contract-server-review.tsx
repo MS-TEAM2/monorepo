@@ -13,6 +13,7 @@ import {
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
 import { ContractPreview } from "@/components/screens/contract-preview";
+import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
@@ -37,13 +38,15 @@ export function ContractServerReview({
   files,
   onShowExample,
   onUploadNew,
+  onReupload,
 }: ReviewActions & {
+  onReupload: AnalysisActions["onReupload"];
   /** 주소의 `id` 형식이 틀리면 null */
   contractId: string | null;
   /** 이 브라우저에서 방금 올린 파일. 새로고침하면 비어 있다 */
   files: readonly File[];
 }) {
-  const { current, retry } = useContractDetail(contractId);
+  const { current, retry, poll, checkNow } = useContractDetail(contractId);
 
   if (!contractId) {
     return (
@@ -67,23 +70,8 @@ export function ContractServerReview({
     return <ContractLoadView failure={current.failure} onRetry={retry} {...{ onShowExample, onUploadNew }} />;
   }
   const { detail } = current;
-  if (detail.status === "processing") {
-    return (
-      <ContractFrame {...REVIEW_FRAME}>
-        <ContractNotice title="아직 분석 중이에요" description="잠시 후 다시 확인해 주세요.">
-          <ContractAction onClick={retry}>다시 확인</ContractAction>
-        </ContractNotice>
-      </ContractFrame>
-    );
-  }
-  if (detail.status === "failed") {
-    return (
-      <ContractFrame {...REVIEW_FRAME}>
-        <ContractNotice title="분석에 실패했어요" description="계약서를 다시 올려 주세요.">
-          <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>
-        </ContractNotice>
-      </ContractFrame>
-    );
+  if (detail.status === "processing" || detail.status === "failed") {
+    return <ContractAnalysisStatus {...{ detail, poll, onReupload }} onCheck={checkNow} />;
   }
   return <ContractServerTerms key={detail.id} detail={detail} files={files} onUploadNew={onUploadNew} />;
 }

@@ -20,6 +20,7 @@ import {
   type ExitForm,
 } from "@/lib/contract-apply";
 import { applyFailure } from "@/lib/contract-failure";
+import { IDLE_POLL } from "@/lib/contract-progress";
 import { buildTermsRequest } from "@/lib/contract-terms";
 import { estimateLoss, type LossInput } from "@/lib/mock/contract-apply";
 import {
@@ -272,7 +273,15 @@ describe("A18 실패 처리", () => {
 
 describe("S08 화면 상태", () => {
   const content = (detail: ContractDetail) =>
-    render(createElement(ContractResultContent, { detail, onReload: vi.fn(), onUploadNew: vi.fn() }));
+    render(
+      createElement(ContractResultContent, {
+        detail,
+        poll: IDLE_POLL,
+        onCheck: vi.fn(),
+        onReupload: vi.fn(),
+        onUploadNew: vi.fn(),
+      }),
+    );
   const stored = () => mock<ContractDetail>("GET", detailPath(SAMPLE_CONTRACT_ID));
 
   it("확인 전 계약은 조건 확인으로 안내하고 계산하지 않는다", () => {
@@ -337,9 +346,12 @@ describe("S08 화면 상태", () => {
     expect(html).not.toContain("중개사에게 물어볼 질문");
   });
 
-  it("분석 중·실패한 계약은 상태를 알린다", () => {
-    expect(content({ ...sampleContractDetail(), status: "processing" })).toContain("아직 분석 중이에요");
-    expect(content({ ...sampleContractDetail(), status: "failed" })).toContain("분석에 실패했어요");
+  it("분석 중·실패한 계약은 S07 과 같은 진행·실패 화면을 보여 준다", () => {
+    const processing = content({ ...sampleContractDetail(), status: "processing", step: "masking" });
+    const failed = content({ ...sampleContractDetail(), status: "failed", error_code: "unreadable" });
+
+    expectInOrder(processing, ["계약서를 분석하고 있어요", "개인정보 가리기 단계예요"]);
+    expectInOrder(failed, ["분석에 실패했어요", "계약서의 글자를 읽지 못했어요", "다시 올리기"]);
   });
 });
 
