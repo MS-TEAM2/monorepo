@@ -65,7 +65,7 @@ az containerapp show -n ${PREFIX}-api -g $RG --query properties.configuration.in
   - API 관리 ID(`id-jjcs-api`)에는 `Search Index Data Reader`와 `Cognitive Services OpenAI User`가 필요하다. 조문을 적재하는 계정에는 `Search Index Data Contributor`가 필요하고, 색인을 만들거나 바꾸려면 `Search Service Contributor`도 필요하다.
   - API에는 검색 API 키를 넣지 않는다.
   - 2026-12-01에 `az containerapp exec -n ca-jjcs-api -g rg-jjcs-prod-krc --command sh`로 컨테이너에 들어가 `AzureEmbeddingClient`와 `AzureLawIndex.search`를 한 번씩 불러, API 관리 ID의 키 없는 호출을 확인했다. 검색어는 계약서 글이 아닌 일반 문구를 쓴다.
-  - API 코드는 아직 법령 검색을 부르지 않는다. 변수를 넣어도 법령 확인은 켜지지 않는다(연결은 SCRUM-237).
+  - 법령 확인은 계약서 분석이 켜져 있고 법령 검색 변수 3개(`AZURE_SEARCH_ENDPOINT`·`AZURE_SEARCH_INDEX`·`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`)가 모두 있을 때만 실행한다(SCRUM-237). 하나라도 없으면 이 확인만 끄고 A16의 `law_check`는 null이다. 배포할 때는 마이그레이션 `0008`을 새 코드보다 먼저 적용한다.
 
 ## 3. DB — PostgreSQL Flexible Server (B1MS, 32GB)
 

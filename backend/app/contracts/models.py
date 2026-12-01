@@ -42,6 +42,7 @@ TERM_KEYS = (
     "'end_date', 'annual_increase_rate', 'early_termination', 'restoration'"
 )
 SEVERITIES = "'high', 'medium', 'low'"
+LAW_CHECK_STATUSES = "'ok', 'failed'"
 
 
 class LawArticle(Base):
@@ -79,6 +80,7 @@ class Contract(Base):
         CheckConstraint(f"step IN ({CONTRACT_STEPS})", name="step"),
         CheckConstraint(f"error_code IN ({CONTRACT_ERRORS})", name="error_code"),
         CheckConstraint("page_count BETWEEN 1 AND 10", name="page_count"),
+        CheckConstraint(f"law_check_status IN ({LAW_CHECK_STATUSES})", name="law_check_status"),
         # 분석이 끝난 계약은 원본과 OCR 보관분을 지운 뒤여야 한다.
         CheckConstraint(
             "status NOT IN ('needs_review', 'confirmed') OR original_deleted_at IS NOT NULL",
@@ -119,6 +121,8 @@ class Contract(Base):
     # 모든 파일의 Blob과 OCR 보관분 삭제를 확인한 시각
     original_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(Text)
+    # R01–R08 밖 조항의 법령 확인. 실행하지 않았으면 NULL이다.
+    law_check_status: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # 단계가 바뀔 때마다 갱신한다. 10분 초과 작업 판정에 쓴다.
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -190,3 +194,25 @@ class ContractFinding(Base):
     # 중개사에게 물을 질문
     question: Mapped[str] = mapped_column(Text)
     confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+
+
+class ContractAdditionalCheck(Base):
+    """R01–R08 밖의 `추가 확인 항목`. rule_id가 없어 contract_findings와 나눠 저장한다."""
+
+    __tablename__ = "contract_additional_checks"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    contract_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("contracts.id", ondelete="CASCADE"), index=True
+    )
+    page_no: Mapped[int] = mapped_column(SmallInteger)
+    # 같은 쪽 안의 순서. 응답에는 담지 않는다.
+    line_no: Mapped[int] = mapped_column(SmallInteger)
+    # 마스킹한 원문
+    evidence_text: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    check_points: Mapped[list[str]] = mapped_column(JSONB)
+    # 중개사에게 물을 질문
+    question: Mapped[str] = mapped_column(Text)
+    # 분석할 때 검색한 근거 조문. 색인이 바뀌어도 당시 값을 보여 준다.
+    laws: Mapped[list[dict[str, str]]] = mapped_column(JSONB)

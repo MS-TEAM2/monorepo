@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ai_core.contract.extract import LlmClient, Term
+from ai_core.contract.law_review import AdditionalCheck, LawServices
 from ai_core.contract.ocr import OcrClient
 from ai_core.contract.pii_detect import PiiDetector
 from ai_core.contract.risk import Finding
@@ -30,6 +31,7 @@ from app.contracts import models
 from app.contracts.calculations import MAX_PAGES, FileProblem, InspectedFile, inspect_files
 from app.contracts.schemas import (
     ContractAcceptedResponse,
+    ContractAdditionalCheck,
     ContractApplication,
     ContractApplyExit,
     ContractApplyRequest,
@@ -38,6 +40,8 @@ from app.contracts.schemas import (
     ContractExit,
     ContractFinding,
     ContractLaw,
+    ContractLawCheck,
+    ContractLawCitation,
     ContractListDiagnosis,
     ContractListItem,
     ContractListResponse,
@@ -137,6 +141,17 @@ def analysis_configured() -> bool:
             settings.azure_language_endpoint,
             settings.azure_openai_endpoint,
             settings.azure_openai_deployment,
+        )
+    )
+
+
+def law_search_configured() -> bool:
+    """법령 검색 설정이 모두 있어야 R01–R08 밖 조항을 확인한다."""
+    return all(
+        (
+            settings.azure_search_endpoint,
+            settings.azure_search_index,
+            settings.azure_openai_embedding_deployment,
         )
     )
 
@@ -635,6 +650,35 @@ async def _findings(db: AsyncSession, contract_id: uuid.UUID) -> list[ContractFi
     ]
 
 
+async def _law_check(db: AsyncSession, contract: models.Contract) -> ContractLawCheck | None:
+    """R01–R08 밖 조항의 법령 확인. 실행하지 않은 계약은 None이다."""
+    if contract.law_check_status is None:
+        return None
+    check = models.ContractAdditionalCheck
+    rows = (
+        await db.scalars(
+            select(check)
+            .where(check.contract_id == contract.id)
+            .order_by(check.page_no, check.line_no, check.id)
+        )
+    ).all()
+    return ContractLawCheck(
+        status=contract.law_check_status,
+        items=[
+            ContractAdditionalCheck(
+                id=row.id,
+                page_no=row.page_no,
+                evidence_text=row.evidence_text,
+                reason=row.reason,
+                check_points=row.check_points,
+                question=row.question,
+                laws=[ContractLawCitation(**law) for law in row.laws],
+            )
+            for row in rows
+        ],
+    )
+
+
 async def _application(db: AsyncSession, contract_id: uuid.UUID) -> ContractApplication | None:
     """가장 최근의 계약 반영 계산(A18). 저장 형식은 테이블 정의서 11장을 따른다."""
     simulation = (
@@ -671,6 +715,7 @@ async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetail
         # 처리 중과 실패에는 빈 배열이다.
         terms=await _terms(db, contract.id) if analyzed else [],
         findings=await _findings(db, contract.id) if analyzed else [],
+        law_check=await _law_check(db, contract) if analyzed else None,
         # 비교에는 진단 입력이 들어 있어, 진단을 볼 수 없으면 삭제 전이라도 주지 않는다.
         application=None if diagnosis_id is None else await _application(db, contract.id),
         error_code=contract.error_code,
@@ -1116,6 +1161,8 @@ class AnalysisServices:
     ocr: OcrClient
     detector: PiiDetector
     llm: LlmClient
+    # None이면 법령 확인을 실행하지 않는다.
+    laws: LawServices | None = None
 
 
 def _now() -> datetime:
@@ -1208,6 +1255,34 @@ def _finding_rows(contract_id: uuid.UUID, findings: list[Finding]) -> list[dict[
     ]
 
 
+def _additional_check_rows(
+    contract_id: uuid.UUID, items: tuple[AdditionalCheck, ...]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": uuid.uuid4(),
+            "contract_id": contract_id,
+            "page_no": item.page_no,
+            "line_no": item.line_no,
+            "evidence_text": item.evidence_text,
+            "reason": item.reason,
+            "check_points": list(item.check_points),
+            "question": item.question,
+            "laws": [
+                {
+                    "law_name": law.law_name,
+                    "article_no": law.article_no,
+                    "title": law.title,
+                    "effective_on": law.effective_date,
+                    "source_url": law.source_url,
+                }
+                for law in item.laws
+            ],
+        }
+        for item in items
+    ]
+
+
 async def _finish(
     session_factory: async_sessionmaker[AsyncSession],
     contract_id: uuid.UUID,
@@ -1220,6 +1295,7 @@ async def _finish(
         succeeded = analysis.error_code is None and all_deleted
         now = _now()
         status = "needs_review" if succeeded else "failed"
+        law_check = analysis.law_check if succeeded else None
         result = await db.execute(
             update(models.Contract)
             .where(models.Contract.id == contract_id, models.Contract.status == "processing")
@@ -1229,6 +1305,7 @@ async def _finish(
                 # 분석은 됐어도 원본·OCR 보관분을 지우지 못하면 확인 단계로 넘기지 않는다.
                 error_code=None if succeeded else analysis.error_code or "service_unavailable",
                 original_deleted_at=now if all_deleted else None,
+                law_check_status=None if law_check is None else law_check.status,
                 updated_at=now,
             )
         )
@@ -1242,6 +1319,11 @@ async def _finish(
             if analysis.findings:
                 await db.execute(
                     insert(models.ContractFinding), _finding_rows(contract_id, analysis.findings)
+                )
+            if law_check is not None and law_check.items:
+                await db.execute(
+                    insert(models.ContractAdditionalCheck),
+                    _additional_check_rows(contract_id, law_check.items),
                 )
         await db.commit()
         return status
@@ -1297,6 +1379,7 @@ async def run_analysis(
             on_result_id=on_result_id,
             on_deleted=on_deleted,
             on_step=set_step,
+            laws=services.laws,
         )
         await set_step("deletion")
     except AnalysisCancelled:

@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     azure_language_endpoint: str | None = None
     azure_openai_endpoint: str | None = None
     azure_openai_deployment: str | None = None
+    # 법령 검색(RAG). 아래 셋이 모두 있어야 R01–R08 밖 조항을 확인한다. 하나라도 없으면 이 확인만
+    # 끄고 나머지 분석은 그대로 한다. 임베딩 주소는 azure_openai_endpoint다.
+    azure_search_endpoint: str | None = None
+    azure_search_index: str | None = None
+    azure_openai_embedding_deployment: str | None = None
     # 동시에 도는 분석 작업 수. 측정한 값이 아니라 시작값이며 부하를 보고 조정한다.
     contract_analysis_concurrency: int = 2
 
