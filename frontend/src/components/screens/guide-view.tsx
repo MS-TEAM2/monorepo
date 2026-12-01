@@ -81,16 +81,24 @@ export function GuideView({
   onGoContract,
   onGoPolicy,
 }: GuideViewProps) {
+  // 다른 업종에서 넘어왔는데 기록에 체크한 항목이 없으면 지울 것이 없으니 넘겨받은 업종으로 새로 시작한다.
+  // 체크한 항목이 있으면 기록을 지키고, 넘겨받은 업종으로 바꿀지 안내만 한다 (SCRUM-246)
+  const otherCategory = savedRecord !== null && initialCategory !== null && initialCategory !== savedRecord.category;
+  const record = otherCategory && savedRecord.done.length === 0 ? null : savedRecord;
   // 기록이 있으면 체크리스트부터. 업종을 넘겨받았고 그 업종으로 신고 종류가 정해지면 업종 고르기를 건너뛰고 조건부터 고른다.
   // 카페·패스트푸드처럼 신고 종류를 골라야 하면 업종 단계에서 그 업종을 미리 고른 채로 시작한다
-  const [step, setStep] = useState(savedRecord ? LAST_STEP : initialCategory && reportTypeFor(initialCategory) ? 1 : 0);
+  const [step, setStep] = useState(record ? LAST_STEP : initialCategory && reportTypeFor(initialCategory) ? 1 : 0);
   const [groupIndex, setGroupIndex] = useState(0);
-  const [category, setCategory] = useState<CategoryId>(savedRecord?.category ?? initialCategory ?? "korean");
-  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(savedRecord?.reportType ?? null);
-  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(savedRecord?.conditions));
+  const [category, setCategory] = useState<CategoryId>(record?.category ?? initialCategory ?? "korean");
+  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(record?.reportType ?? null);
+  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(record?.conditions));
   // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
-  const [recordCategory, setRecordCategory] = useState<CategoryId | null>(savedRecord?.category ?? null);
-  const [doneIds, setDoneIds] = useState<readonly string[]>(savedRecord?.done ?? []);
+  const [recordCategory, setRecordCategory] = useState<CategoryId | null>(record?.category ?? null);
+  const [doneIds, setDoneIds] = useState<readonly string[]>(record?.done ?? []);
+  // 기록과 다른 업종에서 넘어왔을 때 바꿀지 안내할 업종. 닫거나 바꾸면 null
+  const [suggestedCategory, setSuggestedCategory] = useState<CategoryId | null>(
+    record && otherCategory ? initialCategory : null,
+  );
   // 기록이 있는 업종에서 다른 업종을 고르면 바로 바꾸지 않고 확인받는다
   const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(null);
   const done = useMemo(() => Object.fromEntries(doneIds.map((id) => [id, true])), [doneIds]);
@@ -164,6 +172,9 @@ export function GuideView({
     setConditions(NO_CONDITIONS);
     applyCategory(pendingCategory);
     setPendingCategory(null);
+    setSuggestedCategory(null);
+    // 체크리스트에서 바꿨으면 새 업종의 조건부터 고른다. 신고 종류를 골라야 하는 업종은 업종 단계로
+    if (step === LAST_STEP) setStep(reportTypeFor(pendingCategory) ? 1 : 0);
   };
 
   return (
@@ -172,6 +183,36 @@ export function GuideView({
 
       {/* 업종·조건은 처음 한 번만 고르므로 단계 표시는 고르는 동안만 보여 준다. 체크리스트에서는 숨긴다 */}
       {step < LAST_STEP && <StepProgress labels={STEP_LABELS} step={step} />}
+
+      {step === LAST_STEP && suggestedCategory && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-brand-200 bg-primary-soft p-4 sm:flex-row sm:items-center"
+        >
+          <p className="flex-1 text-sm text-ink-700">
+            <b className="text-foreground">{categoryNameOf(suggestedCategory)}</b> 진단에서 오셨어요. 체크리스트는{" "}
+            <b className="text-foreground">{categoryName}</b>
+            {particleRo(categoryName)} 기록 중이에요.
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => setSuggestedCategory(null)}
+              className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600"
+            >
+              닫기
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseCategory(suggestedCategory)}
+              className="min-h-11 flex-1 rounded-xl bg-primary px-3 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover sm:flex-none"
+            >
+              {categoryNameOf(suggestedCategory)}
+              {particleRo(categoryNameOf(suggestedCategory))} 바꾸기
+            </button>
+          </div>
+        </div>
+      )}
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div
