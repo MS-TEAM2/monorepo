@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
-from sqlalchemy import and_, delete, exists, func, null, select, tuple_, update
+from sqlalchemy import and_, delete, exists, func, null, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -403,8 +403,9 @@ async def purge_canceling_contracts(
 
     A02·A19·A30이 함께 쓴다. 다시 불러도 안전하다. 원본을 지우는 동안에는 트랜잭션을 잡지
     않는다. 파일 행은 Blob과 OCR 보관분을 모두 지운 뒤에만 지우고, 파일 행이 남은 계약은
-    RESTRICT 때문에 남긴다. OCR 보관분 삭제는 아직 OCR 클라이언트가 없어 정리 작업
-    (SCRUM-144·158)이 맡는다. 커밋은 부르는 쪽이 한다.
+    RESTRICT 때문에 남긴다. 처음 읽은 뒤에 OCR 상태가 바뀔 수 있어 지울 때도 다시 확인한다.
+    OCR 보관분 삭제는 아직 OCR 클라이언트가 없어 정리 작업(SCRUM-144·158)이 맡는다.
+    커밋은 부르는 쪽이 한다.
     """
     canceling = models.Contract.status == "canceling"
     files = (
@@ -441,7 +442,15 @@ async def purge_canceling_contracts(
             .values(blob_key=None, blob_deleted_at=now)
         )
     if finished:
-        await db.execute(delete(models.ContractFile).where(models.ContractFile.id.in_(finished)))
+        await db.execute(
+            delete(models.ContractFile).where(
+                models.ContractFile.id.in_(finished),
+                or_(
+                    models.ContractFile.ocr_started_at.is_(None),
+                    models.ContractFile.ocr_deleted_at.is_not(None),
+                ),
+            )
+        )
     has_files = (
         exists()
         .where(models.ContractFile.contract_id == models.Contract.id)
@@ -1256,9 +1265,10 @@ async def run_analysis(
 ) -> None:
     """올린 계약서를 OCR → 마스킹 → 조건 추출·위험 특약 → 원본 삭제 순으로 처리한다.
 
-    단계를 바꿀 때와 결과를 저장할 때 `WHERE status = 'processing'`으로 확인해, 취소됐으면 다음
-    단계로 가지 않고 결과를 버린다. 성공·실패·취소 모두 Blob 원본을 지우고, OCR 보관분은
-    `analyze_contract`가 지운다. 작업이 중간에 취소되면(컨테이너 종료) SCRUM-144가 처리한다.
+    파일을 OCR에 보내기 전, 단계를 바꿀 때, 결과를 저장할 때 계약이 `processing`인지 확인해,
+    취소됐으면 남은 파일을 보내지 않고 다음 단계로도 가지 않으며 결과를 버린다.
+    성공·실패·취소 모두 Blob 원본을 지우고, OCR 보관분은 `analyze_contract`가 지운다. 작업이
+    중간에 취소되면(컨테이너 종료) SCRUM-144가 처리한다.
     """
     processing = (models.Contract.id == contract_id, models.Contract.status == "processing")
 
@@ -1277,7 +1287,19 @@ async def run_analysis(
             raise AnalysisCancelled
 
     async def on_ocr_start(index: int) -> None:
-        await _write(session_factory, file_row(index).values(ocr_started_at=_now()))
+        # 계약 행을 잠근 트랜잭션에서 시작을 기록한다. 삭제 요청이 먼저면 파일을 보내지 않고,
+        # 기록이 먼저면 삭제 요청은 커밋을 기다리므로 삭제 처리가 이 기록을 본다.
+        # `updated_at`은 바꾸지 않는다.
+        async with session_factory() as db:
+            active = await db.scalar(
+                select(models.Contract.id).where(*processing).with_for_update(read=True)
+            )
+            if active is None:
+                raise AnalysisCancelled
+            result = await db.execute(file_row(index).values(ocr_started_at=_now()))
+            if result.rowcount == 0:
+                raise AnalysisCancelled
+            await db.commit()
 
     async def on_result_id(index: int, result_id: str) -> None:
         await _write(session_factory, file_row(index).values(ocr_result_id=result_id))
