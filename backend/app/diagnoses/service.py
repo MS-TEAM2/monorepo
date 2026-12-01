@@ -2,19 +2,22 @@
 
 import asyncio
 import base64
+import hashlib
+import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Any, NoReturn
 from uuid import UUID
 
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ai_core.predict import predict_survival
+from ai_core.predict import load_survival_model, predict_survival
 from ai_core.survival.contract import SurvivalModel, SurvivalQuery, SurvivalResult
 from app.contracts.models import Contract
 from app.data_status.service import seoul_today
@@ -44,6 +47,79 @@ from app.explore.models import Region
 
 # 진단은 생성 후 30일 보관한다.
 DIAGNOSIS_TTL = timedelta(days=30)
+# 생존 모델 해시 조회 전체(접속 포함)의 제한 시간. 측정한 값이 아니라 시작값이다.
+MODEL_CHECK_TIMEOUT_SECONDS = 10
+
+logger = logging.getLogger(__name__)
+
+
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+@dataclass(eq=False)
+class VerifiedSurvivalModel:
+    """`model_versions`에 해시가 등록된 파일일 때만 생존 모델을 읽는다 (SCRUM-214).
+
+    `is_active`는 보지도 바꾸지도 않는다(지정은 배포 성공 뒤 SCRUM-243). 모델 파일은 읽는 것만으로
+    코드가 실행될 수 있어 대조를 통과하기 전에는 로드하지 않는다. 배포한 파일은 실행 중에 바뀌지
+    않는다고 보고 해시를 낼 때와 로드할 때 따로 읽는다.
+
+    DB를 조회하지 못하면 결론을 내지 않고 다음 `get`에서 다시 확인한다.
+    """
+
+    path: Path
+    session_factory: async_sessionmaker[AsyncSession] | None
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+    _attempts: int = field(default=0, init=False)
+    _decided: bool = field(default=False, init=False)
+    _model: SurvivalModel | None = field(default=None, init=False)
+
+    async def get(self) -> SurvivalModel | None:
+        """확인한 모델. 쓸 수 없는 파일이면 None, 아직 확인하지 못했으면 503이다.
+
+        확인 전에 None을 주면 DB가 복구된 직후의 진단이 모델 없는 결과로 저장된다.
+        """
+        if not self._decided and not await self.check():
+            raise _database_error()
+        return self._model
+
+    async def check(self) -> bool:
+        """사용 여부를 정했으면 True, DB를 조회하지 못했으면 False."""
+        attempts = self._attempts
+        async with self._lock:
+            # 기다리는 동안 끝난 확인의 결과를 함께 쓴다. 실패해도 차례로 다시 조회하지 않는다.
+            if self._decided or attempts != self._attempts:
+                return self._decided
+            try:
+                self._decided = await self._decide()
+            finally:
+                self._attempts += 1
+            return self._decided
+
+    async def _decide(self) -> bool:
+        if not await asyncio.to_thread(self.path.exists):
+            return True
+        if self.session_factory is None:
+            logger.warning("DB 주소가 없어 생존 모델을 쓰지 않습니다")
+            return True
+        digest = await asyncio.to_thread(_file_sha256, self.path)
+        try:
+            async with asyncio.timeout(MODEL_CHECK_TIMEOUT_SECONDS):
+                async with self.session_factory() as db:
+                    registered = await db.scalar(
+                        select(ModelVersion.id).where(ModelVersion.artifact_sha256 == digest)
+                    )
+        except (SQLAlchemyError, OSError) as error:  # TimeoutError는 OSError다
+            # 예외 메시지에는 접속 정보가 섞일 수 있어 종류만 남긴다.
+            logger.warning("생존 모델의 등록 여부를 확인하지 못했습니다: %s", type(error).__name__)
+            return False
+        if registered is None:
+            logger.warning("등록되지 않은 생존 모델 파일이라 쓰지 않습니다: sha256=%s", digest)
+            return True
+        self._model = await asyncio.to_thread(load_survival_model, self.path)
+        return True
 
 
 def _not_implemented() -> NoReturn:
