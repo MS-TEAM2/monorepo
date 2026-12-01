@@ -6,12 +6,14 @@ import {
   toInjectedResponse,
 } from "@ax/bridge";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { BackHandler, Linking, Platform } from "react-native";
+import { BackHandler, Linking, Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from "react-native-webview";
 import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTypes";
 
 import { appVersion, WEB_BACKGROUND } from "../config";
 import { handleBridgeMessage } from "../lib/bridge-handler";
+import { safeAreaScript } from "../lib/safe-area";
 import { shouldOpenInWebView } from "../lib/url-policy";
 import { ErrorScreen } from "./ErrorScreen";
 
@@ -25,6 +27,14 @@ export function WebShell({ url }: { url: string }) {
   const webView = useRef<ComponentRef<typeof WebView>>(null);
   const canGoBack = useRef(false);
   const [failed, setFailed] = useState(false);
+  // 기기 안전 영역(노치·홈 바). 화면이 돌거나 크기가 바뀌면 새 값이 온다
+  const insets = useSafeAreaInsets();
+  const insetsScript = safeAreaScript(insets);
+
+  // 이미 띄운 페이지에도 바뀐 안전 영역을 바로 알린다 (처음 불러올 때는 injectedJavaScriptBeforeContentLoaded 가 넣는다)
+  useEffect(() => {
+    webView.current?.injectJavaScript(insetsScript);
+  }, [insetsScript]);
 
   // 안드로이드 뒤로 가기: 웹 페이지 기록이 있으면 웹에서 뒤로, 없으면 앱 종료(기본 동작)
   useEffect(() => {
@@ -55,7 +65,13 @@ export function WebShell({ url }: { url: string }) {
   };
 
   // 다시 시도하면 WebView 를 새로 만들어 처음부터 불러온다
-  if (failed) return <ErrorScreen onRetry={() => setFailed(false)} />;
+  if (failed) {
+    return (
+      <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+        <ErrorScreen onRetry={() => setFailed(false)} />
+      </View>
+    );
+  }
 
   return (
     <WebView
@@ -63,9 +79,15 @@ export function WebShell({ url }: { url: string }) {
       source={{ uri: url }}
       style={{ flex: 1, backgroundColor: WEB_BACKGROUND }}
       applicationNameForUserAgent={`${APP_USER_AGENT_NAME}/${appVersion}`}
-      injectedJavaScriptBeforeContentLoaded={injectedAppInfo}
+      // 앱 정보와 안전 영역 높이를 페이지가 그려지기 전에 넣는다. 페이지를 옮길 때마다 다시 실행된다
+      injectedJavaScriptBeforeContentLoaded={`${injectedAppInfo}\n${insetsScript}`}
+      // iOS 가 안전 영역만큼 웹 내용을 스스로 밀어내지 않게 한다. 여백은 웹이 --app-safe-* 로 직접 둔다
+      contentInsetAdjustmentBehavior="never"
+      automaticallyAdjustContentInsets={false}
       onMessage={onMessage}
       onNavigationStateChange={onNavigationStateChange}
+      // 안드로이드는 불러오기 전 스크립트가 늦게 도는 경우가 있어, 다 불러온 뒤에도 안전 영역 높이를 한 번 더 넣는다
+      onLoadEnd={() => webView.current?.injectJavaScript(insetsScript)}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onError={() => setFailed(true)}
       // 웹 화면을 앱처럼: 확대·늘어나는 스크롤 끄기, 당겨서 새로고침

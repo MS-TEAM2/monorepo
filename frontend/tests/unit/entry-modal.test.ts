@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { EntryModal } from "@/components/screens/entry-modal";
+import { EntryModal, walkMinutes } from "@/components/screens/entry-modal";
 import { EMPTY_DRAFT, type EntryDraft } from "@/lib/entry-draft";
 import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 
@@ -74,5 +74,11 @@ describe("EntryModal", () => {
     expect(markup).toContain(">분석하기<");
     expect(markup).not.toContain("이 조건으로 지도 보기");
     expect(markup).not.toContain('disabled=""');
+  });
+});
+
+describe("walkMinutes", () => {
+  it("1분에 80m 기준으로 반경까지 걷는 시간을 반올림한다", () => {
+    expect([150, 300, 500, 1000].map(walkMinutes)).toEqual([2, 4, 6, 13]);
   });
 });

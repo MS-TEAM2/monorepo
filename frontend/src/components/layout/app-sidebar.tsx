@@ -110,7 +110,7 @@ export function AppSidebar() {
         onClick={() => {
           if (onMap) window.dispatchEvent(new Event(MAP_HOME_EVENT));
         }}
-        className="fixed top-edge left-edge z-40 hidden h-ctrl items-center gap-1.5 rounded-full border border-border bg-card/95 pr-3.5 pl-1.5 shadow-float backdrop-blur-md app:inline-flex"
+        className="fixed top-edge-top left-edge z-40 hidden h-ctrl items-center gap-1.5 rounded-full border border-border bg-card/95 pr-3.5 pl-1.5 shadow-float backdrop-blur-md app:inline-flex"
       >
         <Mascot className="size-8 shrink-0" />
         <span className="text-[15px] font-extrabold tracking-tight text-primary">전지적 창업시점</span>
@@ -122,7 +122,7 @@ export function AppSidebar() {
         aria-label="메뉴 열기"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className={cn(CIRCLE, "fixed top-edge right-edge z-40 hidden app:inline-flex")}
+        className={cn(CIRCLE, "fixed top-edge-top right-edge z-40 hidden app:inline-flex")}
       >
         <Menu className="size-5" aria-hidden="true" />
       </button>
@@ -132,7 +132,7 @@ export function AppSidebar() {
           side="right"
           hideClose
           aria-describedby={undefined}
-          className="w-[84%] max-w-80 gap-0 rounded-l-card border-border pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+          className="w-[84%] max-w-80 gap-0 rounded-l-card border-border pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
         >
           {/* 오른쪽에서 나오므로 닫기(≡)는 여는 버튼과 같은 오른쪽에 둔다 */}
           <div className="flex items-center justify-between px-3 pt-3">
@@ -351,7 +351,7 @@ function RecordSearchSheet({
       <SheetContent
         side="top"
         aria-describedby={undefined}
-        className="max-h-[85dvh] gap-0 rounded-b-card pt-[env(safe-area-inset-top)]"
+        className="max-h-[85dvh] gap-0 rounded-b-card pt-[var(--safe-top)]"
       >
         <div className="p-4 pr-14">
           <SheetTitle className="text-lg font-extrabold text-foreground">분석기록 검색</SheetTitle>

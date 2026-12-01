@@ -109,7 +109,7 @@ function CheckFailed({ onRetry }: { onRetry: () => void }) {
           인터넷 연결을 확인한 뒤 다시 시도해 주세요. 확인되기 전에는 진단·계약서 기능을 쓸 수 없어요.
         </SheetDescription>
       </SheetHeader>
-      <div className="px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="px-5 pb-[max(1.5rem,var(--safe-bottom))]">
         <Button type="button" size="lg" className="w-full" onClick={onRetry}>
           다시 시도
         </Button>
@@ -171,7 +171,7 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
             처음부터 동의를 받아요.
           </SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-2 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex flex-col gap-2 px-5 pb-[max(1.5rem,var(--safe-bottom))]">
           {error ? <FormAlert error={error} /> : null}
           <Button type="button" size="lg" className="w-full" disabled={busy !== null} onClick={() => setStep("form")}>
             다시 확인할게요
@@ -204,7 +204,7 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
         </SheetDescription>
       </SheetHeader>
 
-      <div className="flex flex-col gap-4 px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="flex flex-col gap-4 px-5 pb-[max(1.5rem,var(--safe-bottom))]">
         {isAuthMockMode() && <SampleDataNotice>예시 모드라 동의 기록은 이 브라우저에만 남아요.</SampleDataNotice>}
 
         <fieldset className="flex flex-col rounded-xl border bg-card">

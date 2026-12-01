@@ -29,8 +29,17 @@ export type NaverMapsNS = {
   Point: new (x: number, y: number) => NPoint;
   Map: new (
     element: HTMLElement,
-    options: { center: NLatLng; zoom: number; zoomControl?: boolean; scaleControl?: boolean; mapDataControl?: boolean },
+    options: {
+      center: NLatLng;
+      zoom: number;
+      zoomControl?: boolean;
+      scaleControl?: boolean;
+      mapDataControl?: boolean;
+      logoControlOptions?: { position: number };
+    },
   ) => NMap;
+  /** 컨트롤 위치 값. 쓰는 것만 적었다 */
+  Position: { RIGHT_CENTER: number };
   Marker: new (options: {
     position: NLatLng;
     map: NMap;
