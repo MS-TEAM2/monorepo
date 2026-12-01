@@ -657,10 +657,10 @@ export function EntryModal({
           // 앱: 창은 안쪽 조건 칩·분석 결과 카드와 같은 흰 바탕(불투명)으로 두어 색이 어긋나지 않게 한다.
           // 위에 뜬 탭바와는 테두리·진한 그림자로 구분한다. 흐림(backdrop-blur)은 안드로이드 웹뷰를 느리게 해 쓰지 않는다
           "app:border-border app:bg-white app:backdrop-blur-none",
-          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--edge)+env(safe-area-inset-bottom)+0.25rem)] app:shadow-float",
+          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--edge)+var(--safe-bottom)+0.25rem)] app:shadow-float",
           // 분석 결과는 한 화면에 다 보이도록 위쪽 메뉴·홈 버튼 아래까지 늘린다
           showResults && !collapsed
-            ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h))]"
+            ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h)-var(--safe-top))]"
             : "app:max-h-[calc(60%+var(--tabbar-space))]",
           "app:rounded-t-card app:rounded-b-none",
         )}

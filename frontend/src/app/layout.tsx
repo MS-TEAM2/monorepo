@@ -60,7 +60,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <AppSidebar />
               {/* 앱에서는 헤더 대신 위 왼쪽 메뉴 버튼 자리(가장자리 + 버튼 높이 + 여유)만큼 비운다 */}
               <div
-                className={cn("flex flex-1 flex-col app:pt-[calc(var(--edge)*2+var(--ctrl-h))]", BOTTOM_TAB_BAR_SPACE)}
+                className={cn(
+                  "flex flex-1 flex-col app:pt-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))]",
+                  BOTTOM_TAB_BAR_SPACE,
+                )}
               >
                 <AuthGuard>
                   <ConsentGate>{children}</ConsentGate>
