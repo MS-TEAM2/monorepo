@@ -31,5 +31,5 @@ export function appModeScript({ preview = false }: { preview?: boolean } = {}): 
   );
 }
 
-/** 앱 하단 탭 `홈`·위 왼쪽 로고를 눌렀다. 상권 지도 화면이 열린 분석창을 접어 지도만 보여 준다 (SCRUM-238) */
+/** 앱 위 왼쪽 로고를 눌렀다. 상권 지도 화면이 열린 분석창을 접어 지도만 보여 준다 (SCRUM-238) */
 export const MAP_HOME_EVENT = "ax:map-home";

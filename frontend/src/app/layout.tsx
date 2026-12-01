@@ -6,7 +6,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { ConsentGate } from "@/components/auth/consent-gate";
 import { LoginRequiredProvider } from "@/components/auth/login-required";
-import { BOTTOM_TAB_BAR_SPACE, BottomTabBar } from "@/components/layout/bottom-tab-bar";
+import { BottomTabBar } from "@/components/layout/bottom-tab-bar";
 import { StartupProvider } from "@/components/screens/startup-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { SiteHeader } from "@/components/ui/site-header";
@@ -62,7 +62,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <div
                 className={cn(
                   "flex flex-1 flex-col app:pt-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))]",
-                  BOTTOM_TAB_BAR_SPACE,
+                  // 하단 탭바 여백은 여기서 주지 않는다. 앱 지도 화면은 화면에 고정돼 있어 여백을 주면 문서가 스크롤되고,
+                  // 지도를 끌 때 문서가 함께 움직여 분석창이 흔들린다. 일반 화면은 PageShell 이 앱 탭바만큼 비운다.
                 )}
               >
                 <AuthGuard>

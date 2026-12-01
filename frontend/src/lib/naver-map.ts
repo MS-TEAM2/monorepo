@@ -14,14 +14,24 @@ export type NMap = {
   getCenter(): NLatLng;
   setZoom(zoom: number, effect?: boolean): void;
   getZoom(): number;
-  morph(coord: NLatLng, zoom?: number): void;
+  /** 확대·이동을 함께 움직이며 옮긴다. duration 은 ms */
+  morph(coord: NLatLng, zoom?: number, transition?: { duration?: number }): void;
   getProjection(): { fromCoordToOffset(coord: NLatLng): NPoint };
+  /** 지도 화면 크기(px) */
+  getSize(): { width: number; height: number };
   destroy(): void;
 };
 
 export type NOverlay = { setMap(map: NMap | null): void };
 export type NCircle = NOverlay & { setCenter(center: NLatLng): void; setRadius(radius: number): void };
-export type NMarker = NOverlay & { setPosition(position: NLatLng): void };
+export type NMarker = NOverlay & {
+  setPosition(position: NLatLng): void;
+  /** 마커를 지우지 않고 모양만 바꾼다 */
+  setIcon(icon: { content: string; anchor: NPoint }): void;
+  setZIndex(zIndex: number): void;
+  setClickable(clickable: boolean): void;
+  setTitle(title: string): void;
+};
 export type NListener = object;
 
 export type NaverMapsNS = {

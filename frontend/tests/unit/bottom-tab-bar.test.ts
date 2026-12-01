@@ -48,24 +48,23 @@ describe("BottomTabBar", () => {
     expect(currentLinks(app)).toEqual(["/contract"]);
   });
 
-  it("앱 탭은 지도·진단·홈·계약서·MY 다섯 칸이다 (SCRUM-238 비교안)", () => {
+  it("앱 탭은 지도·진단·계약서·MY 네 칸이고, MY 는 바로 마이페이지로 간다", () => {
     const { app } = lists(renderToStaticMarkup(createElement(BottomTabBar)));
     const items = [...app.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]);
 
-    expect(items).toHaveLength(5);
-    expect(items.slice(0, 4).map((body) => /href="([^"]+)"/.exec(body)?.[1])).toEqual([
+    expect(items.map((body) => /href="([^"]+)"/.exec(body)?.[1])).toEqual([
       "/explore",
       "/diagnose",
-      "/",
       "/contract",
+      "/saved",
     ]);
-    expect(items[4]).toContain("<button");
-    expect(items[4]).toContain("MY");
+    expect(items[3]).toContain("MY");
+    expect(app).not.toContain("홈");
   });
 
-  it("앱: 홈(/)에서는 홈 탭이 강조된다", () => {
+  it("앱: 첫 화면(/)은 지도라서 지도 탭이 강조된다", () => {
     const { app } = lists(renderToStaticMarkup(createElement(BottomTabBar)));
 
-    expect(currentLinks(app)).toEqual(["/"]);
+    expect(currentLinks(app)).toEqual(["/explore"]);
   });
 });

@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useAppMode } from "@/hooks/use-app-mode";
-import { NaverMapLayer } from "@/components/screens/naver-map-layer";
+import { NaverMapLayer, type FlyTo } from "@/components/screens/naver-map-layer";
 import { buildDongSummary, formatCount } from "@/lib/mock/startup/calc";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, RadiusStats, Store as StoreItem } from "@/lib/mock/startup/types";
@@ -92,6 +92,8 @@ type ExploreMapViewProps = {
   /** GPS 버튼으로 위치를 쓰지 못한 이유 */
   locateError?: string | null;
   onDismissLocateError?: () => void;
+  /** 앱 GPS 버튼으로 찾은 현재 위치. 바뀌면 지도가 확대하며 그곳으로 옮겨 간다 */
+  flyTo?: FlyTo | null;
 };
 
 /**
@@ -125,6 +127,7 @@ export function ExploreMapView({
   locateError = null,
   onDismissLocateError,
   resultSlot = null,
+  flyTo = null,
 }: ExploreMapViewProps) {
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -466,6 +469,7 @@ export function ExploreMapView({
           onSelectStore={(id) => selectStore(activeInside.find((store) => store.id === id) ?? null)}
           onLoadError={() => setNaverFailed(true)}
           cursor={pickCursor}
+          flyTo={flyTo}
         />
       ) : (
         <svg
@@ -860,6 +864,8 @@ export function ExploreMapView({
           // 앱: 현위치 버튼은 하단 분석창 오른쪽 위에 붙인다. 창을 끌어 올리고 내리면 창 높이(--entry-sheet-h)를 따라 움직이고,
           // 분석 결과가 화면 위쪽까지 펼쳐진 동안에는 위쪽 버튼과 겹치므로 숨긴다 (SCRUM-238 비교안)
           "app:inset-x-edge app:bottom-[calc(var(--entry-sheet-h,var(--tabbar-space))+0.75rem)] app:group-has-[[data-entry-full]]/explore:hidden",
+          // 앱: 지도 위 버튼도 자기 층에 둔다 (지도와 함께 다시 그려지며 깜빡이지 않게)
+          "app:will-change-transform",
         )}
       >
         <div className="flex flex-col items-end gap-2 md:order-2 md:ml-auto">

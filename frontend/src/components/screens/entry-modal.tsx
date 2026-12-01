@@ -1,6 +1,17 @@
 "use client";
 
-import { ChevronDown, ChevronLeft, ChevronUp, Crosshair, LocateFixed, MapPin, RotateCcw, Search } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
+  Clock,
+  Crosshair,
+  LocateFixed,
+  MapPin,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
 import {
   useEffect,
   useId,
@@ -14,6 +25,7 @@ import { AddressCandidates, candidateId } from "@/components/address-candidates"
 import { useSheetDrag } from "@/hooks/use-sheet-drag";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Mascot } from "@/components/mascot";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useAppMode } from "@/hooks/use-app-mode";
 import {
@@ -30,6 +42,14 @@ import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS, RADIUS_OPTIONS } from "@/lib/mo
 import type { Category, Neighborhood, Point, RadiusM } from "@/lib/mock/startup/types";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { areaLabel, candidateLabel, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
+import {
+  addRecentArea,
+  loadRecentAreas,
+  recentKey,
+  removeRecentArea,
+  saveRecentAreas,
+  type RecentArea,
+} from "@/lib/recent-area-search";
 import { locateInSample } from "@/lib/sample-location";
 import { APP_OVERLAY_ZOOM } from "@/lib/app-mode";
 import { cn } from "@/lib/utils";
@@ -157,8 +177,12 @@ export function isRecommendedPick(selected: Neighborhood | null, area: Neighborh
 type SearchSlots = {
   /** 입력칸과 결과 사이에 둘 내용 (현재 위치·지도에서 선택 버튼) */
   between: ReactNode;
-  /** 입력 전에 보여 줄 내용 (추천 상권) */
+  /** 입력 전에 보여 줄 내용 (추천 상권, 앱 검색 창에서는 최근 검색) */
   idle: ReactNode;
+  /** 입력칸 모양. 기본은 분석창 안의 앱 알약형 */
+  inputClassName?: string;
+  /** 검색 결과에서 고른 곳. 앱 검색 창이 최근 검색에 남긴다 */
+  onPicked?: (entry: RecentArea) => void;
 };
 
 /** 예시 모드: 예시 동 이름으로 찾는다 (카카오 키가 없을 때) */
@@ -167,6 +191,8 @@ function SampleAreaSearch({
   onSelect,
   between,
   idle,
+  inputClassName = APP_SEARCH_INPUT,
+  onPicked,
 }: SearchSlots & { selected: Neighborhood | null; onSelect: (area: Neighborhood) => void }) {
   const searcher = getAreaSearcher();
   const inputId = useId();
@@ -217,7 +243,7 @@ function SampleAreaSearch({
             placeholder="동 이름으로 검색 (예: 공덕동)"
             autoComplete="off"
             enterKeyHint="search"
-            className={cn("min-h-11 rounded-xl pl-9 text-base", APP_SEARCH_INPUT)}
+            className={cn("min-h-11 rounded-xl pl-9 text-base", inputClassName)}
           />
         </div>
       </form>
@@ -243,7 +269,10 @@ function SampleAreaSearch({
               <li key={area.dongCode}>
                 <button
                   type="button"
-                  onClick={() => onSelect(area)}
+                  onClick={() => {
+                    onPicked?.({ type: "area", label: area.name, dongCode: area.dongCode });
+                    onSelect(area);
+                  }}
                   aria-current={isRecommendedPick(selected, area) || undefined}
                   className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm font-bold text-foreground transition-colors hover:bg-primary-soft"
                 >
@@ -268,6 +297,8 @@ function KakaoAreaSearch({
   onLocate,
   between,
   idle,
+  inputClassName = APP_SEARCH_INPUT,
+  onPicked,
 }: SearchSlots & { geocoder: Geocoder; onLocate: (location: LocatedArea) => void }) {
   const inputId = useId();
   const listId = useId();
@@ -287,6 +318,12 @@ function KakaoAreaSearch({
     const result = locateCandidate(item);
     if (result.kind === "found") {
       setNotice(null);
+      const { kind, name, address, lat, lng } = item;
+      onPicked?.({
+        type: "place",
+        label: candidateLabel(item),
+        place: { kind, address, lat, lng, ...(name && { name }) },
+      });
       onLocate(result.location);
     } else {
       setNotice(result.kind === "outside" ? OUTSIDE_REGION_MESSAGE : SAMPLE_MAP_OUTSIDE_MESSAGE);
@@ -349,7 +386,7 @@ function KakaoAreaSearch({
             placeholder="주소나 상호로 검색 (예: 공덕역)"
             autoComplete="off"
             enterKeyHint="search"
-            className={cn("min-h-11 rounded-xl pl-9 text-base", APP_SEARCH_INPUT)}
+            className={cn("min-h-11 rounded-xl pl-9 text-base", inputClassName)}
           />
         </div>
       </form>
@@ -408,8 +445,47 @@ function AreaSearchStep({
   onPickingChange: (picking: boolean) => void;
 }) {
   const geocoder = getGeocoder();
+  const inApp = useAppMode();
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
+  // 앱: `주소 검색`을 누르면 화면 가운데에 검색 창을 띄우고 최근 검색을 함께 보여 준다
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [recent, setRecent] = useState<RecentArea[]>([]);
+  const [recentNotice, setRecentNotice] = useState<string | null>(null);
+
+  function openSearch() {
+    setRecent(loadRecentAreas());
+    setRecentNotice(null);
+    setSearchOpen(true);
+  }
+
+  function updateRecent(next: RecentArea[]) {
+    saveRecentAreas(next);
+    setRecent(next);
+  }
+
+  /** 최근 검색을 누르면 검색 결과를 고른 것과 같이 반영하고 창을 닫는다 */
+  function pickRecent(entry: RecentArea) {
+    if (entry.type === "area") {
+      const area = NEIGHBORHOODS.find((item) => item.dongCode === entry.dongCode);
+      if (!area) {
+        updateRecent(removeRecentArea(recent, recentKey(entry)));
+        return;
+      }
+      updateRecent(addRecentArea(recent, entry));
+      setSearchOpen(false);
+      onSelect(area);
+      return;
+    }
+    const result = locateCandidate(entry.place);
+    if (result.kind !== "found") {
+      setRecentNotice(result.kind === "outside" ? OUTSIDE_REGION_MESSAGE : SAMPLE_MAP_OUTSIDE_MESSAGE);
+      return;
+    }
+    updateRecent(addRecentArea(recent, entry));
+    setSearchOpen(false);
+    onLocate(result.location);
+  }
 
   function locate() {
     setLocating(true);
@@ -504,8 +580,130 @@ function AreaSearchStep({
     </div>
   );
 
-  // 앱도 웹과 같은 순서로 둔다: 상권 검색 → 현재 위치·지도에서 선택 → 추천 상권 (SCRUM-238 비교안).
-  // 사이드바 돋보기는 분석기록 검색이라, 관심 상권은 여기서 찾는다
+  // 앱: 넓은 `주소 검색`과 글자만큼 좁은 `지도에서 선택`을 한 줄에 두고(현재 위치는 지도 오른쪽 아래 GPS 버튼으로), 그 아래 추천 상권.
+  // 주소 검색은 가운데 창에서 한다. 사이드바 돋보기는 분석기록 검색이라, 관심 상권은 여기서 찾는다
+  if (inApp) {
+    const recentList = (
+      <div className="space-y-1.5">
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <span className="text-xs font-bold text-ink-500">최근 검색</span>
+          {recent.length > 0 && (
+            <button
+              type="button"
+              onClick={() => updateRecent([])}
+              className="relative px-1 text-xs font-bold text-ink-400 after:absolute after:-inset-2.5 after:content-[''] hover:text-primary"
+            >
+              전체 삭제
+            </button>
+          )}
+        </div>
+        {recentNotice && (
+          <p role="alert" className="text-sm text-destructive">
+            {recentNotice}
+          </p>
+        )}
+        {recent.length === 0 ? (
+          <p className="py-6 text-center text-sm text-ink-400">최근 검색 기록이 없어요.</p>
+        ) : (
+          <ul aria-label="최근 검색" className="divide-y divide-border">
+            {recent.map((entry) => {
+              const key = recentKey(entry);
+              const sub = entry.type === "place" && entry.place.address !== entry.label ? entry.place.address : null;
+              return (
+                <li key={key} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => pickRecent(entry)}
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left"
+                  >
+                    <Clock className="size-4 shrink-0 text-ink-400" aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-foreground">{entry.label}</span>
+                      {sub && <span className="block truncate text-xs text-ink-500">{sub}</span>}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateRecent(removeRecentArea(recent, key))}
+                    aria-label={`${entry.label} 최근 검색에서 지우기`}
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:bg-secondary hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+    const remember = (entry: RecentArea) => updateRecent(addRecentArea(loadRecentAreas(), entry));
+    const dialogInput = "app:h-12 app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0]";
+
+    return (
+      <div className="space-y-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+          <button
+            type="button"
+            onClick={openSearch}
+            aria-haspopup="dialog"
+            className={cn(
+              "flex h-[calc(2.5rem/0.85)] min-w-0 items-center gap-1.5 rounded-full border border-line-strong bg-[#faf5f0] px-3.5 text-left text-[calc(14px/0.85)] font-bold text-ink-500",
+            )}
+          >
+            <Search className="size-[calc(1rem/0.85)] shrink-0 text-ink-400" aria-hidden="true" />
+            <span className="truncate">주소 검색</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onPickingChange(true)}
+            className="flex h-[calc(2.5rem/0.85)] items-center justify-center gap-1 rounded-full border border-brand-200 bg-primary-soft px-3 text-[calc(13px/0.85)] font-bold whitespace-nowrap text-primary transition-colors hover:bg-brand-100"
+          >
+            <Crosshair className="size-[calc(1rem/0.85)] shrink-0" aria-hidden="true" />
+            <span>지도에서 선택</span>
+          </button>
+        </div>
+        {idle}
+
+        <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
+          <DialogContent
+            aria-describedby={undefined}
+            className="flex max-h-[min(560px,calc(100dvh-2rem))] min-h-[min(420px,calc(100dvh-2rem))] flex-col gap-3 p-5"
+          >
+            <DialogTitle className="pr-10 text-lg font-extrabold">주소 검색</DialogTitle>
+            <div className="min-h-0 flex-1">
+              {geocoder.isSample ? (
+                <SampleAreaSearch
+                  selected={selected}
+                  onSelect={(area) => {
+                    setSearchOpen(false);
+                    onSelect(area);
+                  }}
+                  between={null}
+                  idle={recentList}
+                  inputClassName={dialogInput}
+                  onPicked={remember}
+                />
+              ) : (
+                <KakaoAreaSearch
+                  geocoder={geocoder}
+                  onLocate={(location) => {
+                    setSearchOpen(false);
+                    onLocate(location);
+                  }}
+                  between={null}
+                  idle={recentList}
+                  inputClassName={dialogInput}
+                  onPicked={remember}
+                />
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+
   return geocoder.isSample ? (
     <SampleAreaSearch selected={selected} onSelect={onSelect} between={between} idle={idle} />
   ) : (
@@ -663,6 +861,9 @@ export function EntryModal({
             ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h)-var(--safe-top))]"
             : "app:max-h-[calc(60%+var(--tabbar-space))]",
           "app:rounded-t-card app:rounded-b-none",
+          // 앱: 창을 자기 층(will-change)에 따로 둔다. 지도 위에 뜬 다른 요소(탭바 등)와 한 층으로 묶이면
+          // 지도가 움직일 때마다 그 층이 다시 그려지며 창(분석하기 줄 포함)이 깜빡인다
+          "app:will-change-transform",
         )}
       >
         {inApp && (

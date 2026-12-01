@@ -293,6 +293,31 @@
 html[data-app] {
   --safe-top: var(--app-safe-top, env(safe-area-inset-top));
   --safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom));
+  /* 앱처럼: 끝까지 스크롤했을 때 화면 전체가 튕기거나 당겨지지 않게 한다 */
+  overscroll-behavior: none;
+}
+html[data-app] body {
+  overscroll-behavior: none;
+}
+
+/*
+ * 앱(웹뷰): 흐림(backdrop-filter)을 모두 끈다. 지도 위에 뜬 버튼·창 뒤를 흐리게 하면
+ * 지도를 끌 때마다 매 프레임 다시 흐려야 해서 안드로이드 웹뷰가 크게 끊긴다. 바탕은 이미 거의 불투명하다
+ */
+html[data-app] *,
+html[data-app] *::before,
+html[data-app] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/*
+ * 앱(웹뷰): 지도 매장 마커(lib/store-markers)의 그림자·고리(box-shadow)를 뺀다.
+ * 마커 수십~수백 개가 확대·축소 때마다 다시 그려지므로 그림자 계산이 끊김의 큰 몫이다. 테두리로 지도와 구분된다
+ */
+html[data-app] [data-map-marker],
+html[data-app] [data-map-marker] * {
+  box-shadow: none !important;
 }
 
 @layer utilities {
