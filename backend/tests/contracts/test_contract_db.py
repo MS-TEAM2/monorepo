@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
 from app.storage.local import LocalTempFileStore
+from app.users import service as users_service
 
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not SERVER_URL, reason="TEST_DATABASE_URL이 없음 (PostGIS 필요)")
@@ -1045,6 +1047,302 @@ def test_canceled_contract_saves_no_result(database_url, tmp_path, when):
 
     assert contract_state(database_url, contract_id)["status"] == "canceling"
     assert saved_counts(database_url, contract_id) == (0, 0)
+    assert list(tmp_path.iterdir()) == []
+
+
+# 삭제 요청 뒤 OCR 시작 차단 (SCRUM-244)
+
+ALL_LINES = (OcrPage(1, LINES, 0.99),)
+
+
+class HookOcrClient(FakeOcrClient):
+    """파일을 받은 직후(결과 ID를 돌려주기 전)에 `on_sent`를 한 번 실행한다."""
+
+    def __init__(self, on_sent, **kwargs):
+        super().__init__(ALL_LINES, **kwargs)
+        self.on_sent = on_sent
+
+    async def start(self, data, content_type):
+        result_id = await super().start(data, content_type)
+        hook, self.on_sent = self.on_sent, None
+        if hook is not None:
+            await hook()
+        return result_id
+
+
+def ocr_starts(ocr) -> int:
+    return sum(action == "start" for action, _ in ocr.calls)
+
+
+def with_session(url, scenario):
+    """한 이벤트 루프에서 `scenario(session_factory)`를 실행한다."""
+
+    async def main():
+        engine = create_async_engine(url)
+        try:
+            return await scenario(create_session_factory(engine))
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(main())
+
+
+async def delete_in_new_session(factory, call):
+    async with factory() as db:
+        return await call(db)
+
+
+def add_deletable_user(url) -> uuid.UUID:
+    user_id = uuid.uuid4()
+    execute(
+        url,
+        "INSERT INTO users (id, provider, provider_subject, terms_version, terms_agreed_at, "
+        "created_at, last_login_at) VALUES (:id, 'google', :subject, 'v1', now(), now(), now())",
+        id=user_id,
+        subject=f"subject-{user_id}",
+    )
+    return user_id
+
+
+async def expire_and_clean(db, store, contract_id):
+    await db.execute(
+        text("UPDATE contracts SET expires_at = now() - interval '1 second' WHERE id = :id"),
+        {"id": contract_id},
+    )
+    await db.commit()
+    now = datetime.now(UTC)
+    await service.expire_contracts(db, now)
+    await service.purge_all_canceling_contracts(db, store, now)
+
+
+DELETIONS = {
+    # A19, A02, A30, 만료 정리 작업(SCRUM-158)
+    "delete_contract": lambda db, store, user, contract: service.delete_contract(
+        db, store, user, contract
+    ),
+    "delete_my_data": lambda db, store, user, contract: users_service.delete_my_data(
+        db, store, user
+    ),
+    "delete_me": lambda db, store, user, contract: users_service.delete_me(db, store, user),
+    "expiry_cleanup": lambda db, store, user, contract: expire_and_clean(db, store, contract),
+}
+
+
+@pytest.mark.parametrize("deletion", DELETIONS)
+def test_waiting_job_sends_nothing_to_ocr_after_deletion(database_url, tmp_path, deletion):
+    store = LocalTempFileStore(tmp_path)
+    user_id = add_deletable_user(database_url)
+    analyzer = RecordingAnalyzer()
+    upload(database_url, store, user_id=user_id, diagnosis_id=None, analyzer=analyzer)
+    [(contract_id, files)] = analyzer.started
+    run(database_url, lambda db: DELETIONS[deletion](db, store, user_id, contract_id))
+
+    ocr = FakeOcrClient(ALL_LINES)
+    analyze(database_url, store, contract_id, files, services(ocr=ocr))
+
+    assert ocr.calls == []
+    assert list(tmp_path.iterdir()) == []
+    assert file_rows(database_url, contract_id) == []
+
+
+def test_waiting_job_sends_nothing_when_deletion_is_only_requested(database_url, tmp_path):
+    # 삭제 요청만 기록되고 자료는 아직 남아 있다(202).
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+    execute(
+        database_url, "UPDATE contracts SET status = 'canceling' WHERE id = :id", id=contract_id
+    )
+
+    ocr = FakeOcrClient(ALL_LINES)
+    analyze(database_url, store, contract_id, files, services(ocr=ocr))
+
+    assert ocr.calls == []
+    assert list(tmp_path.iterdir()) == []
+    assert all(
+        (row["blob_key"], row["ocr_started_at"]) == (None, None)
+        for row in analysis_files(database_url, contract_id)
+    )
+
+
+@pytest.mark.parametrize("deletion", DELETIONS)
+def test_remaining_files_are_not_sent_after_deletion(database_url, tmp_path, deletion):
+    store = LocalTempFileStore(tmp_path)
+    user_id = add_deletable_user(database_url)
+    analyzer = RecordingAnalyzer()
+    upload(database_url, store, user_id=user_id, diagnosis_id=None, analyzer=analyzer)
+    [(contract_id, files)] = analyzer.started
+    assert len(files) == 2
+
+    async def scenario(factory):
+        ocr = HookOcrClient(
+            lambda: delete_in_new_session(
+                factory, lambda db: DELETIONS[deletion](db, store, user_id, contract_id)
+            )
+        )
+        await service.run_analysis(factory, store, services(ocr=ocr), contract_id, files)
+        return ocr
+
+    ocr = with_session(database_url, scenario)
+
+    assert ocr_starts(ocr) == 1
+    # 보낸 파일의 보관분은 지웠고, 원본도 남지 않는다.
+    assert ocr.stored == set()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_sent_file_keeps_record_and_result_id_until_ocr_deletion(database_url, tmp_path):
+    # 파일을 보낸 뒤 결과 ID를 받기 전에 삭제 요청이 왔고, OCR 삭제도 실패한다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+
+    async def scenario(factory):
+        ocr = HookOcrClient(
+            lambda: delete_in_new_session(
+                factory, lambda db: service.delete_contract(db, store, OWNER, contract_id)
+            ),
+            delete_failures=3,
+        )
+        await service.run_analysis(factory, store, services(ocr=ocr), contract_id, files)
+        return ocr
+
+    ocr = with_session(database_url, scenario)
+
+    assert ocr_starts(ocr) == 1
+    [row] = analysis_files(database_url, contract_id)
+    assert row["ocr_result_id"] == "fake-1"
+    assert row["ocr_started_at"] is not None and row["ocr_deleted_at"] is None
+    assert contract_state(database_url, contract_id)["status"] == "canceling"
+    assert list(tmp_path.iterdir()) == []
+
+
+async def wait_for_lock_waiters(url, count):
+    """이 DB에서 잠금을 기다리는 연결이 `count`개가 될 때까지 기다린다."""
+    for _ in range(100):
+        [row] = execute(
+            url,
+            "SELECT count(*) AS n FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        if row["n"] >= count:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("잠금 대기가 생기지 않았다")
+
+
+def test_ocr_start_waits_for_uncommitted_deletion_and_sends_nothing(database_url, tmp_path):
+    # 삭제 요청이 먼저 계약 행을 바꿨지만 아직 커밋하지 않았다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+    ocr = FakeOcrClient(ALL_LINES)
+    engine = create_engine(database_url)
+
+    async def scenario(factory):
+        with engine.connect() as deletion:
+            deletion.execute(
+                text("UPDATE contracts SET status = 'canceling' WHERE id = :id"),
+                {"id": contract_id},
+            )
+            job = asyncio.create_task(
+                service.run_analysis(factory, store, services(ocr=ocr), contract_id, files)
+            )
+            try:
+                await wait_for_lock_waiters(database_url, 1)
+                assert ocr.calls == []
+            finally:
+                deletion.commit()
+                await job
+
+    try:
+        with_session(database_url, scenario)
+    finally:
+        engine.dispose()
+
+    assert ocr.calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_deletion_waits_for_ocr_start_record_and_keeps_it(database_url, tmp_path):
+    # OCR 시작이 먼저 계약을 확인했지만 시작 기록을 아직 커밋하지 못했다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+    ocr = FakeOcrClient(ALL_LINES, delete_failures=3)
+    engine = create_engine(database_url)
+
+    async def scenario(factory):
+        with engine.connect() as blocker:
+            # 첫 파일 행을 잡아 두어 시작 기록을 계약 확인 뒤에 멈춘다.
+            blocker.execute(
+                text(
+                    "SELECT id FROM contract_files WHERE contract_id = :id "
+                    "AND sort_order = 0 FOR UPDATE"
+                ),
+                {"id": contract_id},
+            )
+            job = asyncio.create_task(
+                service.run_analysis(factory, store, services(ocr=ocr), contract_id, files)
+            )
+            deletion = None
+            try:
+                await wait_for_lock_waiters(database_url, 1)
+                deletion = asyncio.create_task(
+                    delete_in_new_session(
+                        factory,
+                        lambda db: service.delete_contract(db, store, OWNER, contract_id),
+                    )
+                )
+                # 시작 기록과 삭제 요청이 모두 잠금을 기다린다.
+                await wait_for_lock_waiters(database_url, 2)
+                assert not deletion.done()
+                # 삭제 요청은 시작 기록이 끝나기 전에는 커밋되지 않는다.
+                assert contract_state(database_url, contract_id)["status"] == "processing"
+            finally:
+                blocker.rollback()
+                if deletion is not None:
+                    await deletion
+                await job
+
+    try:
+        with_session(database_url, scenario)
+    finally:
+        engine.dispose()
+
+    assert ocr_starts(ocr) == 1
+    [row] = analysis_files(database_url, contract_id)
+    assert row["ocr_result_id"] == "fake-1"
+    assert row["ocr_deleted_at"] is None
+
+
+class ChangingStore(LocalTempFileStore):
+    """원본을 지우는 동안(파일 상태를 읽은 뒤) `change`를 실행한다."""
+
+    def __init__(self, root, change):
+        super().__init__(root)
+        self.change = change
+
+    async def delete(self, key):
+        self.change(key)
+        await super().delete(key)
+
+
+def test_purge_keeps_file_that_started_ocr_after_it_was_read(database_url, tmp_path):
+    def start_ocr(key):
+        execute(
+            database_url,
+            "UPDATE contract_files SET ocr_started_at = now(), ocr_result_id = 'late' "
+            "WHERE blob_key = :key",
+            key=key,
+        )
+
+    store = ChangingStore(tmp_path, start_ocr)
+    contract_id, _ = uploaded(database_url, store)
+
+    finished = run(database_url, lambda db: service.delete_contract(db, store, OWNER, contract_id))
+
+    assert finished is False
+    assert [row["ocr_result_id"] for row in analysis_files(database_url, contract_id)] == [
+        "late",
+        "late",
+    ]
     assert list(tmp_path.iterdir()) == []
 
 
