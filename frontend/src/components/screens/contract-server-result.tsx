@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
+import { ContractDeleteButton, ContractDeletedView } from "@/components/screens/contract-delete";
 import { ContractDiagnosisPicker, type LinkAttempt } from "@/components/screens/contract-diagnosis-picker";
 import { ContractExitForm } from "@/components/screens/contract-exit-form";
 import {
@@ -46,6 +47,7 @@ import {
   type ExitFormErrors,
   type ResultStage,
 } from "@/lib/contract-apply";
+import { ANALYSIS_DELETED_FRAME, isUnanalyzed, type ContractDeleted } from "@/lib/contract-delete";
 import { applyFailure, linkFailure, type FailureMessage } from "@/lib/contract-failure";
 import { usesSampleCostsForLiveDiagnosis } from "@/lib/contract-link";
 import type { PollState } from "@/lib/contract-progress";
@@ -69,7 +71,7 @@ type ResultActions = {
 };
 
 /**
- * S08 올린 계약서의 반영 결과 (A16 조회 → A33 진단 연결 → A18 반영).
+ * S08 올린 계약서의 반영 결과 (A16 조회 → A33 진단 연결 → A18 반영, A19 삭제).
  * 계약 내용은 이 화면의 상태에만 두고 브라우저 저장소나 분석기록에 남기지 않는다.
  */
 export function ContractServerResult({
@@ -83,7 +85,9 @@ export function ContractServerResult({
   /** 주소의 `id` 형식이 틀리면 null */
   contractId: string | null;
 }) {
-  const { current, retry, poll, checkNow } = useContractDetail(contractId);
+  const [deleted, setDeleted] = useState<{ result: ContractDeleted; unanalyzed: boolean } | null>(null);
+  // 삭제한 계약은 다시 조회하지 않는다
+  const { current, retry, poll, checkNow, holdPolling } = useContractDetail(deleted ? null : contractId);
 
   if (!contractId) {
     return (
@@ -93,6 +97,10 @@ export function ContractServerResult({
         </ContractNotice>
       </ContractFrame>
     );
+  }
+  if (deleted) {
+    const frame = deleted.unanalyzed ? ANALYSIS_DELETED_FRAME : RESULT_FRAME;
+    return <ContractDeletedView frame={frame} result={deleted.result} onUploadNew={onUploadNew} />;
   }
   if (!current) {
     return (
@@ -120,6 +128,8 @@ export function ContractServerResult({
       detail={current.detail}
       onCheck={checkNow}
       onReload={retry}
+      onDeleteBusyChange={holdPolling}
+      onDeleted={(result) => setDeleted({ result, unanalyzed: isUnanalyzed(current.detail.status) })}
       {...{ poll, onReupload, onUploadNew, onStartDiagnosis }}
     />
   );
@@ -181,6 +191,8 @@ export function ContractResultContent({
   onReupload,
   onUploadNew,
   onStartDiagnosis,
+  onDeleteBusyChange,
+  onDeleted,
 }: AnalysisActions & {
   detail: ContractDetail;
   poll: PollState;
@@ -207,6 +219,7 @@ export function ContractResultContent({
   const [linking, setLinking] = useState(false);
   const [picking, setPicking] = useState(false);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const diagnosis = useContractDiagnosis(stage === "unlinked" ? null : diagnosisId);
 
   /** 서버의 연결 상태를 화면에 반영한다. 연결이 그대로면 아무것도 바꾸지 않는다 */
@@ -268,8 +281,8 @@ export function ContractResultContent({
   };
 
   const submit = async () => {
-    // 연결을 바꾸는 동안 계산하면 이전 연결의 결과가 남는다
-    if (linking) return;
+    // 연결을 바꾸는 동안 계산하면 이전 연결의 결과가 남는다. 삭제 중인 계약도 계산하지 않는다
+    if (linking || deleting) return;
     const { body, errors: invalid } = buildApplyRequest(form);
     if (!body) {
       setErrors(invalid);
@@ -311,7 +324,12 @@ export function ContractResultContent({
   );
 
   if (stage === "processing" || stage === "failed") {
-    return <ContractAnalysisStatus detail={{ ...detail, status: stage }} {...{ poll, onCheck, onReupload }} />;
+    return (
+      <ContractAnalysisStatus
+        detail={{ ...detail, status: stage }}
+        {...{ poll, onCheck, onReupload, onDeleteBusyChange, onDeleted }}
+      />
+    );
   }
 
   const linkButtonClass = cn(CONTRACT_ACTION_CLASS, "disabled:opacity-60");
@@ -347,7 +365,7 @@ export function ContractResultContent({
             <button
               type="button"
               onClick={() => setPicking(true)}
-              disabled={linking}
+              disabled={linking || deleting}
               className="flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
             >
               내 진단과 비교하기
@@ -365,7 +383,7 @@ export function ContractResultContent({
             <button
               type="button"
               onClick={() => setPicking(true)}
-              disabled={linking || submitting}
+              disabled={linking || submitting || deleting}
               className={linkButtonClass}
             >
               진단 바꾸기
@@ -373,7 +391,7 @@ export function ContractResultContent({
             <button
               type="button"
               onClick={() => setConfirmingUnlink(true)}
-              disabled={linking || submitting}
+              disabled={linking || submitting || deleting}
               className={linkButtonClass}
             >
               {linking && !picking ? "해제하는 중…" : "연결 해제"}
@@ -413,6 +431,7 @@ export function ContractResultContent({
               )
             }
             submitting={submitting}
+            disabled={deleting}
             submitLabel={application || cleared ? "다시 계산하기" : "전후 비교 보기"}
             onChange={(patch) => {
               setForm((previous) => ({ ...previous, ...patch }));
@@ -424,6 +443,16 @@ export function ContractResultContent({
           <ContractFindings findings={detail.findings} />
           {reviewLink("조건 다시 확인")}
         </>
+      )}
+
+      {stage !== "not_found" && (
+        <ContractDeleteButton
+          contractId={detail.id}
+          status={detail.status}
+          disabled={linking || submitting}
+          onBusyChange={setDeleting}
+          onDeleted={onDeleted}
+        />
       )}
 
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>

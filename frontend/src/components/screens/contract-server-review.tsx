@@ -12,6 +12,7 @@ import {
   REVIEW_FRAME,
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
+import { ContractDeletedView } from "@/components/screens/contract-delete";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractTermsForm } from "@/components/screens/contract-terms-form";
@@ -19,6 +20,7 @@ import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
 import { updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
+import { ANALYSIS_DELETED_FRAME, type ContractDeleted } from "@/lib/contract-delete";
 import { saveFailure, type FailureMessage, type LoadFailure } from "@/lib/contract-failure";
 import { buildTermsRequest, diagnosisHeadline, fieldsFromTerms } from "@/lib/contract-terms";
 import { contractResultHref } from "@/lib/routes";
@@ -46,7 +48,9 @@ export function ContractServerReview({
   /** 이 브라우저에서 방금 올린 파일. 새로고침하면 비어 있다 */
   files: readonly File[];
 }) {
-  const { current, retry, poll, checkNow } = useContractDetail(contractId);
+  const [deleted, setDeleted] = useState<ContractDeleted | null>(null);
+  // 삭제한 계약은 다시 조회하지 않는다
+  const { current, retry, poll, checkNow, holdPolling } = useContractDetail(deleted ? null : contractId);
 
   if (!contractId) {
     return (
@@ -56,6 +60,9 @@ export function ContractServerReview({
         </ContractNotice>
       </ContractFrame>
     );
+  }
+  if (deleted) {
+    return <ContractDeletedView frame={ANALYSIS_DELETED_FRAME} result={deleted} onUploadNew={onUploadNew} />;
   }
   if (!current) {
     return (
@@ -71,7 +78,14 @@ export function ContractServerReview({
   }
   const { detail } = current;
   if (detail.status === "processing" || detail.status === "failed") {
-    return <ContractAnalysisStatus {...{ detail, poll, onReupload }} onCheck={checkNow} />;
+    return (
+      <ContractAnalysisStatus
+        {...{ detail, poll, onReupload }}
+        onCheck={checkNow}
+        onDeleteBusyChange={holdPolling}
+        onDeleted={setDeleted}
+      />
+    );
   }
   return <ContractServerTerms key={detail.id} detail={detail} files={files} onUploadNew={onUploadNew} />;
 }

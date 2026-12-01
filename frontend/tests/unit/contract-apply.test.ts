@@ -283,6 +283,8 @@ describe("S08 화면 상태", () => {
         onReupload: vi.fn(),
         onUploadNew: vi.fn(),
         onStartDiagnosis: vi.fn(),
+        onDeleteBusyChange: vi.fn(),
+        onDeleted: vi.fn(),
       }),
     );
   const stored = () => mock<ContractDetail>("GET", detailPath(SAMPLE_CONTRACT_ID));

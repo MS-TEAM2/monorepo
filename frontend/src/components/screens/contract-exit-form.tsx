@@ -17,6 +17,7 @@ export function ContractExitForm({
   errors,
   failure,
   submitting,
+  disabled = false,
   submitLabel,
   onChange,
   onSubmit,
@@ -27,6 +28,8 @@ export function ContractExitForm({
   /** 계산 요청이 실패한 이유 */
   failure: ReactNode;
   submitting: boolean;
+  /** 다른 작업(계약 삭제) 중이라 입력과 계산을 막는다 */
+  disabled?: boolean;
   submitLabel: string;
   onChange: (patch: Partial<ExitForm>) => void;
   onSubmit: () => void;
@@ -34,7 +37,7 @@ export function ContractExitForm({
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
       <h2 className="font-extrabold text-foreground">{title}</h2>
-      <fieldset disabled={submitting} className="min-w-0 space-y-4">
+      <fieldset disabled={submitting || disabled} className="min-w-0 space-y-4">
         <NumberField
           label="종료 시점 (개업 후)"
           unit="개월"
@@ -101,7 +104,7 @@ export function ContractExitForm({
       )}
       <button
         type="button"
-        disabled={submitting}
+        disabled={submitting || disabled}
         onClick={onSubmit}
         className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
       >

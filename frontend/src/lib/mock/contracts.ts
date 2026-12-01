@@ -150,9 +150,13 @@ export function sampleContractDetail(): ContractDetail {
  */
 const saved = new Map<string, ContractDetail>();
 
+/** A19 로 삭제한 예시 계약. 새로고침하면 사라진다 */
+const deleted = new Set<string>();
+
 /** 테스트에서 저장한 예시를 비운다 */
 export function resetSampleContracts(): void {
   saved.clear();
+  deleted.clear();
   resetSampleProgress();
 }
 
@@ -161,6 +165,7 @@ function findContract(authenticated: boolean, path: string): ContractDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   // /api/v1/contracts/{id}[/terms|/apply|/diagnosis]
   const id = path.split("/")[4] ?? "";
+  if (deleted.has(id)) throw new ApiError("not_found", 404, "not_found");
   const stored = saved.get(id);
   if (stored) return stored;
   const record = SAMPLE_RECORDS.find((item) => item.id === id);
@@ -193,7 +198,8 @@ defineMock("GET", "/api/v1/contracts", ({ authenticated, query }): ContractList 
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(start) || start < 0) {
     throw new ApiError("validation", 422, "validation_error");
   }
-  const items = SAMPLE_RECORDS.slice(start, start + limit).map(({ id }): ContractListItem => {
+  const records = SAMPLE_RECORDS.filter(({ id }) => !deleted.has(id));
+  const items = records.slice(start, start + limit).map(({ id }): ContractListItem => {
     const detail = findContract(authenticated, `/api/v1/contracts/${id}`);
     return {
       id: detail.id,
@@ -204,7 +210,15 @@ defineMock("GET", "/api/v1/contracts", ({ authenticated, query }): ContractList 
     };
   });
   const end = start + limit;
-  return { items, next_cursor: end < SAMPLE_RECORDS.length ? String(end) : null };
+  return { items, next_cursor: end < records.length ? String(end) : null };
+});
+
+// A19: 바로 끝난 것(204)으로 답한다. 204 는 본문이 없어 null 로 흉내 낸다. 이후 조회·목록에서 빠진다
+defineMock("DELETE", "/api/v1/contracts/{id}", ({ authenticated, path }) => {
+  const { id } = findContract(authenticated, path);
+  deleted.add(id);
+  saved.delete(id);
+  return null;
 });
 
 // A16
