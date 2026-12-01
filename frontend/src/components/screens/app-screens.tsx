@@ -376,8 +376,9 @@ export function DiagnosisInputScreen() {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면은 공통 모달 크기. 요약이 길면 이 칸 안에서만 스크롤한다 */}
-        <AlertDialogContent className="flex max-h-[85dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면은 공통 모달 크기. 보통 화면에서는 스크롤 없이 들어가고,
+            아주 작은 화면에서만 요약 칸 안에서 스크롤한다 (SCRUM-253) */}
+        <AlertDialogContent className="flex max-h-[90dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
               이 값으로 진단할까요?
@@ -551,7 +552,7 @@ export function DiagnosisReportScreen() {
         />
       )}
       <AlertDialog open={inputsOpen && s.diagnosedForm !== null} onOpenChange={setInputsOpen}>
-        <AlertDialogContent className="flex max-h-[85dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+        <AlertDialogContent className="flex max-h-[90dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
               진단에 쓴 입력값
