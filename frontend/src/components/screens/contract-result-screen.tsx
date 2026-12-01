@@ -11,7 +11,7 @@ const noSubscribe = () => () => {};
 
 /** S08 /contract/result?id= (contractResultHref). 정적 HTML 에서는 주소를 알 수 없어 그리지 않는다. */
 export function ContractResultScreen() {
-  const { onShowExample, onUploadNew, onReupload } = useContractFallbacks();
+  const { onShowExample, onUploadNew, onReupload, onStartDiagnosis } = useContractFallbacks();
   const search = useSyncExternalStore(
     noSubscribe,
     () => window.location.search,
@@ -21,7 +21,11 @@ export function ContractResultScreen() {
   const contractId = parseContractIdQuery(new URLSearchParams(search))?.contractId ?? null;
   return (
     <PageShell>
-      <ContractServerResult key={contractId} contractId={contractId} {...{ onShowExample, onUploadNew, onReupload }} />
+      <ContractServerResult
+        key={contractId}
+        contractId={contractId}
+        {...{ onShowExample, onUploadNew, onReupload, onStartDiagnosis }}
+      />
     </PageShell>
   );
 }

@@ -149,6 +149,15 @@ export function termChangeRows(changes: readonly ContractTermChange[]): TermChan
   }));
 }
 
+/** S08 연결 전 화면에 보여 줄 확인한 조건. 확인하지 않은 조건은 넣지 않는다 */
+export function confirmedTermRows(terms: ContractDetail["terms"]) {
+  return terms.flatMap(({ term_key, confirmed_value }) =>
+    confirmed_value === null
+      ? []
+      : [{ key: term_key, label: termLabel(term_key), value: formatTermValue(term_key, confirmed_value) }],
+  );
+}
+
 export type ProfitRow = { label: string; before: number; after: number; lowerIsBetter: boolean };
 
 /** 손익분기 → 월손익 → 예상 손실. 예상 월매출이 없어 서버가 비운 값은 줄을 만들지 않는다 */

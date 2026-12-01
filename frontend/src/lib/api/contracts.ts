@@ -33,3 +33,15 @@ export const applyContract = (contractId: string, body: ContractApplyRequest) =>
     method: "POST",
     body,
   });
+
+/**
+ * A33 PATCH /api/v1/contracts/{contract_id}/diagnosis. 진단을 연결·변경하고 `diagnosis_id` 가 null 이면 해제한다.
+ * 응답은 A16 과 같고 연결이 바뀌면 `application` 이 null 이다. 서버 구현(SCRUM-195) 전에는 503 이 온다.
+ */
+export type ContractDiagnosisLinkRequest = components["schemas"]["ContractDiagnosisLinkRequest"];
+
+export const linkContractDiagnosis = (contractId: string, body: ContractDiagnosisLinkRequest) =>
+  apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}/diagnosis`, {
+    method: "PATCH",
+    body,
+  });

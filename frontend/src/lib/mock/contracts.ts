@@ -1,10 +1,10 @@
 import type { ContractApplication, ContractApplyRequest, ContractDetail } from "@/lib/api/contracts";
 import { ApiError } from "@/lib/api/errors";
-import { defineMock } from "@/lib/api/mock";
+import { defineMock, isDiagnosisMockMode } from "@/lib/api/mock";
 import type { components } from "@/lib/api/schema";
 import { planApplication, type ConfirmedValue } from "@/lib/mock/contract-apply";
 import { resetSampleProgress, sampleProgressDetail } from "@/lib/mock/contract-progress";
-import { SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
+import { findSampleDiagnosis, SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
 
 // A15: 로그인 필요. 서버 분석(SCRUM-142)이 준비되기 전이라 실제 서버와 같이 503 으로 답한다.
@@ -145,7 +145,7 @@ export function resetSampleContracts(): void {
 /** 로그인한 사용자의 예시 계약. 예시 ID 둘과 진행·실패 예시만 있고 나머지는 404 */
 function findContract(authenticated: boolean, path: string): ContractDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
-  // /api/v1/contracts/{id}[/terms|/apply]
+  // /api/v1/contracts/{id}[/terms|/apply|/diagnosis]
   const id = path.split("/")[4] ?? "";
   const stored = saved.get(id);
   if (stored) return stored;
@@ -182,18 +182,40 @@ defineMock("PATCH", "/api/v1/contracts/{id}/terms", ({ authenticated, path, body
   return updated;
 });
 
-// A18: 확인을 마치고 진단에 연결한 계약만 계산한다. 진단 비용은 예시 진단 상세(A11)의 값이다
+// A33: 진단을 연결·변경·해제한다. 연결이 바뀌면 이전 반영 결과를 지우고, 같은 진단을 보내면 그대로 둔다.
+// 진단이 실제 서버면 예시에서는 그 진단을 알 수 없어 ID 를 그대로 받는다
+defineMock("PATCH", "/api/v1/contracts/{id}/diagnosis", ({ authenticated, path, body }): ContractDetail => {
+  const detail = findContract(authenticated, path);
+  if (detail.status === "processing") throw new ApiError("conflict", 409, "contract_processing");
+  if (detail.status === "failed") throw new ApiError("conflict", 409, "contract_failed");
+  const { diagnosis_id, same_place_confirmed } = body as components["schemas"]["ContractDiagnosisLinkRequest"];
+  if (diagnosis_id !== null) {
+    if (same_place_confirmed !== true) throw new ApiError("validation", 422, "same_place_unconfirmed");
+    if (isDiagnosisMockMode() && !findSampleDiagnosis(diagnosis_id)) {
+      throw new ApiError("not_found", 404, "not_found");
+    }
+  }
+  if (diagnosis_id === detail.diagnosis_id) return detail;
+  const updated: ContractDetail = { ...detail, diagnosis_id, application: null };
+  saved.set(updated.id, updated);
+  return updated;
+});
+
+// A18: 확인을 마치고 진단에 연결한 계약만 계산한다. 진단 비용은 연결한 예시 진단 상세(A11)의 값이고,
+// 진단이 실제 서버면 그 비용을 알 수 없어 예시 진단의 값을 쓴다
 defineMock("POST", "/api/v1/contracts/{id}/apply", ({ authenticated, path, body }): ContractApplication => {
   const detail = findContract(authenticated, path);
   if (detail.status !== "confirmed") throw new ApiError("conflict", 409, "contract_not_confirmed");
   if (detail.diagnosis_id === null) throw new ApiError("conflict", 409, "contract_not_linked");
+  const diagnosis = isDiagnosisMockMode() ? findSampleDiagnosis(detail.diagnosis_id) : SAMPLE_DIAGNOSIS_DETAIL;
+  if (!diagnosis) throw new ApiError("conflict", 409, "contract_not_linked");
   const confirmed = new Map(
     detail.terms.flatMap((term) =>
       term.confirmed_value === null ? [] : [[term.term_key, term.confirmed_value] as const],
     ),
   );
   const application: ContractApplication = {
-    ...planApplication(SAMPLE_DIAGNOSIS_DETAIL.costs, confirmed, (body as ContractApplyRequest).exit),
+    ...planApplication(diagnosis.costs, confirmed, (body as ContractApplyRequest).exit),
     simulation_id: "00000000-0000-4000-8000-0000000000a2",
     created_at: "2026-11-30T00:00:00Z",
   };
