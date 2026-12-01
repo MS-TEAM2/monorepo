@@ -3,9 +3,12 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { TriangleAlert } from "lucide-react";
+
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
+import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
@@ -27,6 +30,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
+import { diagnosisInputSummary } from "@/lib/diagnosis-summary";
 import {
   collapsesPanel,
   DEFAULT_RADIUS_M,
@@ -293,6 +297,8 @@ export function DiagnosisInputScreen() {
   const s = useStartup();
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<ApiErrorKind | null>(null);
+  // 진단하기 직전 최종 확인. 진단한 뒤에는 입력값을 바꿀 수 없다 (SCRUM-247)
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const runTimer = useRef<number | null>(null);
 
   useEffect(
@@ -342,6 +348,41 @@ export function DiagnosisInputScreen() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면은 공통 모달 크기. 요약이 길면 이 칸 안에서만 스크롤한다 */}
+        <AlertDialogContent className="flex max-h-[85dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
+              이 값으로 진단할까요?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft p-3 text-left text-[13px] text-warning-700 sm:text-sm">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <b>진단하면 입력값을 바꿀 수 없어요.</b> 다른 값으로 보려면 새로 진단해야 해요.
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <DiagnosisInputSummary
+            className="min-h-0 overflow-y-auto"
+            groups={diagnosisInputSummary({
+              address: s.neighborhood.pinAddress ?? s.neighborhood.addr,
+              categoryName: s.category.label,
+              form: s.formState,
+            })}
+          />
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              다시 보기
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
+              onClick={() => void handleRun()}
+            >
+              이대로 진단하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <DiagnosisInputView
         neighborhood={s.neighborhood}
         category={s.category}
@@ -356,7 +397,7 @@ export function DiagnosisInputScreen() {
         exampleConfirmed={s.exampleConfirmed}
         onToggleExampleConfirm={s.setExampleConfirmed}
         onBackToMap={() => go("map")}
-        onRunDiagnosis={() => void handleRun()}
+        onRunDiagnosis={() => setConfirmOpen(true)}
         isRunning={isRunning}
       />
     </PageShell>
@@ -412,6 +453,8 @@ export function DiagnosisReportScreen() {
     () => "",
   );
   const requestedId = parseReportQuery(new URLSearchParams(search))?.id ?? null;
+  // 진단에 쓴 입력값 보기 (읽기 전용, SCRUM-247)
+  const [inputsOpen, setInputsOpen] = useState(false);
   // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다
   const idToOpen = requestedId !== null && requestedId !== matchedDiagnosisId ? requestedId : null;
   const [openFailure, setOpenFailure] = useState<{ id: string; kind: ApiErrorKind } | null>(null);
@@ -478,13 +521,50 @@ export function DiagnosisReportScreen() {
           onSliderRentCommit={rentSimulation.commit}
           isSliderSyncing={rentSimulation.syncing}
           apiFallbackMessage={rentSimulation.failed ? "월세를 바꾼 계산은 서버에 저장되지 않았어요." : ""}
-          onEditInputs={() => go("diagnose")}
+          onViewInputs={() => setInputsOpen(true)}
+          canViewInputs={s.diagnosedForm !== null}
           // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
           onGoContract={() => navigate(contractHref(matchedDiagnosisId))}
           // 진단한 업종을 넘긴다. 체크리스트 기록이 있으면 체크리스트 화면이 기록을 먼저 보여 준다 (SCRUM-166)
           onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
       )}
+      <AlertDialog open={inputsOpen && s.diagnosedForm !== null} onOpenChange={setInputsOpen}>
+        <AlertDialogContent className="flex max-h-[85dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
+              진단에 쓴 입력값
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+              진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {s.diagnosedForm && (
+            <DiagnosisInputSummary
+              className="min-h-0 overflow-y-auto"
+              groups={diagnosisInputSummary({
+                address: s.neighborhood.pinAddress ?? s.neighborhood.addr,
+                categoryName: s.category.label,
+                form: s.diagnosedForm,
+              })}
+            />
+          )}
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              닫기
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
+              onClick={() => {
+                s.startNewDiagnosis();
+                go("diagnose");
+              }}
+            >
+              새로 진단하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }
