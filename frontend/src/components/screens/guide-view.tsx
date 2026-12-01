@@ -33,7 +33,12 @@ import {
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import items from "@/lib/checklist/items.json";
-import { clearChecklistRecord, saveChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
+import {
+  clearChecklistRecord,
+  resolveChecklistEntry,
+  saveChecklistRecord,
+  type ChecklistRecord,
+} from "@/lib/checklist/progress";
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
 import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
@@ -55,13 +60,15 @@ type GuideViewProps = {
   onGoPolicy: () => void;
 };
 
-const STEP_LABELS = ["업종", "해당 조건", "체크리스트"] as const;
+/** 고르는 단계. 체크리스트는 고른 뒤 도착하는 화면이라 단계 표시에 넣지 않는다 (SCRUM-246) */
+const SETUP_LABELS = ["업종", "해당 조건"] as const;
 const STEP_TIPS = [
   "업종과 영업신고 종류에 따라 해야 할 일이 달라져요.",
   "해당하는 조건을 고르면 그 조건 때문에 필요한 일이 체크리스트에 더해져요.",
   "법적 의무부터 챙기세요. 출처를 누르면 공식 원문으로 연결돼요.",
 ] as const;
-const LAST_STEP = STEP_LABELS.length - 1;
+/** 체크리스트 화면. 고르는 단계 다음이다 */
+const LAST_STEP = SETUP_LABELS.length;
 
 const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
 
@@ -81,16 +88,24 @@ export function GuideView({
   onGoContract,
   onGoPolicy,
 }: GuideViewProps) {
-  const [step, setStep] = useState(savedRecord ? LAST_STEP : 0);
+  // 기록과 다른 업종에서 넘어오면: 체크한 항목이 없으면 넘겨받은 업종으로 새로 시작하고,
+  // 있으면 기록을 지킨 채 넘겨받은 업종으로 바꿀지 모달로 묻는다 (SCRUM-246)
+  const entry = resolveChecklistEntry(savedRecord, initialCategory);
+  const record = entry.record;
+  // 기록이 있으면 체크리스트부터. 업종을 넘겨받았고 그 업종으로 신고 종류가 정해지면 업종 고르기를 건너뛰고 조건부터 고른다.
+  // 카페·패스트푸드처럼 신고 종류를 골라야 하면 업종 단계에서 그 업종을 미리 고른 채로 시작한다
+  const [step, setStep] = useState(record ? LAST_STEP : initialCategory && reportTypeFor(initialCategory) ? 1 : 0);
   const [groupIndex, setGroupIndex] = useState(0);
-  const [category, setCategory] = useState<CategoryId>(savedRecord?.category ?? initialCategory ?? "korean");
-  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(savedRecord?.reportType ?? null);
-  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(savedRecord?.conditions));
+  const [category, setCategory] = useState<CategoryId>(record?.category ?? initialCategory ?? "korean");
+  const [chosenReportType, setChosenReportType] = useState<ReportType | null>(record?.reportType ?? null);
+  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(record?.conditions));
   // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
-  const [recordCategory, setRecordCategory] = useState<CategoryId | null>(savedRecord?.category ?? null);
-  const [doneIds, setDoneIds] = useState<readonly string[]>(savedRecord?.done ?? []);
+  const [recordCategory, setRecordCategory] = useState<CategoryId | null>(record?.category ?? null);
+  const [doneIds, setDoneIds] = useState<readonly string[]>(record?.done ?? []);
   // 기록이 있는 업종에서 다른 업종을 고르면 바로 바꾸지 않고 확인받는다
-  const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(null);
+  const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(entry.suggested);
+  // 다른 업종의 진단에서 넘어와 모달을 띄웠는지. 모달 문구가 달라진다
+  const [fromLink, setFromLink] = useState(entry.suggested !== null);
   const done = useMemo(() => Object.fromEntries(doneIds.map((id) => [id, true])), [doneIds]);
 
   const fixedReportType = reportTypeFor(category);
@@ -162,13 +177,17 @@ export function GuideView({
     setConditions(NO_CONDITIONS);
     applyCategory(pendingCategory);
     setPendingCategory(null);
+    setFromLink(false);
+    // 체크리스트에서 바꿨으면 새 업종의 조건부터 고른다. 신고 종류를 골라야 하는 업종은 업종 단계로
+    if (step === LAST_STEP) setStep(reportTypeFor(pendingCategory) ? 1 : 0);
   };
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <PageIntro eyebrow="체크리스트" title="외식업 창업 체크리스트" mood={allDone ? "happy" : "default"} />
 
-      <StepProgress labels={STEP_LABELS} step={step} />
+      {/* 업종·조건은 처음 한 번만 고르므로 단계 표시는 고르는 동안만 보여 준다. 체크리스트에서는 숨긴다 */}
+      {step < LAST_STEP && <StepProgress labels={SETUP_LABELS} step={step} />}
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div
@@ -394,7 +413,14 @@ export function GuideView({
       )}
 
       {/* 기록이 있는 업종에서 다른 업종을 고르면 기록이 지워진다고 먼저 묻는다 */}
-      <AlertDialog open={pendingCategory !== null} onOpenChange={(open) => !open && setPendingCategory(null)}>
+      <AlertDialog
+        open={pendingCategory !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setPendingCategory(null);
+          setFromLink(false);
+        }}
+      >
         {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면(sm 이상)은 공통 모달 크기 그대로 */}
         <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
           <AlertDialogHeader>
@@ -403,13 +429,15 @@ export function GuideView({
               {particleRo(categoryNameOf(pendingCategory))} 바꿀까요?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+              {fromLink &&
+                `${categoryNameOf(pendingCategory)} 진단에서 오셨어요. 지금 체크리스트는 ${categoryNameOf(recordCategory)}${particleRo(categoryNameOf(recordCategory))} 기록 중이에요. `}
               체크리스트는 한 업종만 기록해요. 바꾸면 {categoryNameOf(recordCategory)}에서 체크한 기록이 지워지고
               처음부터 다시 시작해요.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row">
             <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              그대로 두기
+              {fromLink ? `${categoryNameOf(recordCategory)} 그대로 보기` : "그대로 두기"}
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"

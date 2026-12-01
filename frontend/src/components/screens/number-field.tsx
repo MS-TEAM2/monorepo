@@ -13,7 +13,7 @@ export type Increment = { label: string; amount: number };
 export type Preset = { value: number; label: string; shortLabel?: string };
 
 /** 작게 그리되 누르는 영역은 위아래로 넓혀 44px를 맞춘다 */
-const SMALL_TAP = "relative before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']";
+export const SMALL_TAP = "relative before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']";
 
 type NumberFieldProps = {
   label: string;

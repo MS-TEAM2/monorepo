@@ -56,9 +56,23 @@ export function isAuthMockMode(): boolean {
   return isMockMode() && process.env.NEXT_PUBLIC_AUTH_MODE !== "live";
 }
 
+/** 진단 API (A09~A13: 진단 생성·목록·조회·월세 시뮬레이션) */
+const DIAGNOSIS_PATH = /^\/api\/v1\/diagnoses(\/|$)/;
+
+/**
+ * 진단을 예시로 처리하는지. 모델·자료가 준비돼 NEXT_PUBLIC_DIAGNOSIS_MODE=live 로 진단만 실제 서버를 쓴다 (SCRUM-241).
+ * 진단 API는 로그인이 필요하므로 로그인도 실제 서버(NEXT_PUBLIC_AUTH_MODE=live)일 때 쓴다.
+ * NEXT_PUBLIC_API_MODE=live 면 이 값과 상관없이 모두 실제 서버를 쓴다.
+ */
+export function isDiagnosisMockMode(): boolean {
+  return isMockMode() && process.env.NEXT_PUBLIC_DIAGNOSIS_MODE !== "live";
+}
+
 /** 이 주소를 예시 응답으로 처리할지 */
 export function usesMock(path: string): boolean {
-  return AUTH_PATH.test(path) ? isAuthMockMode() : isMockMode();
+  if (AUTH_PATH.test(path)) return isAuthMockMode();
+  if (DIAGNOSIS_PATH.test(path)) return isDiagnosisMockMode();
+  return isMockMode();
 }
 
 /** 예시 응답도 실제처럼 조금 늦게 온다. 로딩 상태를 확인하려는 것 */

@@ -195,12 +195,12 @@ export function ContractServerTerms({
             role="status"
             className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-semibold text-success-700"
           >
-            조건 확인을 저장했어요. 올린 계약서의 위험 특약 화면은 준비 중이에요.
+            조건 확인을 저장했어요.
           </p>
         )}
         {status === "confirmed" && !edited && !saving && (
           <Link href={contractResultHref(detail.id)} className={CONTRACT_ACTION_CLASS}>
-            계약 반영 결과 보기
+            {detail.diagnosis_id === null ? "위험 특약 보기" : "계약 반영 결과 보기"}
           </Link>
         )}
       </section>

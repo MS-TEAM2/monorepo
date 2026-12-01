@@ -312,6 +312,31 @@ describe("S08 화면 상태", () => {
     }
   });
 
+  it("확인을 마친 계약은 종료 조건 아래에 위험 특약을 보여 준다", () => {
+    confirm(SAMPLE_CONTRACT_ID);
+
+    expectInOrder(content(stored()), ["전후 비교 보기", "꼭 확인할 특약 4건", "조건 다시 확인"]);
+  });
+
+  it("진단에 연결되지 않은 계약도 위험 특약은 보여 준다", () => {
+    const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
+
+    expectInOrder(html, [
+      "확인한 계약이에요",
+      "진단에 연결되지 않은 계약이에요",
+      "꼭 확인할 특약 4건",
+      "확인한 조건 보기",
+    ]);
+    expect(html).not.toContain("계약 조건을 반영한 손익");
+  });
+
+  it.each(["needs_review", "processing", "failed"] as const)("%s 계약은 위험 특약을 보여 주지 않는다", (status) => {
+    const html = content({ ...sampleContractDetail(), status });
+
+    expect(html).not.toContain("꼭 확인할 특약");
+    expect(html).not.toContain("중개사에게 물어볼 질문");
+  });
+
   it("분석 중·실패한 계약은 상태를 알린다", () => {
     expect(content({ ...sampleContractDetail(), status: "processing" })).toContain("아직 분석 중이에요");
     expect(content({ ...sampleContractDetail(), status: "failed" })).toContain("분석에 실패했어요");
@@ -325,6 +350,14 @@ describe("S07 → S08 이동", () => {
   it("확인을 마친 계약만 반영 결과 버튼을 둔다", () => {
     expect(review(confirm(SAMPLE_CONTRACT_ID))).toContain(`href="/contract/result?id=${SAMPLE_CONTRACT_ID}"`);
     expect(review(sampleContractDetail())).not.toContain("계약 반영 결과 보기");
+  });
+
+  it("연결이 없는 계약의 버튼은 위험 특약 보기다", () => {
+    const html = review(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
+
+    expect(html).toContain(`href="/contract/result?id=${SAMPLE_UNLINKED_CONTRACT_ID}"`);
+    expect(html).toContain("위험 특약 보기");
+    expect(html).not.toContain("계약 반영 결과 보기");
   });
 });
 

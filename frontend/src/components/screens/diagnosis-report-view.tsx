@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { ArrowRight, ChevronDown, FileText, Info, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
@@ -32,6 +32,8 @@ type DiagnosisReportViewProps = {
   apiFallbackMessage: string;
   onEditInputs: () => void;
   onGoContract: () => void;
+  /** 체크리스트로 간다. 계약서 검토 결과의 체크리스트 버튼과 같은 모양이다 (SCRUM-246) */
+  onGoGuide: () => void;
 };
 
 /** S05 진단 결과. 요약 아래를 생존·손익 탭으로 나눈다. */
@@ -51,6 +53,7 @@ export function DiagnosisReportView({
   apiFallbackMessage,
   onEditInputs,
   onGoContract,
+  onGoGuide,
 }: DiagnosisReportViewProps) {
   const { profit } = report;
   const year1 = firstYearRow(report.survival);
@@ -139,15 +142,26 @@ export function DiagnosisReportView({
         <p className="mt-1 text-sm text-ink-600">
           관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
         </p>
-        <button
-          type="button"
-          onClick={onGoContract}
-          className="mt-4 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-        >
-          <FileText className="size-4" aria-hidden="true" />
-          임대차 계약서 검토하기
-          <ArrowRight className="size-4" aria-hidden="true" />
-        </button>
+        {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다 */}
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            onClick={onGoGuide}
+            className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold text-ink-700"
+          >
+            <ClipboardCheck className="size-4" aria-hidden="true" />
+            체크리스트
+          </button>
+          <button
+            type="button"
+            onClick={onGoContract}
+            className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+          >
+            <FileText className="size-4" aria-hidden="true" />
+            임대차 계약서 검토하기
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </section>
     </div>
   );

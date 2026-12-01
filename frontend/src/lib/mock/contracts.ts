@@ -36,6 +36,70 @@ const SAMPLE_VALUES: readonly (readonly [ContractTerm["term_key"], string, Contr
   ["restoration", "restore", null],
 ];
 
+type ContractFinding = components["schemas"]["ContractFinding"];
+
+type SampleFinding = Pick<
+  ContractFinding,
+  "rule_id" | "severity" | "evidence_text" | "reason" | "check_points" | "question" | "confidence"
+>;
+
+/**
+ * 예시 계약서의 위험 특약. 이유·확인할 내용·질문은 서버의 고정 문구(ai_core/contract/risk.py)와 같다.
+ * 서버처럼 쪽 → 규칙 순서이고, 법령(`law`)과 수정 제안(`suggestion`)은 확인 전이라 비운다.
+ */
+const SAMPLE_FINDINGS: readonly SampleFinding[] = [
+  {
+    rule_id: "R01",
+    severity: "high",
+    evidence_text: "임차인 사정으로 해지 시 잔여 기간 차임 전액을 위약금으로 지급한다",
+    reason: "중간에 계약을 끝내기 어렵거나, 끝낼 때 내야 할 돈이 클 수 있습니다.",
+    check_points: ["중도해지를 할 수 있는지와 그 조건", "위약금 금액·계산 방법과 남은 월세 부담 여부"],
+    question: "계약 기간 중에 해지할 수 있나요? 그때 내야 하는 돈은 어떻게 계산하나요?",
+    confidence: 0.9,
+  },
+  {
+    rule_id: "R02",
+    severity: "high",
+    evidence_text: "임차인은 퇴거 시 공실 상태로 원상복구한다",
+    reason: "퇴거할 때 원상복구 범위가 예상보다 넓어져 비용이 늘 수 있습니다.",
+    check_points: [
+      "원상복구의 기준 시점(입점 당시 상태인지)",
+      "이전 임차인의 시설과 통상 마모의 포함 여부, 입점 시 현황 기록",
+    ],
+    question: "원상복구는 어느 시점 상태를 기준으로 하고, 입점 전부터 있던 시설도 포함되나요?",
+    confidence: 0.86,
+  },
+  {
+    rule_id: "R03",
+    severity: "high",
+    evidence_text: "임차인은 매년 차임을 7% 인상하는 데 동의한다",
+    reason: "월세가 예상보다 많이 또는 자주 오를 수 있어 확인이 필요합니다.",
+    check_points: ["인상률이나 상한", "인상 시점·횟수와 누가 어떻게 정하는지"],
+    question: "월세는 언제, 몇 번, 최대 얼마까지 오를 수 있고 어떻게 정하나요?",
+    confidence: 0.92,
+  },
+  {
+    rule_id: "R04",
+    severity: "medium",
+    evidence_text: "관리비는 월 금 3?만원으로 하되 임대인이 필요 시 조정할 수 있다",
+    reason: "관리비로 내는 돈이 예상과 다르거나 늘 수 있습니다.",
+    check_points: ["관리비 금액·계산 방법과 포함 항목", "관리비 조정 방법과 내역 제공 여부"],
+    question: "관리비 내역을 항목별로 받을 수 있나요? 금액은 어떻게 정하고 바뀌나요?",
+    confidence: 0.81,
+  },
+];
+
+function sampleFindings(): ContractFinding[] {
+  return SAMPLE_FINDINGS.map((finding, index) => ({
+    ...finding,
+    id: `00000000-0000-4000-8000-0000000000f${index + 1}`,
+    check_points: [...finding.check_points],
+    page_no: 1,
+    suggestion: null,
+    law: null,
+  }));
+}
+
 /** A16 예시 응답. 근거 문장과 신뢰도는 예시 계약서 칸과 같다 */
 export function sampleContractDetail(): ContractDetail {
   const fields = createContractFields();
@@ -56,7 +120,7 @@ export function sampleContractDetail(): ContractDetail {
         confidence: field?.conf ?? null,
       };
     }),
-    findings: [],
+    findings: sampleFindings(),
     application: null,
     error_code: null,
     created_at: "2026-11-30T00:00:00Z",

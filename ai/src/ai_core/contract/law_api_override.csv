@@ -1,0 +1,3 @@
+law_name,article,text_sha256,reason,reviewed_by,checked_on,expires_on
+건축법,79조,a4133ccc71b3456b4691d1c37bb7ce6751ad6362ad7399c83484f193a5688f2f,PDF에 아직 시행 전인 법률 제21880호 개정이 [시행일] 표기 없이 반영돼 있어 Open API 현행 본문(eflaw)을 쓴다,AI(Claude),2026-12-01,2027-02-11
+건축법,80조,59cb81f2ddf37f95762e4e1818d295212d583b91742b461adf8c3f35a14b8cf5,PDF에 아직 시행 전인 법률 제21880호 개정이 [시행일] 표기 없이 반영돼 있어 Open API 현행 본문(eflaw)을 쓴다,AI(Claude),2026-12-01,2027-02-11

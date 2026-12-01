@@ -4,6 +4,7 @@
  */
 
 import { ApiError, ERROR_COPY, toErrorKind } from "@/lib/api/errors";
+import type { ContractStage } from "@/lib/mock/startup/types";
 
 export const ACCEPTED_TYPES: readonly string[] = ["image/jpeg", "image/png", "application/pdf"];
 /** 카메라 촬영은 사진만 받는다 */
@@ -61,6 +62,28 @@ export function addContractFiles<T extends UploadFile>(
 
 /** 진단 연결 상태. none 은 연결 없이 올린다 */
 export type DiagnosisLinkStatus = "none" | "loading" | "ready" | "not_found" | "error";
+
+/** 실제로 연결할 수 있는 진단. 찾을 수 없는 진단은 연결이 없는 것으로 본다 (연결을 해제하면 linkId 가 null 이다) */
+export function linkableDiagnosisId(linkId: string | null, status: DiagnosisLinkStatus): string | null {
+  return status === "not_found" ? null : linkId;
+}
+
+/**
+ * 계약 화면의 `진단 결과`가 여는 진단. 없으면 null.
+ * 올리기 단계는 지금 연결하려는 진단이고, 그 뒤는 올릴 때 연결한 진단이다.
+ */
+export function reportDiagnosisId(
+  stage: ContractStage,
+  uploadLinkId: string | null,
+  draft: ContractDraft | null,
+): string | null {
+  return stage === "upload" ? uploadLinkId : (draft?.diagnosisId ?? null);
+}
+
+/** 진단 결과에서 왔을 때 올리기부터 다시 시작할지. 같은 진단의 계약을 보던 중이면 그 단계를 둔다 */
+export function restartsContract(diagnosisId: string, draft: ContractDraft | null): boolean {
+  return draft?.diagnosisId !== diagnosisId;
+}
 
 export function canSubmitContract({
   consents,
