@@ -29,6 +29,8 @@
 import argparse
 import json
 import sys
+from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -36,10 +38,18 @@ import pandas as pd
 from pyproj import Transformer
 from sklearn.neighbors import KDTree
 
-from ai_core.ingest.categories import EXCLUDED
+from ai_core.ingest.categories import EXCLUDED, classify_store
+from ai_core.survival.contract import LocationHistory
 from ai_core.survival.labels import POPUP_LOOKBACK_DAYS, _address, build_labels
 
 SPOT_RADIUS_M = 2.0
+# 추론용 후보를 DB에서 넉넉히 고르는 반경. DB와 여기의 거리 계산이 조금 달라도 빠지지 않게 한다.
+SPOT_CANDIDATE_RADIUS_M = 10.0
+# `location_history`에 넘기는 후보 매장의 열. 백엔드 `stores`에서 읽는다.
+CANDIDATE_COLUMNS = (
+    "source", "name", "source_type", "category_id", "licensed_on", "closed_on",
+    "road_address", "lot_address", "lat", "lon",
+)  # fmt: skip
 RADII_M = (100, 300, 500)
 LOOKBACK = np.timedelta64(POPUP_LOOKBACK_DAYS, "D")
 POPUP_LIKE_MIN_OPEN_1Y_100M = 10  # 기획서 임시 규칙. 보고에만 쓴다
@@ -139,6 +149,37 @@ def _count_by_address(
         for key, mask in masks.items():
             out[key] += np.bincount(qi, weights=mask, minlength=n).astype(np.int64)
     return out
+
+
+def location_history(
+    candidates: Sequence[Mapping], lat: float, lng: float, as_of: date
+) -> LocationHistory:
+    """추론 입력의 자리 이력. 학습 피처(`build_features`)와 같은 `_pool`·`_count`로 센다.
+
+    `candidates`는 `CANDIDATE_COLUMNS`를 가진 매장이고, 좌표에서 `SPOT_CANDIDATE_RADIUS_M` 안의
+    매장을 빠짐없이 담아야 한다. 2m 판정과 기준일·비대상 제외는 여기서 한다.
+    `stores` 테이블에는 비대상 표시가 없어 상호·원천·업태로 다시 분류한다.
+    """
+    stores = pd.DataFrame(list(candidates), columns=list(CANDIDATE_COLUMNS))
+    stores["mapping_status"] = [
+        classify_store(name, source, source_type).status
+        for name, source, source_type in zip(
+            stores["name"], stores["source"], stores["source_type"], strict=True
+        )
+    ]
+    pool = _pool(stores)
+    pool = pool[pool["lat"].notna() & pool["lon"].notna()].reset_index(drop=True)
+    if pool.empty:
+        return LocationHistory(spot_open_total=0, spot_open_1y=0, spot_early_close=0)
+    point = _xy(pd.DataFrame({"lat": [lat], "lon": [lng]}))
+    counts = _count(
+        KDTree(_xy(pool)), pool, point, np.array([as_of], dtype="datetime64[D]"), SPOT_RADIUS_M
+    )
+    return LocationHistory(
+        spot_open_total=int(counts["open"][0]),
+        spot_open_1y=int(counts["open_1y"][0]),
+        spot_early_close=int(counts["early"][0]),
+    )
 
 
 def build_features(stores: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
