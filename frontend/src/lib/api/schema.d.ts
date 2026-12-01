@@ -1440,6 +1440,11 @@ export interface components {
             status: string;
             /** Model Loaded */
             model_loaded: boolean;
+            /**
+             * Survival Model Sha256
+             * @description 서버가 로드한 생존 모델 파일의 SHA-256. 로드한 모델이 없으면 null
+             */
+            survival_model_sha256: string | null;
         };
         /** MeResponse */
         MeResponse: {

@@ -1,7 +1,7 @@
 """서비스 생존모델을 `model_versions`에 등록하고 사용 모델을 지정한다 (SCRUM-240).
 
 - 등록한 행은 `is_active=false`다. 서버는 해시가 같은 등록 행이 있으면 모델을 쓰고(SCRUM-214),
-  사용 모델 지정은 배포한 파일에 대해서만 한다(SCRUM-243).
+  사용 모델 지정은 배포한 파일에 대해서만 한다(`deploy.yml`, `infra/README.md`).
 - 서비스 모델 파일 하나가 한 행이다(`method=logistic`). 파일 안의 업종 기준선은 따로 등록하지 않아,
   기준선 버전 이름이 나온 진단의 `model_version_id`는 비어 있다.
 - `data_until`은 모델에 든 데이터 기준일(`baseline.data_as_of`)이다. 로지스틱 학습 결과를 관측한

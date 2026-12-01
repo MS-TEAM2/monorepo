@@ -23,7 +23,11 @@ def client_without_model(tmp_path, monkeypatch):
 
 
 def test_health_reports_model_state(client_with_model):
-    assert client_with_model.get("/health").json() == {"status": "ok", "model_loaded": True}
+    assert client_with_model.get("/health").json() == {
+        "status": "ok",
+        "model_loaded": True,
+        "survival_model_sha256": None,
+    }
 
 
 def test_predict_returns_one_prediction_per_row(client_with_model):
