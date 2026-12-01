@@ -723,6 +723,40 @@ def test_upload_errors_do_not_echo_file_name_or_content(client, signed_in, uploa
         assert text not in caplog.text
 
 
+LAW_CHECK_ITEM = LAW_CHECK_EXAMPLE["items"][0]
+
+
+@pytest.mark.parametrize(
+    "law_check",
+    [
+        # 근거 조문이 있는 추가 확인 항목
+        LAW_CHECK_EXAMPLE,
+        # 근거 조문이 여러 개
+        {
+            "status": "ok",
+            "items": [{**LAW_CHECK_ITEM, "laws": LAW_CHECK_ITEM["laws"] * 2}],
+        },
+        # 근거를 찾은 항목 없음, 검색 실패, 실행하지 않음
+        {"status": "ok", "items": []},
+        {"status": "failed", "items": []},
+        None,
+    ],
+    ids=["one-law", "many-laws", "no-items", "search-failed", "not-run"],
+)
+def test_read_returns_law_check(client, signed_in, monkeypatch, law_check):
+    example = {**DETAIL_EXAMPLE, "law_check": law_check}
+
+    async def fake(*args):
+        return contract_model("ContractDetailResponse").model_validate(example)
+
+    monkeypatch.setattr(service, "get_contract", fake)
+
+    response = client.get(DETAIL, headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json() == example
+
+
 def test_read_reaches_the_service(client, signed_in, reached):
     assert_stub(client.get(DETAIL, headers=AUTH))
     assert reached == ["get_contract"]
