@@ -106,14 +106,15 @@ export function NumberField({
   );
   return (
     <div>
-      <div className="mb-1.5 flex min-h-8 items-center gap-3">
+      <div className="mb-1.5 flex min-h-8 items-center gap-2">
         <label
           htmlFor={id}
           // 필수·선택 표시는 화면 폭과 관계없이 라벨 위에 둔다. 설명이 있으면 라벨 칸 폭을 고정해
-          // 위아래 칸의 설명이 같은 세로선에서 시작한다. 설명이 없으면 라벨 글자 폭대로 둔다 (SCRUM-253)
+          // 위아래 칸의 설명이 같은 세로선에서 시작한다. 폭은 설명이 붙는 가장 긴 라벨(예상 월매출)이 한 줄에
+          // 들어가는 만큼만 둬서 짧은 라벨도 설명과 너무 멀어지지 않게 한다. 설명이 없으면 글자 폭대로 둔다 (SCRUM-253)
           className={cn(
             "flex shrink-0 flex-col items-start gap-1 text-base font-bold text-ink-700",
-            description ? "w-28" : "min-w-0",
+            description ? "w-[5.5rem]" : "min-w-0",
           )}
         >
           {/* 필수는 꽉 찬 색, 선택은 점선 테두리만 둬서 색을 못 봐도 모양으로 구별된다 */}
