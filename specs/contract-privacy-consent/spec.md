@@ -33,11 +33,29 @@
 - 원본/OCR 처리분과 분석 결과의 보유 기간이 서로 혼동되지 않고, 확인된 처리 주체·국외 처리 여부와 화면 문구가 일치한다.
 - 업로드 전 동의 게이트가 유지된다.
 
+## 문구의 사실 근거 (SCRUM-201, 2026-12-01)
+
+화면 문구는 `frontend/src/lib/contract-consent.ts`, 버전은 `contract-draft-2026-12`이며 서버(A15)는 이 버전만 받는다. 법률 검토 전 초안이다.
+
+| 화면에 적은 사실 | 근거 |
+| --- | --- |
+| OCR 업체·한국 지역·24시간 보관(분석 완료 시점부터)·삭제 요청, 원본이 바로 지워지지 않는 예외와 1일 수명주기 규칙 | `ocr-retention.md` (SCRUM-199). 이후 머지된 정리 작업(SCRUM-158)은 취소 중·만료 계약의 원본만 지우므로 예외는 남는다 |
+| 개인정보 탐지·조항 분석의 업체, 전송 항목, 처리 위치, 학습 사용 | `../contract-analysis/external-ai-privacy.md` (SCRUM-200) |
+| 법령 검색: 가린 조항 글을 임베딩 입력과 AI Search 검색어로 보냄 | `ai/src/ai_core/contract/law_search.py`·`law_search_azure.py` (SCRUM-234·237) |
+| 임베딩 `text-embedding-3-large`: `oai-jjcs`(Korea Central), Standard 배포라 해당 Azure 지리 안에서 처리 | Notion "전지적창업시점 — Azure 리소스 사용현황"(2026-12-01 확인), [배포 유형](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types) |
+| AI Search `as-jjcs`: West US 3 | `infra/README.md`, 위 Notion 사용현황 |
+| 서비스 서버 `ca-jjcs-api`: West US 3 | 위 Notion 사용현황, `infra/README.md`의 Job 설정(`westus3`) |
+| 검토 결과 DB `psql-jjcs`: Canada Central | 위 Notion 사용현황 |
+
+리소스 지역은 문서 기록으로 확인했고 `az` 조회는 하지 않았다. 리소스를 옮기면 문구와 버전을 함께 바꾼다.
+
 ## 확인 필요
 
-화면의 초안 문구(`contract-draft-2026-11`)는 `specs/contract-analysis/external-ai-privacy.md`(SCRUM-200)에 근거가 있는 값만 적고, 근거가 없는 값은 "확인 중"으로 적거나 뺐다. 아래 항목은 계속 확인이 필요하다.
+화면의 초안 문구(`contract-draft-2026-12`)는 위 표에 근거가 있는 값만 적고, 근거가 없는 값은 "확인 중"으로 적거나 뺐다. 아래 항목은 계속 확인이 필요하다.
 
 - OCR 업체명·처리 위치·삭제 API 호출 시점은 `ocr-retention.md`(SCRUM-199, 2026-12-01)에 기록했다. [확인 필요: 삭제 요청 뒤 실제 파기까지의 시간, 원본 Blob의 최대 잔존 기간(수명주기 규칙은 실행 시각을 보장하지 않고 정리 작업 SCRUM-144는 미완료)]
-- [확인 필요: 외부 AI 업체명·처리 위치·전달되는 마스킹 정보·보유 기간·모델 학습 사용 여부는 무엇인가?]
+- [확인 필요: Azure OpenAI 남용 모니터링의 보관 기간, 법령 검색(AI Search)에 보낸 글의 보관 조건, 글자 인식·개인정보 찾기·법령 검색 서비스의 학습 사용 여부는 무엇인가?]
+- [확인 필요: 만료된 계약이 실제로 지워지는 시점은 언제인가? 정리 작업 코드(SCRUM-158)는 있으나 `job-jjcs-cleanup` 생성은 확인하지 못했다.]
+- [확인 필요: 서비스 서버(미국)·데이터베이스(캐나다)·AI Search(미국)의 국외 이전에 필요한 고지 항목과 동의 방식은 무엇인가? (법률 검토)]
 - [확인 필요: 각 업체가 수탁자인지 제3자 제공받는 자인지, 적용할 개인정보 처리 근거는 무엇인가?]
 - OCR 서비스의 24시간 보관 기준은 분석 작업 완료 시각이다(`ocr-retention.md`). [확인 필요: 실패했거나 끝나지 않은 분석에도 같은 기준이 적용되는지?]

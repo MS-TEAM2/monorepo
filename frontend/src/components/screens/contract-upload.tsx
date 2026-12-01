@@ -158,7 +158,9 @@ export function ContractUpload({
         onUnlink={() => setUnlinkedId(linkId)}
       />
 
-      <MascotTip>서비스에 올린 원본은 분석이 끝나면 지워요. 아래 내용에 동의해야 올릴 수 있어요.</MascotTip>
+      <MascotTip>
+        원본·글자 인식 보관분과 검토 결과는 보관 기간이 달라요. 아래 내용에 동의해야 올릴 수 있어요.
+      </MascotTip>
 
       <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
 

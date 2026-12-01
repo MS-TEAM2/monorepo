@@ -652,7 +652,7 @@ def upload(
             analyzer,
             user_id,
             list(files),
-            consent_version="contract-draft-2026-11",
+            consent_version="contract-draft-2026-12",
             consented=True,
             diagnosis_id=diagnosis_id,
         ),
@@ -687,7 +687,7 @@ def test_upload_saves_contract_files_and_originals(database_url, tmp_path, caplo
     assert row["id"] == accepted.id
     assert (row["user_id"], row["diagnosis_id"]) == (OWNER, DIAGNOSIS)
     assert (row["status"], row["step"], row["page_count"]) == ("processing", "ocr", 2)
-    assert row["consent_version"] == "contract-draft-2026-11"
+    assert row["consent_version"] == "contract-draft-2026-12"
     assert row["kept"].days == 30
     files = file_rows(database_url, accepted.id)
     assert [f["sort_order"] for f in files] == [0, 1]
@@ -777,7 +777,7 @@ def test_concurrent_uploads_keep_one_processing_contract(database_url, tmp_path)
                     RecordingAnalyzer(),
                     OWNER,
                     [PNG_BYTES],
-                    consent_version="contract-draft-2026-11",
+                    consent_version="contract-draft-2026-12",
                     consented=True,
                     diagnosis_id=None,
                 )
