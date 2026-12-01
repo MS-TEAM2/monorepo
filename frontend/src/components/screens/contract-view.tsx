@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark } from "lucide-react";
+import { ArrowRight, ChevronLeft, ClipboardCheck, Landmark } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
@@ -9,6 +9,7 @@ import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
 import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/contract-findings";
 import { ContractPreview } from "@/components/screens/contract-preview";
+import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
 import { PageIntro } from "@/components/screens/page-intro";
@@ -91,8 +92,6 @@ export function ContractView({
   onGoGuide,
 }: ContractViewProps) {
   const [reviewError, setReviewError] = useState("");
-  const [copyMessage, setCopyMessage] = useState("");
-  const [showCopyBox, setShowCopyBox] = useState(false);
   const search = useSyncExternalStore(
     noSubscribe,
     () => window.location.search,
@@ -156,22 +155,6 @@ export function ContractView({
   const contractProfit = useMemo(() => calcProfit(contractParams), [contractParams]);
   const baseLoss = useMemo(() => calcLoss(baseParams), [baseParams]);
   const contractLoss = useMemo(() => calcLoss(contractParams), [contractParams]);
-
-  const questionTarget =
-    diagnosis.kind === "ready" ? ` · ${diagnosis.address} · ${categoryLabel(diagnosis.categoryId)}` : "";
-  const brokerQuestions =
-    `[예시 데이터 · 계약 전 중개사 확인 질문${questionTarget}]\n` +
-    RISK_CLAUSES.map((clause, index) => `${index + 1}. (${clause.title}) ${clause.question}`).join("\n");
-  const copyQuestions = async () => {
-    try {
-      if (!navigator.clipboard) throw Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(brokerQuestions);
-      setCopyMessage(`중개사에게 물어볼 질문 ${RISK_CLAUSES.length}개를 복사했어요.`);
-    } catch {
-      setShowCopyBox(true);
-      setCopyMessage("자동 복사가 막혀 있어요. 아래 글을 직접 복사해 주세요.");
-    }
-  };
 
   const applyContract = () => {
     // 예시 계약서도 서버(A17)와 같은 필수 조건·값 검사를 한다
@@ -379,35 +362,13 @@ export function ContractView({
           )}
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-              <h2 className="font-extrabold text-foreground">꼭 확인할 특약 {RISK_CLAUSES.length}건</h2>
-              <button
-                type="button"
-                onClick={copyQuestions}
-                className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground hover:bg-primary-hover"
-              >
-                <Copy className="size-4" aria-hidden="true" />
-                질문 복사
-              </button>
-            </div>
+            <h2 className="font-extrabold text-foreground">꼭 확인할 특약 {RISK_CLAUSES.length}건</h2>
             <FindingsDisclaimer />
-            {copyMessage && (
-              <p
-                role="status"
-                className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-bold text-success-700"
-              >
-                {copyMessage}
-              </p>
-            )}
-            {showCopyBox && (
-              <textarea
-                readOnly
-                value={brokerQuestions}
-                rows={5}
-                aria-label="중개사 확인 질문"
-                className="w-full rounded-2xl border border-line-strong bg-secondary p-3 text-base text-foreground"
-              />
-            )}
+            <ContractQuestionActions
+              cards={RISK_CLAUSES.map(exampleFindingCard)}
+              sample
+              target={diagnosis.kind === "ready" ? [diagnosis.address, categoryLabel(diagnosis.categoryId)] : []}
+            />
             <ContractFindingList cards={RISK_CLAUSES.map(exampleFindingCard)} />
           </section>
 

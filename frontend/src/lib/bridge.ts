@@ -44,6 +44,18 @@ function installReceiver(w: BridgeWindow) {
   };
 }
 
+let requestCount = 0;
+
+/**
+ * 요청과 응답을 짝짓는 ID. crypto.randomUUID 는 localhost 가 아닌 http 주소(휴대폰에서 PC 개발 서버)에는 없어,
+ * 그때는 시각과 순번으로 만든다. 이 페이지 안에서만 겹치지 않으면 된다.
+ */
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  requestCount += 1;
+  return `web-${Date.now().toString(36)}-${requestCount}`;
+}
+
 /**
  * 앱의 네이티브 기능을 호출한다. 브라우저에서는 실패하므로 isInApp() 으로 먼저 확인하고 웹 대체 동작을 둔다.
  *
@@ -59,7 +71,7 @@ export function callApp<K extends BridgeRequestType>(
   if (!w?.ReactNativeWebView) return Promise.reject(new Error("앱 안에서만 쓸 수 있는 기능입니다"));
   installReceiver(w);
 
-  const id = crypto.randomUUID();
+  const id = newRequestId();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
