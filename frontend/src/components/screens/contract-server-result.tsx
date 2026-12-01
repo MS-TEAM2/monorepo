@@ -13,6 +13,7 @@ import {
   ContractNotice,
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
+import { ContractFindings } from "@/components/screens/contract-findings";
 import { ContractLoadView } from "@/components/screens/contract-server-review";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
@@ -103,7 +104,10 @@ export function UnlinkedNotice({ expired }: { expired: boolean }) {
   );
 }
 
-/** 불러온 계약의 상태에 따라 안내하거나, 종료 조건을 받아 전후 비교를 보여 준다 */
+/**
+ * 불러온 계약의 상태에 따라 안내하거나, 종료 조건을 받아 전후 비교를 보여 준다.
+ * 위험 특약은 조건 확인을 마친 계약에 보여 주며 진단 연결이 없어도 보여 준다.
+ */
 export function ContractResultContent({
   detail,
   onReload,
@@ -159,7 +163,11 @@ export function ContractResultContent({
   );
 
   return (
-    <ContractFrame {...RESULT_FRAME} description={stage === "not_found" ? undefined : diagnosisHeadline(diagnosis)}>
+    <ContractFrame
+      {...RESULT_FRAME}
+      title={stage === "unlinked" ? "확인한 계약이에요" : RESULT_FRAME.title}
+      description={stage === "not_found" ? undefined : diagnosisHeadline(diagnosis)}
+    >
       {isMockMode() && <SampleDataNotice>예시 응답으로 계산한 결과예요. 판단에 쓰지 마세요.</SampleDataNotice>}
 
       {stage === "processing" && (
@@ -186,6 +194,7 @@ export function ContractResultContent({
         <>
           {/* 불러올 때 연결돼 있었으면 보는 동안 풀린 것이다 */}
           <UnlinkedNotice expired={detail.diagnosis_id !== null} />
+          <ContractFindings findings={detail.findings} />
           {reviewLink("확인한 조건 보기")}
         </>
       )}
@@ -222,6 +231,7 @@ export function ContractResultContent({
             }}
             onSubmit={submit}
           />
+          <ContractFindings findings={detail.findings} />
           {reviewLink("조건 다시 확인")}
         </>
       )}

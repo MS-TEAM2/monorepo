@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark, Scale } from "lucide-react";
+import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
+import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/contract-findings";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
@@ -16,6 +17,7 @@ import { StepProgress } from "@/components/screens/step-progress";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
 import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
+import { exampleFindingCard } from "@/lib/contract-findings";
 import {
   appliedFromFields,
   buildTermsRequest,
@@ -388,10 +390,7 @@ export function ContractView({
                 질문 복사
               </button>
             </div>
-            <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-xs text-ink-500">
-              <Scale className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              법률 자문이 아닌 검토 보조예요. 환산보증금 등에 따라 적용이 달라 위법 여부는 단정하지 않아요.
-            </p>
+            <FindingsDisclaimer />
             {copyMessage && (
               <p
                 role="status"
@@ -409,49 +408,7 @@ export function ContractView({
                 className="w-full rounded-2xl border border-line-strong bg-secondary p-3 text-base text-foreground"
               />
             )}
-            <ul className="space-y-3">
-              {RISK_CLAUSES.map((clause, index) => {
-                const high = clause.severity === "high";
-                return (
-                  <Reveal
-                    as="li"
-                    key={clause.id}
-                    delay={index * 80}
-                    className={cn(
-                      "space-y-2.5 rounded-2xl border p-4",
-                      high ? "border-destructive-line" : "border-warning-line",
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-extrabold text-foreground">{clause.title}</h3>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
-                          high ? "bg-destructive-soft text-destructive-700" : "bg-warning-soft text-warning-700",
-                        )}
-                      >
-                        {high ? "주의 높음" : "주의 보통"}
-                      </span>
-                    </div>
-                    <p className="rounded-xl bg-secondary px-3 py-2 text-sm text-ink-600">“{clause.source}”</p>
-                    <dl className="space-y-1.5 text-sm">
-                      <div>
-                        <dt className="text-xs font-bold text-ink-400">왜 확인해야 하나요</dt>
-                        <dd className="text-foreground">{clause.reason}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-bold text-ink-400">확인할 내용</dt>
-                        <dd className="text-foreground">{clause.checkPoint}</dd>
-                      </div>
-                      <div className="rounded-xl bg-primary-soft px-3 py-2">
-                        <dt className="text-xs font-bold text-primary">중개사에게 물어볼 질문</dt>
-                        <dd className="font-bold text-foreground">{clause.question}</dd>
-                      </div>
-                    </dl>
-                  </Reveal>
-                );
-              })}
-            </ul>
+            <ContractFindingList cards={RISK_CLAUSES.map(exampleFindingCard)} />
           </section>
 
           <section className="space-y-4 rounded-3xl border border-brand-200 bg-primary-soft p-5">
