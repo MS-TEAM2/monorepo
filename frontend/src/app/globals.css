@@ -426,113 +426,30 @@ html {
 }
 
 /*
- * 화면 전환 (app/template.tsx 의 <ViewTransition>).
- * 이전 화면과 새 화면을 겹쳐 서로 비치게(크로스페이드) 하면 이전 화면 잔상이 남아 보인다. 그래서 겹치지 않게 넘긴다:
- * 이전 화면이 0.12초 만에 완전히 사라진 뒤에(같은 시간만큼 기다렸다가) 새 화면이 들어온다. 두 화면이 한 순간도 겹치지 않는다.
- * - 탭 이동: 탭 방향으로 살짝(24px) 밀리며 바뀐다.
- * - 그 밖의 이동: 새 화면이 아래에서 살짝 떠오른다.
- * 하단 탭바·헤더·앱 위 버튼은 이름을 붙여(view-transition-name) 움직이지 않고 내용 위에 그대로 둔다.
- * 나머지 바탕(root)은 섞지 않고 바로 바꾼다. 섞으면 바탕에 이전 화면이 비친다.
+ * 화면 전환 (app/template.tsx). 이전 화면은 바로 사라지고 새 화면이 투명도만으로 나타난다.
+ * 두 화면이 한 순간도 함께 그려지지 않으므로 겹쳐 보이지 않는다.
+ * fill-mode 를 backwards 로 두어 끝난 뒤에는 아무 값도 남기지 않는다(쌓임 맥락이 남아 fixed 요소의 층이 바뀌지 않게).
  */
-::view-transition {
-  pointer-events: none;
+[data-page-enter] {
+  animation: page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-/*
- * 기본값: 모든 화면 층은 겹치지 않고 차례로 바뀐다(이전 화면이 다 사라진 뒤 새 화면). 아래 class 규칙이 방향·떠오르기를 더한다.
- * 화면 전환 class(view-transition-class)를 모르는 브라우저(iOS 18.0~18.1, 오래된 크롬)는 class 규칙을 건너뛰고
- * 브라우저 기본 효과인 "두 화면을 동시에 겹쳐 흐리기"를 쓴다. 그래서 이전 화면이 남아 겹쳐 보였다. 이름 없이도 맞게 여기서 막는다.
- */
-::view-transition-image-pair(*) {
-  isolation: auto;
+@keyframes page-enter {
+  from {
+    opacity: 0;
+  }
 }
-::view-transition-old(*) {
-  animation: 120ms ease-out both vt-out;
-  mix-blend-mode: normal;
+@media (prefers-reduced-motion: reduce) {
+  [data-page-enter] {
+    animation: none;
+  }
 }
-::view-transition-new(*) {
-  animation: 300ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both vt-rise;
-  mix-blend-mode: normal;
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-::view-transition-old(root) {
-  display: none;
-}
-::view-transition-old(.nav-forward),
-::view-transition-old(.nav-back),
-::view-transition-old(.page-out) {
-  animation: 120ms ease-out both vt-out;
-}
-::view-transition-new(.nav-forward),
-::view-transition-new(.nav-back) {
-  animation: 300ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both vt-slide-in;
-}
-::view-transition-old(.nav-forward) {
-  --vt-offset: -16px;
-}
-::view-transition-new(.nav-forward) {
-  --vt-offset: 24px;
-}
-::view-transition-old(.nav-back) {
-  --vt-offset: 16px;
-}
-::view-transition-new(.nav-back) {
-  --vt-offset: -24px;
-}
-::view-transition-new(.page-in) {
-  animation: 300ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both vt-rise;
-}
-::view-transition-group(tab-bar),
-::view-transition-group(site-header),
-::view-transition-group(app-logo),
-::view-transition-group(app-menu),
-::view-transition-group(app-scrim) {
-  animation: none;
-  z-index: 100;
-}
-/* 위쪽 가림막은 로고·메뉴 버튼 아래에 둔다(같은 층이면 가림막이 버튼을 덮어 전환 중에 로고·메뉴가 사라져 보였다) */
-::view-transition-group(app-scrim) {
-  z-index: 99;
-}
-::view-transition-group(app-logo),
-::view-transition-group(app-menu) {
-  z-index: 101;
-}
-::view-transition-old(tab-bar),
-::view-transition-old(site-header),
-::view-transition-old(app-logo),
-::view-transition-old(app-menu),
-::view-transition-old(app-scrim) {
-  display: none;
-}
-::view-transition-new(tab-bar),
-::view-transition-new(site-header),
-::view-transition-new(app-logo),
-::view-transition-new(app-menu),
-::view-transition-new(app-scrim) {
-  animation: none;
-}
-/* 이전 화면: 탭 방향 반대로 조금 밀리며 빠르게 사라진다(탭 이동이 아니면 --vt-offset 이 없어 제자리에서 사라진다) */
 /*
  * 화면을 옮기는 동안 닫히는 중인 창(사이드 메뉴·시트·모달·드롭다운)은 바로 숨긴다.
  * 메뉴를 눌러 화면을 옮기면 창이 0.2초 동안 닫히는 애니메이션이 새 화면 위에 겹쳐 보였다.
- * 열린 창(data-state="open")은 건드리지 않는다. :active-view-transition 을 모르는 브라우저를 위해
- * 화면 주소가 바뀐 직후 잠깐 붙는 html[data-navigating](components/layout/interaction-warmup)에도 같은 규칙을 둔다.
+ * 열린 창(data-state="open")은 건드리지 않는다. 화면 주소가 바뀐 직후 잠깐 붙는 html[data-navigating]
+ * (components/layout/interaction-warmup) 동안만 적용한다.
  */
 html[data-navigating]
-  :is(
-    [data-slot="sheet-overlay"],
-    [data-slot="sheet-content"],
-    [data-slot="dialog-overlay"],
-    [data-slot="dialog-content"],
-    [data-slot="alert-dialog-overlay"],
-    [data-slot="alert-dialog-content"],
-    [data-slot="dropdown-menu-content"]
-  )[data-state="closed"],
-:root:active-view-transition
   :is(
     [data-slot="sheet-overlay"],
     [data-slot="sheet-content"],
@@ -544,33 +461,6 @@ html[data-navigating]
   )[data-state="closed"] {
   visibility: hidden;
   animation: none;
-}
-
-@keyframes vt-out {
-  to {
-    opacity: 0;
-    translate: var(--vt-offset, 0) 0;
-  }
-}
-@keyframes vt-slide-in {
-  from {
-    opacity: 0;
-    translate: var(--vt-offset) 0;
-  }
-}
-@keyframes vt-rise {
-  from {
-    opacity: 0;
-    translate: 0 12px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(*),
-  ::view-transition-new(*),
-  ::view-transition-group(*) {
-    animation-duration: 0s !important;
-    animation-delay: 0s !important;
-  }
 }
 
 /*

@@ -39,7 +39,6 @@ export function SiteHeader({ navigation = [] }: SiteHeaderProps) {
   return (
     // 앱(웹뷰)에서는 지도를 화면 전체로 보이도록 헤더를 숨긴다. 계정 메뉴는 하단 탭으로 간다 (SCRUM-238)
     <header
-      style={{ viewTransitionName: "site-header" }}
       data-scrolled={scrolled || undefined}
       className={cn(
         "sticky top-0 z-40 border-b bg-card/85 backdrop-blur-xl backdrop-saturate-150 transition-[box-shadow,border-color,background-color] duration-300 app:hidden",

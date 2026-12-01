@@ -98,7 +98,6 @@ export function AppSidebar() {
       {!onMap && pathname !== "/" && (
         <div
           aria-hidden="true"
-          style={{ viewTransitionName: "app-scrim" }}
           className="pointer-events-none fixed inset-x-0 top-0 z-10 hidden h-[calc(var(--safe-top)+var(--edge)*2+var(--ctrl-h))] bg-gradient-to-b from-background from-70% to-background/0 app:block"
         />
       )}
@@ -106,7 +105,6 @@ export function AppSidebar() {
       <Link
         href="/"
         aria-label="전지적 창업시점 홈"
-        style={{ viewTransitionName: "app-logo" }}
         onClick={() => {
           if (onMap) window.dispatchEvent(new Event(MAP_HOME_EVENT));
         }}
@@ -121,7 +119,6 @@ export function AppSidebar() {
         type="button"
         aria-label="메뉴 열기"
         aria-expanded={open}
-        style={{ viewTransitionName: "app-menu" }}
         onClick={() => setOpen(true)}
         className={cn(CIRCLE, "fixed top-edge-top right-edge z-40 hidden app:inline-flex")}
       >

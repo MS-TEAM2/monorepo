@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
-import { isNavActive, NAV_ITEMS, type NavItem, tabTransitionTypes, WEB_TAB_ITEMS } from "@/lib/navigation";
+import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
@@ -37,8 +37,6 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
     <nav
       aria-label="하단 메뉴"
       data-tab-bar
-      // 화면이 바뀌는 동안 탭바는 움직이지 않고 내용 위에 그대로 둔다 (globals.css 화면 전환)
-      style={{ viewTransitionName: "tab-bar" }}
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
@@ -54,7 +52,6 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
             <li key={item.href}>
               <Link
                 href={item.href}
-                transitionTypes={tabTransitionTypes(pathname, item.href)}
                 aria-current={active ? "page" : undefined}
                 // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
                 onClick={(event) => {
@@ -80,7 +77,6 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
         <li>
           <Link
             href={MY_REPORT_PATHS.home}
-            transitionTypes={tabTransitionTypes(pathname, MY_REPORT_PATHS.home)}
             aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
             aria-label="MY: 마이페이지"
             onClick={(event) => {
@@ -145,7 +141,6 @@ function AppTabs({ pathname }: { pathname: string }) {
       <li key={href}>
         <Link
           href={href}
-          transitionTypes={tabTransitionTypes(pathname, href)}
           aria-current={active ? "page" : undefined}
           aria-label={ariaLabel}
           onClick={(event) => {
