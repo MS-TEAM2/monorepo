@@ -872,6 +872,7 @@ export function EntryModal({
       <section
         ref={sheetRef}
         aria-label="상권 · 업종 · 반경 선택"
+        data-coach="explore-panel"
         data-entry-open={appOpen || undefined}
         // 앱: 분석 결과가 화면 위쪽까지 펼쳐졌다. 현위치 버튼을 숨기는 데 쓴다
         data-entry-full={(showResults && appOpen) || undefined}
@@ -1037,6 +1038,7 @@ export function EntryModal({
                     type="button"
                     onClick={analyze}
                     disabled={!complete}
+                    data-coach="explore-analyze"
                     className="h-11 shrink-0 rounded-2xl bg-primary px-3.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
                   >
                     분석하기
@@ -1258,6 +1260,7 @@ export function EntryModal({
                       type="button"
                       onClick={analyze}
                       disabled={!complete}
+                      data-coach="explore-analyze"
                       className="flex min-h-12 w-full min-w-0 flex-1 app:h-[calc(2rem/0.85)] app:min-h-0 app:rounded-full app:text-[calc(14px/0.85)] items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
                     >
                       분석하기

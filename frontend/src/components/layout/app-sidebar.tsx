@@ -1,11 +1,13 @@
 "use client";
 
-import { History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
+import { CircleHelp, History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
+import { useCoachPage } from "@/components/coach/coach-help";
+import { openCoach } from "@/components/coach/coach-events";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { useLogout } from "@/components/layout/header-account";
 import { NavIcon } from "@/components/layout/nav-icon";
@@ -88,6 +90,8 @@ export function AppSidebar() {
   const reports = useReports();
   const openRecord = useOpenRecord(reports);
   const [open, setOpen] = useState(false);
+  // 사용법 안내가 있는 화면(지도·진단·계약서·체크리스트)에서만 메뉴에 `이 화면 사용법`을 보인다
+  const coachPage = useCoachPage();
   const recent = recentRecords(reports, 3);
   const loggedIn = session === "logged_in";
   const onMap = isNavActive(pathname, SCREEN_PATHS.map);
@@ -200,6 +204,21 @@ export function AppSidebar() {
                     마이페이지
                   </Link>
                 </li>
+                {coachPage && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        // 메뉴가 접힌 뒤(0.2초)에 안내 창을 열어 두 창이 겹쳐 보이지 않게 한다
+                        window.setTimeout(() => openCoach(coachPage), 320);
+                      }}
+                      className={cn(MENU_ROW, "font-bold text-foreground hover:bg-secondary")}
+                    >
+                      <CircleHelp className="size-[18px] text-ink-500" aria-hidden="true" />이 화면 사용법
+                    </button>
+                  </li>
+                )}
               </ul>
             </nav>
 

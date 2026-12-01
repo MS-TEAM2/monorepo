@@ -39,6 +39,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
     <nav
       aria-label="하단 메뉴"
       data-tab-bar
+      data-coach="tabs"
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다

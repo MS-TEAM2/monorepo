@@ -228,7 +228,10 @@ export function GuideView({
           key={step}
           className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div
+            data-coach={step === LAST_STEP ? "guide-heading" : undefined}
+            className="flex items-center justify-between gap-2"
+          >
             <h2 className="text-lg font-extrabold text-foreground">
               {step === 0 && "어떤 업종으로 열 계획인가요?"}
               {step === 1 && "해당하는 조건을 골라 주세요"}
@@ -251,7 +254,7 @@ export function GuideView({
 
           {step === 0 && (
             <>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
+              <div data-coach="guide-choice" className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
                 {CATEGORIES.map((c) => (
                   <ChoiceButton
                     key={c.id}
@@ -294,7 +297,7 @@ export function GuideView({
           )}
 
           {step === 1 && (
-            <div className="flex flex-wrap gap-2">
+            <div data-coach="guide-choice" className="flex flex-wrap gap-2">
               {CHECKLIST_CONDITIONS.map((c) => {
                 const locked = autoConditions.includes(c.key);
                 const checked = effective[c.key];
@@ -410,6 +413,7 @@ export function GuideView({
               type="button"
               onClick={() => goStep(step + 1)}
               disabled={!canGoNext}
+              data-coach="guide-next"
               className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {step === 1 ? "체크리스트 보기" : canGoNext ? "다음" : "신고 종류를 골라 주세요"}

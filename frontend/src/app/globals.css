@@ -434,6 +434,15 @@ html {
 [data-page-enter] {
   animation: page-enter 160ms ease-out backwards;
 }
+/* 사용법 안내(components/coach)에서 짚는 요소 둘레가 숨 쉬듯 퍼지는 고리 */
+@keyframes coach-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
 @keyframes page-enter {
   from {
     opacity: 0.5;

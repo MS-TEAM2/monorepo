@@ -347,6 +347,7 @@ export function ContractUpload({
           disabled={submitting}
           aria-disabled={!canSubmit || undefined}
           onClick={submit}
+          data-coach="contract-submit"
           className={cn(
             "min-h-12 w-full rounded-2xl font-extrabold shadow-float transition-colors disabled:cursor-not-allowed",
             canSubmit || submitting
@@ -390,6 +391,7 @@ export function ContractConsentList({
         role="checkbox"
         aria-checked={all}
         disabled={disabled}
+        data-coach="contract-consent"
         onClick={() => onChange(CONTRACT_CONSENTS.map(() => !all))}
         className={cn(
           "flex min-h-14 w-full items-center gap-3 rounded-2xl border-2 px-4 text-left text-[15px] font-extrabold transition-colors",

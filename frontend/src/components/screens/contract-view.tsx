@@ -197,6 +197,7 @@ export function ContractView({
           <button
             type="button"
             onClick={() => onGoReport(reportDiagnosisId(contractStage, uploadLinkId, contractDraft))}
+            data-coach="contract-report"
             className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
           >
             진단 결과

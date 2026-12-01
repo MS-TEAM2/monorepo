@@ -557,6 +557,12 @@ export function ExploreMapView({
 
   return (
     <div className="relative w-full overflow-hidden bg-map-bg select-none h-[calc(100dvh-7.5rem-var(--safe-bottom))] min-h-[520px] md:h-[calc(100dvh-4rem)] md:min-h-[600px] app:h-full app:min-h-0">
+      {/* 사용법 안내가 `지도를 길게 눌러 보세요`를 짚는 자리. 눈에 보이지 않고 누름을 가로채지 않는다 */}
+      <div
+        aria-hidden="true"
+        data-coach="explore-map"
+        className="pointer-events-none absolute top-[36%] left-1/2 size-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
+      />
       {clientId !== null && showNaver ? (
         <NaverMapLayer
           clientId={clientId}
@@ -1062,6 +1068,7 @@ export function ExploreMapView({
                 type="button"
                 onClick={onLocate}
                 disabled={locating}
+                data-coach="explore-locate"
                 aria-label={locating ? "현재 위치 찾는 중" : "현재 위치로 이동"}
                 title="현재 위치로 이동"
                 className="pointer-events-auto inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-input bg-white/95 text-primary shadow-md transition-colors hover:bg-background disabled:cursor-wait relative app:size-10 app:border-border app:bg-white app:backdrop-blur-none app:shadow-float app:after:absolute app:after:-inset-0.5 app:after:content-['']"

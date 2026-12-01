@@ -120,6 +120,7 @@ export function DiagnosisInputView({
           <button
             type="button"
             onClick={onPreviewResult}
+            data-coach="diagnose-preview"
             className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-brand-200 bg-primary-soft px-2.5 text-sm font-bold text-primary transition-colors hover:bg-brand-100 sm:px-3"
           >
             {/* 375px 폭에서 제목이 두 줄로 밀리지 않게 휴대폰 폭에서는 아이콘을 뺀다 */}
@@ -164,6 +165,7 @@ export function DiagnosisInputView({
                     <button
                       type="button"
                       onClick={onBackToMap}
+                      data-coach="diagnose-main"
                       className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
                     >
                       <MapPin className="size-5" aria-hidden="true" />
@@ -172,7 +174,10 @@ export function DiagnosisInputView({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4">
+                  <div
+                    data-coach="diagnose-main"
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4"
+                  >
                     <div className="flex min-w-0 items-start gap-3">
                       <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
                       <div className="min-w-0">

@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 
 import { Calculator, ChevronLeft, CircleAlert, ClipboardList, Eye, TriangleAlert } from "lucide-react";
 
+import { CoachMarks } from "@/components/coach/coach-marks";
 import { notify } from "@/components/feedback/toast";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
@@ -348,6 +349,7 @@ export function ExploreScreen() {
         hasResults={layers.summary}
         resultSlotRef={setResultSlot}
       />
+      <CoachMarks page="explore" />
     </main>
   );
 }
@@ -391,6 +393,7 @@ export function DiagnosisInputScreen() {
 
   return (
     <PageShell>
+      <CoachMarks page="diagnose" />
       {isRunning && <DiagnosisProgress />}
       <AlertDialog open={errorCopy !== null} onOpenChange={(open) => !open && setRunError(null)}>
         <AlertDialogContent>
@@ -681,6 +684,7 @@ export function ContractScreen() {
   const s = useStartup();
   return (
     <PageShell>
+      <CoachMarks page="contract" />
       <ContractView
         neighborhood={s.neighborhood}
         category={s.category}
@@ -724,6 +728,7 @@ export function GuideScreen() {
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
+      <CoachMarks page="guide" />
       <GuideView
         key={`${search}|${hydrated}`}
         initialCategory={category}

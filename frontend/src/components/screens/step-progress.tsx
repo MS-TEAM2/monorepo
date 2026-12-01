@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 export function StepProgress({ labels, step }: { labels: readonly string[]; step: number }) {
   return (
     <ol
+      data-coach="steps"
       className="sticky top-[var(--sticky-top)] z-20 -mx-2 grid gap-1.5 rounded-2xl border border-border/70 bg-background/95 px-3 pt-2.5 pb-2 shadow-sm"
       style={{ gridTemplateColumns: `repeat(${labels.length}, minmax(0, 1fr))` }}
       aria-label={`${labels.length}단계 중 ${step + 1}단계`}

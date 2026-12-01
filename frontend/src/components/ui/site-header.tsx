@@ -4,6 +4,7 @@ import { motion, useMotionValueEvent, useReducedMotion, useScroll, useSpring } f
 import Link from "next/link";
 import { useState } from "react";
 
+import { CoachHelpButton } from "@/components/coach/coach-help";
 import { HeaderAccount } from "@/components/layout/header-account";
 import { NavLinks } from "@/components/layout/nav-links";
 import { Mascot } from "@/components/mascot";
@@ -68,6 +69,7 @@ export function SiteHeader({ navigation = [] }: SiteHeaderProps) {
         {navigation.length > 0 && (
           <nav
             aria-label="주요 메뉴"
+            data-coach="nav"
             className="hidden items-center gap-0.5 rounded-full border border-line bg-secondary/70 p-1 md:flex"
           >
             <NavLinks items={navigation} />
@@ -75,7 +77,8 @@ export function SiteHeader({ navigation = [] }: SiteHeaderProps) {
         )}
 
         {/* 로그인·계정 메뉴는 헤더 오른쪽 끝에 따로 둔다 (SCRUM-193) */}
-        <div className="flex shrink-0 justify-end md:min-w-[150px]">
+        <div className="flex shrink-0 items-center justify-end gap-1 md:min-w-[150px]">
+          <CoachHelpButton />
           <HeaderAccount />
         </div>
       </div>
