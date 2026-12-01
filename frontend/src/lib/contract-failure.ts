@@ -1,4 +1,4 @@
-/** 계약 조회(A16)·조건 저장(A17)·손익 반영(A18) 실패를 화면에서 어떻게 알릴지 정한다 */
+/** 계약 조회(A16)·조건 저장(A17)·손익 반영(A18)·진단 연결(A33) 실패를 화면에서 어떻게 알릴지 정한다 */
 
 import { ApiError, ERROR_COPY, toErrorKind } from "@/lib/api/errors";
 
@@ -50,6 +50,43 @@ export function saveFailure(error: unknown): FailureMessage {
   }
   const { title, description } = ERROR_COPY[toErrorKind(error)];
   return { title, description };
+}
+
+export type LinkFailure =
+  /** 연결하다 받은 404: 고른 진단이 없는지 계약이 없는지 계약을 다시 조회해 확인한다 */
+  | { kind: "check_contract" }
+  /** 해제하거나 다시 조회하다 받은 404 */
+  | { kind: "not_found" }
+  /** 409 contract_processing·contract_failed: 계약 상태가 바뀌어 다시 조회한다 */
+  | { kind: "reload" }
+  /** 보던 연결과 비교를 그대로 두고 알린다 */
+  | ({ kind: "message" } & FailureMessage);
+
+/** 진단 연결·변경·해제(A33) 실패. `linking` 은 해제가 아니라 연결·변경인지 */
+export function linkFailure(error: unknown, linking: boolean): LinkFailure {
+  const message = (copy: FailureMessage): LinkFailure => ({ kind: "message", ...copy });
+  if (error instanceof ApiError) {
+    if (error.status === 404) return { kind: linking ? "check_contract" : "not_found" };
+    if (error.code === "contract_processing" || error.code === "contract_failed") return { kind: "reload" };
+    if (error.code === "same_place_unconfirmed") {
+      return message({
+        title: "같은 자리인지 확인해 주세요",
+        description: "‘같은 자리의 계약서입니다’를 확인한 뒤 다시 눌러 주세요.",
+      });
+    }
+    if (error.status === 503) {
+      return message({
+        title: "지금은 진단 연결을 바꿀 수 없어요",
+        description: "연결은 그대로예요. 잠시 후 다시 눌러 주세요.",
+      });
+    }
+    if (error.status === 429) return message(RATE_LIMITED);
+    if (error.code === "terms_not_agreed") {
+      return message({ title: "약관 동의가 필요해요", description: "약관에 동의한 뒤 다시 눌러 주세요." });
+    }
+  }
+  const { title, description } = ERROR_COPY[toErrorKind(error)];
+  return message({ title, description });
 }
 
 export type ApplyFailure =

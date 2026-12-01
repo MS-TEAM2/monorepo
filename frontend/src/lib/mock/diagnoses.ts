@@ -22,7 +22,20 @@ export const SAMPLE_DIAGNOSIS_LIST_ITEM: DiagnosisListItem = {
   expires_at: "2026-12-25T00:00:00Z",
 };
 
-// A10: 로그인 필요. 예시 진단 1건이 있다고 보고, 이 탭에서 진단하기(A09)로 만든 진단을 최신순으로 앞에 둔다
+/** 업종·비용이 다른 예시 진단. 계약에 연결한 진단을 바꿔 보는 데 쓴다 (SCRUM-196) */
+export const SAMPLE_OTHER_DIAGNOSIS_ID = "00000000-0000-4000-8000-000000000011";
+
+const SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM: DiagnosisListItem = {
+  id: SAMPLE_OTHER_DIAGNOSIS_ID,
+  address: "서울 성동구 아차산로 100",
+  category_id: "korean",
+  dong_name: "성수2가3동",
+  created_at: "2026-11-20T00:00:00Z",
+  expires_at: "2026-12-20T00:00:00Z",
+};
+
+// A10: 로그인 필요. 예시 진단 2건이 있다고 보고, 이 탭에서 진단하기(A09)로 만든 진단을 최신순으로 앞에 둔다.
+// 커서는 예시에서만 쓰는 건너뛸 개수다
 defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   const recent: DiagnosisListItem[] = [...created.values()].reverse().map((d) => ({
@@ -34,7 +47,10 @@ defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {
     expires_at: d.expires_at,
   }));
   const limit = Number(query.get("limit")) || 20;
-  return { items: [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM].slice(0, limit), next_cursor: null };
+  const start = Number(query.get("cursor")) || 0;
+  const all = [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM, SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM];
+  const end = start + limit;
+  return { items: all.slice(start, end), next_cursor: end < all.length ? String(end) : null };
 });
 
 /**
@@ -139,18 +155,47 @@ export const SAMPLE_DIAGNOSIS_DETAIL: DiagnosisDetail = {
   expires_at: SAMPLE_DIAGNOSIS_LIST_ITEM.expires_at,
 };
 
+const SAMPLE_OTHER_COSTS = {
+  ...SAMPLE_DIAGNOSIS_DETAIL.costs,
+  deposit: 50_000_000,
+  monthly_rent: 3_200_000,
+  management_fee: 200_000,
+  labor_cost: 3_500_000,
+  expected_monthly_sales: 15_000_000,
+};
+
+const SAMPLE_OTHER_DIAGNOSIS_DETAIL: DiagnosisDetail = {
+  ...SAMPLE_DIAGNOSIS_DETAIL,
+  ...SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM,
+  lat: 37.5446,
+  lng: 127.0559,
+  dong_code: "11200690",
+  // 목록 타입은 null 을 허용해 상세에는 다시 적는다
+  dong_name: "성수2가3동",
+  gu_name: "성동구",
+  costs: SAMPLE_OTHER_COSTS,
+  simulation: { ...SAMPLE_DIAGNOSIS_DETAIL.simulation, ...calculateProfit(SAMPLE_OTHER_COSTS) },
+};
+
 /**
  * A09 로 만든 예시 진단. A11·A13 이 같은 진단을 쓰도록 메모리에만 둔다 (SCRUM-223).
  * 새로고침하면 사라져 404 가 된다.
  */
 const created = new Map<string, DiagnosisDetail>();
 
-/** 로그인한 사용자의 예시 진단. 예시 ID 와 A09 로 만든 진단만 있고 나머지는 404 */
+/** 예시 진단 상세. 예시 ID 둘과 A09 로 만든 진단만 있다 */
+export function findSampleDiagnosis(id: string): DiagnosisDetail | undefined {
+  if (id === SAMPLE_DIAGNOSIS_ID) return SAMPLE_DIAGNOSIS_DETAIL;
+  if (id === SAMPLE_OTHER_DIAGNOSIS_ID) return SAMPLE_OTHER_DIAGNOSIS_DETAIL;
+  return created.get(id);
+}
+
+/** 로그인한 사용자의 예시 진단. 없으면 404 */
 function findDiagnosis(authenticated: boolean, path: string): DiagnosisDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   // /api/v1/diagnoses/{id}[/simulations]
   const id = path.split("/")[4] ?? "";
-  const found = id === SAMPLE_DIAGNOSIS_ID ? SAMPLE_DIAGNOSIS_DETAIL : created.get(id);
+  const found = findSampleDiagnosis(id);
   if (!found) throw new ApiError("not_found", 404, "not_found");
   return found;
 }

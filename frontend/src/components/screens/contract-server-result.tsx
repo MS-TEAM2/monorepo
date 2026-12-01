@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
+import { ContractDiagnosisPicker, type LinkAttempt } from "@/components/screens/contract-diagnosis-picker";
 import { ContractExitForm } from "@/components/screens/contract-exit-form";
 import {
   CONTRACT_ACTION_CLASS,
@@ -18,31 +19,57 @@ import { ContractAnalysisStatus, type AnalysisActions } from "@/components/scree
 import { ContractLoadView } from "@/components/screens/contract-server-review";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
-import { applyContract, type ContractDetail } from "@/lib/api/contracts";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  applyContract,
+  getContract,
+  linkContractDiagnosis,
+  type ContractDetail,
+  type ContractDiagnosisLinkRequest,
+} from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
 import {
   buildApplyRequest,
+  confirmedTermRows,
   EMPTY_EXIT_FORM,
   exitFormFrom,
   resultStage,
   type ExitFormErrors,
   type ResultStage,
 } from "@/lib/contract-apply";
-import { applyFailure, type FailureMessage } from "@/lib/contract-failure";
+import { applyFailure, linkFailure, type FailureMessage } from "@/lib/contract-failure";
+import { usesSampleCostsForLiveDiagnosis } from "@/lib/contract-link";
 import type { PollState } from "@/lib/contract-progress";
 import { diagnosisHeadline } from "@/lib/contract-terms";
 import { contractReviewHref } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 
 const RESULT_FRAME: ContractFrameProps = { title: "계약 조건을 반영한 손익", step: 2 };
+
+const DIAGNOSIS_GONE: FailureMessage = {
+  title: "고른 진단을 연결할 수 없어요",
+  description: "만료되었거나 삭제된 진단이에요. 목록을 다시 불러왔어요.",
+};
 
 type ResultActions = {
   /** 조회를 쓸 수 없을 때 사용자가 고르면 예시 계약서의 조건 확인으로 간다 */
   onShowExample: () => void;
   onUploadNew: () => void;
+  /** 연결할 진단이 없을 때 진단 입력(S04)으로 간다 */
+  onStartDiagnosis: () => void;
 };
 
 /**
- * S08 올린 계약서의 반영 결과 (A16 조회 → A18 반영).
+ * S08 올린 계약서의 반영 결과 (A16 조회 → A33 진단 연결 → A18 반영).
  * 계약 내용은 이 화면의 상태에만 두고 브라우저 저장소나 분석기록에 남기지 않는다.
  */
 export function ContractServerResult({
@@ -50,6 +77,7 @@ export function ContractServerResult({
   onShowExample,
   onUploadNew,
   onReupload,
+  onStartDiagnosis,
 }: ResultActions & {
   onReupload: AnalysisActions["onReupload"];
   /** 주소의 `id` 형식이 틀리면 null */
@@ -91,43 +119,75 @@ export function ContractServerResult({
       key={`${current.detail.id}:${current.detail.status}`}
       detail={current.detail}
       onCheck={checkNow}
-      {...{ poll, onReupload, onUploadNew }}
+      onReload={retry}
+      {...{ poll, onReupload, onUploadNew, onStartDiagnosis }}
     />
   );
 }
 
-/**
- * 진단 연결이 없어 비교를 보여 주지 않는 이유. 처음부터 없는 계약은 A16 만으로
- * "연결한 적 없음"과 "만료·삭제로 풀림"을 구분할 수 없어 함께 설명한다.
- */
-export function UnlinkedNotice({ expired }: { expired: boolean }) {
-  return expired ? (
-    <ContractNotice
-      title="진단 연결이 풀려 비교가 사라졌어요"
-      description="연결한 진단이 만료되었거나 삭제됐을 수 있어요."
-    />
-  ) : (
-    <ContractNotice
-      title="진단에 연결되지 않은 계약이에요"
-      description="전후 비교는 진단에 연결한 계약만 보여 줘요. 이전에 연결했다면 진단이 만료되거나 삭제돼 연결이 풀리고 비교 결과도 사라졌어요."
-    />
+/** 비교를 보여 주지 않는 까닭: 불러올 때부터 연결 없음, 사용자가 해제, 보는 동안 풀림 */
+export type UnlinkedReason = "never" | "released" | "expired";
+
+// 불러올 때부터 연결이 없는 계약은 A16 만으로 "연결한 적 없음"과 "만료·삭제로 풀림"을 구분할 수 없어 함께 설명한다
+const UNLINKED_COPY: Record<UnlinkedReason, { title: string; description: string }> = {
+  never: {
+    title: "진단에 연결되지 않은 계약이에요",
+    description:
+      "전후 비교는 진단에 연결한 계약만 보여 줘요. 이전에 연결했다면 진단이 만료되거나 삭제돼 연결이 풀리고 비교 결과도 사라졌어요.",
+  },
+  released: {
+    title: "진단 연결을 풀었어요",
+    description: "전후 비교는 지워졌어요. 진단을 골라 다시 연결할 수 있어요.",
+  },
+  expired: {
+    title: "진단 연결이 풀려 비교가 사라졌어요",
+    description: "연결한 진단이 만료되었거나 삭제됐을 수 있어요. 다른 진단을 골라 다시 연결할 수 있어요.",
+  },
+};
+
+export function UnlinkedNotice({ reason, children }: { reason: UnlinkedReason; children?: ReactNode }) {
+  return <ContractNotice {...UNLINKED_COPY[reason]}>{children}</ContractNotice>;
+}
+
+/** 연결 전에도 보여 주는 확인한 조건 */
+function ConfirmedTerms({ terms }: { terms: ContractDetail["terms"] }) {
+  const rows = confirmedTermRows(terms);
+  if (rows.length === 0) return null;
+  return (
+    <section className="space-y-2 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <h2 className="font-extrabold text-foreground">확인한 조건</h2>
+      <dl className="divide-y divide-border">
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+            <dt className="shrink-0 font-bold text-foreground">{row.label}</dt>
+            <dd className="min-w-0 text-right break-words text-ink-600 tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
 /**
  * 불러온 계약의 상태에 따라 안내하거나, 종료 조건을 받아 전후 비교를 보여 준다.
  * 위험 특약은 조건 확인을 마친 계약에 보여 주며 진단 연결이 없어도 보여 준다.
+ * 진단을 연결·변경·해제하면(A33) 지난 비교는 지우고 종료 조건 입력은 그대로 둔다.
  */
 export function ContractResultContent({
   detail,
   poll,
   onCheck,
+  onReload,
   onReupload,
   onUploadNew,
+  onStartDiagnosis,
 }: AnalysisActions & {
   detail: ContractDetail;
   poll: PollState;
+  /** 계약 상태가 바뀌었을 때 처음부터 다시 조회한다 */
+  onReload: () => void;
   onUploadNew: () => void;
+  onStartDiagnosis: () => void;
 }) {
   const [stage, setStage] = useState<ResultStage | "not_found">(() => resultStage(detail));
   const [application, setApplication] = useState(detail.application);
@@ -138,9 +198,78 @@ export function ContractResultContent({
   const [failure, setFailure] = useState<FailureMessage | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [calculated, setCalculated] = useState(false);
-  const diagnosis = useContractDiagnosis(stage === "unlinked" ? null : detail.diagnosis_id);
+  const [diagnosisId, setDiagnosisId] = useState(detail.diagnosis_id);
+  const [unlinkedReason, setUnlinkedReason] = useState<UnlinkedReason>("never");
+  /** 연결이 바뀌어 지난 비교를 지웠다. 다시 계산해야 한다 */
+  const [cleared, setCleared] = useState(false);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [unlinkFailure, setUnlinkFailure] = useState<FailureMessage | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [confirmingUnlink, setConfirmingUnlink] = useState(false);
+  const diagnosis = useContractDiagnosis(stage === "unlinked" ? null : diagnosisId);
+
+  /** 서버의 연결 상태를 화면에 반영한다. 연결이 그대로면 아무것도 바꾸지 않는다 */
+  const showLink = (updated: ContractDetail, unlinkedBy: UnlinkedReason) => {
+    if (updated.diagnosis_id === diagnosisId) return;
+    const recalculate = cleared || (application !== null && updated.application === null);
+    setDiagnosisId(updated.diagnosis_id);
+    setApplication(updated.application);
+    setStage(resultStage(updated));
+    setUnlinkedReason(unlinkedBy);
+    setCleared(recalculate);
+    setCalculated(false);
+    setFailure(null);
+    setErrors({});
+    setUnlinkFailure(null);
+    const done = diagnosisId === null ? "진단을 연결했어요." : "연결한 진단을 바꿨어요.";
+    const next = recalculate
+      ? "이전 비교 결과는 지웠어요. 종료 조건은 그대로예요. 다시 계산해 주세요."
+      : "종료 조건을 입력해 전후 비교를 확인해 주세요.";
+    setLinkNotice(updated.diagnosis_id === null ? null : `${done} ${next}`);
+  };
+
+  const changeLink = async (request: ContractDiagnosisLinkRequest): Promise<LinkAttempt> => {
+    setLinking(true);
+    setUnlinkFailure(null);
+    try {
+      showLink(await linkContractDiagnosis(detail.id, request), "released");
+      setPicking(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return null;
+    } catch (reason) {
+      let next = linkFailure(reason, request.diagnosis_id !== null);
+      if (next.kind === "check_contract") {
+        try {
+          // 계약이 남아 있으면 고른 진단이 사라진 것이다. 그 사이 풀린 연결도 함께 반영한다
+          showLink(await getContract(detail.id), "expired");
+          return { failure: DIAGNOSIS_GONE, reloadList: true };
+        } catch (error) {
+          next = linkFailure(error, false);
+        }
+      }
+      if (next.kind === "message") return { failure: next };
+      if (next.kind === "reload") {
+        onReload();
+      } else {
+        setApplication(null);
+        setStage("not_found");
+        setPicking(false);
+      }
+      return null;
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const unlink = async () => {
+    const attempt = await changeLink({ diagnosis_id: null });
+    if (attempt) setUnlinkFailure(attempt.failure);
+  };
 
   const submit = async () => {
+    // 연결을 바꾸는 동안 계산하면 이전 연결의 결과가 남는다
+    if (linking) return;
     const { body, errors: invalid } = buildApplyRequest(form);
     if (!body) {
       setErrors(invalid);
@@ -153,6 +282,7 @@ export function ContractResultContent({
     try {
       setApplication(await applyContract(detail.id, body));
       setCalculated(true);
+      setLinkNotice(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (reason) {
       const next = applyFailure(reason);
@@ -162,6 +292,12 @@ export function ContractResultContent({
         // 계약 상태가 바뀌었으면 지난 비교를 남기지 않는다
         setApplication(null);
         setStage(next.kind);
+        if (next.kind === "unlinked") {
+          setDiagnosisId(null);
+          setUnlinkedReason("expired");
+          setCleared(true);
+          setLinkNotice(null);
+        }
       }
     } finally {
       setSubmitting(false);
@@ -178,13 +314,22 @@ export function ContractResultContent({
     return <ContractAnalysisStatus detail={{ ...detail, status: stage }} {...{ poll, onCheck, onReupload }} />;
   }
 
+  const linkButtonClass = cn(CONTRACT_ACTION_CLASS, "disabled:opacity-60");
+
   return (
     <ContractFrame
       {...RESULT_FRAME}
       title={stage === "unlinked" ? "확인한 계약이에요" : RESULT_FRAME.title}
       description={stage === "not_found" ? undefined : diagnosisHeadline(diagnosis)}
     >
-      {isMockMode() && <SampleDataNotice>예시 응답으로 계산한 결과예요. 판단에 쓰지 마세요.</SampleDataNotice>}
+      {usesSampleCostsForLiveDiagnosis() ? (
+        <SampleDataNotice>
+          비교 숫자는 예시 비용이에요. 진단의 주소·월세는 실제 값이지만, 계약과 전후 비교는 예시 비용으로 계산해 서로
+          다를 수 있어요. 판단에 쓰지 마세요.
+        </SampleDataNotice>
+      ) : (
+        isMockMode() && <SampleDataNotice>예시 응답으로 계산한 결과예요. 판단에 쓰지 마세요.</SampleDataNotice>
+      )}
 
       {stage === "not_found" && (
         <ContractNotice title="계약을 찾을 수 없어요" description="삭제됐거나 보관 기간(30일)이 지났을 수 있어요.">
@@ -198,8 +343,17 @@ export function ContractResultContent({
       )}
       {stage === "unlinked" && (
         <>
-          {/* 불러올 때 연결돼 있었으면 보는 동안 풀린 것이다 */}
-          <UnlinkedNotice expired={detail.diagnosis_id !== null} />
+          <UnlinkedNotice reason={unlinkedReason}>
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              disabled={linking}
+              className="flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+            >
+              내 진단과 비교하기
+            </button>
+          </UnlinkedNotice>
+          <ConfirmedTerms terms={detail.terms} />
           <ContractFindings findings={detail.findings} />
           {reviewLink("확인한 조건 보기")}
         </>
@@ -207,6 +361,30 @@ export function ContractResultContent({
 
       {stage === "comparable" && (
         <>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              disabled={linking || submitting}
+              className={linkButtonClass}
+            >
+              진단 바꾸기
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingUnlink(true)}
+              disabled={linking || submitting}
+              className={linkButtonClass}
+            >
+              {linking && !picking ? "해제하는 중…" : "연결 해제"}
+            </button>
+          </div>
+          {unlinkFailure && <ContractNotice {...unlinkFailure} />}
+          {linkNotice && (
+            <p role="status" className="rounded-2xl bg-primary-soft px-4 py-3 text-sm font-semibold text-ink-700">
+              {linkNotice}
+            </p>
+          )}
           {calculated && (
             <p
               role="status"
@@ -215,9 +393,15 @@ export function ContractResultContent({
               확인한 조건을 반영해 계산했어요.
             </p>
           )}
+          {application && usesSampleCostsForLiveDiagnosis() && (
+            // 상단 안내는 스크롤하면 보이지 않아 비교 바로 위에서 한 번 더 알린다
+            <SampleDataNotice>
+              아래의 ‘내 진단 입력’과 손익은 연결한 진단의 값이 아니라 예시 비용이에요.
+            </SampleDataNotice>
+          )}
           {application && <ContractComparison application={application} />}
           <ContractExitForm
-            title={application ? "종료 조건 바꿔 다시 계산" : "언제 그만두는 경우를 계산할까요?"}
+            title={application || cleared ? "종료 조건 바꿔 다시 계산" : "언제 그만두는 경우를 계산할까요?"}
             form={form}
             errors={errors}
             failure={
@@ -229,7 +413,7 @@ export function ContractResultContent({
               )
             }
             submitting={submitting}
-            submitLabel={application ? "다시 계산하기" : "전후 비교 보기"}
+            submitLabel={application || cleared ? "다시 계산하기" : "전후 비교 보기"}
             onChange={(patch) => {
               setForm((previous) => ({ ...previous, ...patch }));
               setErrors({});
@@ -243,6 +427,36 @@ export function ContractResultContent({
       )}
 
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>
+
+      <ContractDiagnosisPicker
+        open={picking}
+        onOpenChange={setPicking}
+        currentId={diagnosisId}
+        currentCategoryId={diagnosis.kind === "ready" ? diagnosis.categoryId : null}
+        submitting={linking}
+        onLink={changeLink}
+        onStartDiagnosis={onStartDiagnosis}
+      />
+      <AlertDialog open={confirmingUnlink} onOpenChange={setConfirmingUnlink}>
+        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-extrabold text-foreground">
+              진단 연결을 풀까요?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-ink-600">
+              이 계약으로 계산한 전후 비교 결과가 지워져요. 진단과 계약 기록은 그대로 남아요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              닫기
+            </AlertDialogCancel>
+            <AlertDialogAction className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none" onClick={unlink}>
+              연결 해제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </ContractFrame>
   );
 }

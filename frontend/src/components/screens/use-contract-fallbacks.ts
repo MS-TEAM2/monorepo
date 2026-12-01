@@ -24,6 +24,8 @@ export function useContractFallbacks() {
       s.startNewContract();
       go("contract");
     },
+    /** 연결할 진단이 없으면 진단 입력(S04)으로 간다. 진단을 마쳐도 계약에 자동으로 연결하지 않는다 */
+    onStartDiagnosis: () => go("diagnose"),
     /** 분석에 실패한 계약을 다시 올리러 간다. 연결한 진단은 유지한다 */
     onReupload: (diagnosisId: string | null) => {
       s.startNewContract();

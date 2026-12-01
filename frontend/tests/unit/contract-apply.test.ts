@@ -264,10 +264,11 @@ describe("A18 실패 처리", () => {
   });
 
   it("보는 동안 풀린 연결과 처음부터 없는 연결의 안내가 다르다", () => {
-    expect(render(createElement(UnlinkedNotice, { expired: true }))).toContain("비교가 사라졌어요");
-    const never = render(createElement(UnlinkedNotice, { expired: false }));
+    expect(render(createElement(UnlinkedNotice, { reason: "expired" }))).toContain("비교가 사라졌어요");
+    const never = render(createElement(UnlinkedNotice, { reason: "never" }));
     expect(never).toContain("진단에 연결되지 않은 계약이에요");
     expect(never).toContain("만료되거나 삭제돼");
+    expect(render(createElement(UnlinkedNotice, { reason: "released" }))).toContain("진단 연결을 풀었어요");
   });
 });
 
@@ -278,8 +279,10 @@ describe("S08 화면 상태", () => {
         detail,
         poll: IDLE_POLL,
         onCheck: vi.fn(),
+        onReload: vi.fn(),
         onReupload: vi.fn(),
         onUploadNew: vi.fn(),
+        onStartDiagnosis: vi.fn(),
       }),
     );
   const stored = () => mock<ContractDetail>("GET", detailPath(SAMPLE_CONTRACT_ID));
