@@ -14,6 +14,7 @@ import {
 import { createDiagnosis, getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
+import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
 import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
@@ -96,6 +97,11 @@ export type StartupState = {
    * record: 로그인한 사용자의 진단을 분석기록에 남길지
    */
   runDiagnosis: (options?: { record?: boolean }) => Promise<void>;
+  /**
+   * 지금 결과의 진단에 쓴 입력값(진단할 때 저장된 값). 결과 화면의 `입력값 보기`가 읽기만 한다 (SCRUM-247).
+   * 결과 화면의 가정 계산(월세 슬라이더·중도 종료 조건)이나 입력 화면에서 바꾼 값은 반영하지 않는다. 진단 결과가 없으면 null
+   */
+  diagnosedForm: FormState | null;
   /** 결과가 없을 때 결과 화면을 열면 손익만 이 기기에서 계산해 둔다. 생존은 `진단하기 전` 상태다. 결과가 있으면 그대로 둔다 */
   prepareReport: () => void;
   sliderRentMan: number;
@@ -249,6 +255,16 @@ function selectionFrom(parsed: StartupSelection): Selection | null {
 /** 보관 중인 진단. basis 는 그 진단의 위치·업종이다 */
 export type HeldDiagnosis = { id: string; basis: string };
 
+/** 선택값과 입력값으로 만든 진단 생성(A09) 요청 */
+function diagnosisRequest({ neighborhood, category }: Selection, form: FormState) {
+  return toDiagnosisCreateRequest({
+    // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
+    location: { address: neighborhood.pinAddress ?? neighborhood.addr, lat: neighborhood.lat, lng: neighborhood.lng },
+    categoryId: category.id,
+    form,
+  });
+}
+
 /** 진단을 가르는 위치·업종. 반경과 지도 업종 필터는 진단에 보내지 않아 넣지 않는다 */
 export function diagnosisBasis({ neighborhood, category, pinCenter }: Selection): string {
   return JSON.stringify([
@@ -317,6 +333,9 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [exampleConfirmed, setExampleConfirmed] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [heldDiagnosis, setHeldDiagnosis] = useState<HeldDiagnosis | null>(null);
+  // 마지막으로 저장했거나 불러온 진단과 그때의 A09 요청. 같은 값으로 다시 진단하면 새로 저장하지 않는다 (SCRUM-247)
+  const [savedRequest, setSavedRequest] = useState<SavedDiagnosisRequest | null>(null);
+  const [diagnosedForm, setDiagnosedForm] = useState<FormState | null>(null);
   const diagnosisId = heldDiagnosis?.id ?? null;
   const matchedDiagnosisId = matchingDiagnosisId(heldDiagnosis, selection);
   // 보관한 진단을 바꿀 때마다 올려, 그 전에 보낸 A11 의 늦은 응답은 반영하지 않는다
@@ -349,6 +368,8 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       const id = snapshot.diagnosisId ?? null;
       const request = ++restoreRequest.current;
       setHeldDiagnosis(id ? { id, basis: diagnosisBasis(restored) } : null);
+      setSavedRequest(null);
+      setDiagnosedForm(snapshot.form);
       setInitialRentMan(snapshot.rentMan);
       setSliderRentMan(snapshot.rentMan);
       if (!id) {
@@ -416,6 +437,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       report,
       diagnosisId,
       matchedDiagnosisId,
+      diagnosedForm,
       openDiagnosisById: async (id, signal) => {
         const generation = restoreRequest.current;
         const detail = await getDiagnosis(id);
@@ -431,6 +453,8 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setUsedExample(false);
         setExampleConfirmed(false);
         setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(restored) });
+        setSavedRequest({ id: detail.id, request: diagnosisRequest(restored, form) });
+        setDiagnosedForm(form);
         setInitialRentMan(rent);
         setSliderRentMan(rent);
         const survival = toSurvivalView(detail.survival, detail.factors);
@@ -438,26 +462,20 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       },
       runDiagnosis: async (options) => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
-        const detail = await createDiagnosis(
-          toDiagnosisCreateRequest({
-            // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
-            location: {
-              address: neighborhood.pinAddress ?? neighborhood.addr,
-              lat: neighborhood.lat,
-              lng: neighborhood.lng,
-            },
-            categoryId: category.id,
-            form: formState,
-          }),
-        );
+        const request = diagnosisRequest(selection, formState);
+        // 저장된 진단과 위치·업종·면적·비용이 모두 같으면 새로 저장(A09)하지 않고 그 진단(A11)을 다시 연다 (SCRUM-247)
+        const reuseId = reusableDiagnosisId(savedRequest, request);
+        const detail = reuseId ? await getDiagnosis(reuseId) : await createDiagnosis(request);
         const survival = toSurvivalView(detail.survival, detail.factors);
         restoreRequest.current += 1;
         setReport(buildReport(formState, rent, survival, detail.data_basis.stores));
         setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(selection) });
+        setSavedRequest({ id: detail.id, request });
+        setDiagnosedForm(formState);
         setInitialRentMan(rent);
         setSliderRentMan(rent);
-        // 로그인한 사용자의 진단은 분석기록에 남긴다 (목록 A10 연결 전이라 이 브라우저에만, lib/my-report)
-        if (options?.record && getSessionStatus() === "logged_in") {
+        // 로그인한 사용자의 새 진단은 분석기록에 남긴다 (목록 A10 연결 전이라 이 브라우저에만, lib/my-report)
+        if (!reuseId && options?.record && getSessionStatus() === "logged_in") {
           recordDiagnosis({
             address: detail.address,
             category_id: category.id,
@@ -530,6 +548,8 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setFormState(INITIAL_FORM);
         setReport(null);
         setHeldDiagnosis(null);
+        setSavedRequest(null);
+        setDiagnosedForm(null);
         setUsedExample(false);
         setExampleConfirmed(false);
         const rent = Number(INITIAL_FORM.rentMan) || 0;
@@ -572,6 +592,8 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       appliedContract,
       selection,
       restoreDiagnosis,
+      savedRequest,
+      diagnosedForm,
     ],
   );
 

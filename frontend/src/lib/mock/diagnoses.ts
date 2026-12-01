@@ -22,10 +22,19 @@ export const SAMPLE_DIAGNOSIS_LIST_ITEM: DiagnosisListItem = {
   expires_at: "2026-12-25T00:00:00Z",
 };
 
-// A10: 로그인 필요. 예시로 진단 1건이 있다고 본다
-defineMock("GET", "/api/v1/diagnoses", ({ authenticated }) => {
+// A10: 로그인 필요. 예시 진단 1건이 있다고 보고, 이 탭에서 진단하기(A09)로 만든 진단을 최신순으로 앞에 둔다
+defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
-  return { items: [SAMPLE_DIAGNOSIS_LIST_ITEM], next_cursor: null };
+  const recent: DiagnosisListItem[] = [...created.values()].reverse().map((d) => ({
+    id: d.id,
+    address: d.address,
+    category_id: d.category_id,
+    dong_name: d.dong_name,
+    created_at: d.created_at,
+    expires_at: d.expires_at,
+  }));
+  const limit = Number(query.get("limit")) || 20;
+  return { items: [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM].slice(0, limit), next_cursor: null };
 });
 
 /**
