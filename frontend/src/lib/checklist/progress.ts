@@ -92,3 +92,18 @@ export function clearChecklistRecord({ storage = defaultStorage() }: StorageOpti
     // 지우지 못해도 다음 저장이 덮어쓴다
   }
 }
+
+/**
+ * 체크리스트에 들어올 때 기록과 넘겨받은 업종(`/guide?category=`)을 맞춘다 (SCRUM-246).
+ * - 같은 업종이거나 넘겨받은 업종이 없으면 기록 그대로
+ * - 다른 업종인데 체크한 항목이 없으면 지울 것이 없으니 기록을 쓰지 않고 넘겨받은 업종으로 새로 시작
+ * - 다른 업종인데 체크한 항목이 있으면 기록을 지키고, 넘겨받은 업종으로 바꿀지 물어본다(suggested)
+ */
+export function resolveChecklistEntry(
+  saved: ChecklistRecord | null,
+  linkedCategory: CategoryId | null,
+): { record: ChecklistRecord | null; suggested: CategoryId | null } {
+  if (!saved || !linkedCategory || linkedCategory === saved.category) return { record: saved, suggested: null };
+  if (saved.done.length === 0) return { record: null, suggested: null };
+  return { record: saved, suggested: linkedCategory };
+}

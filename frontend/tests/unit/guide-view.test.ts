@@ -40,14 +40,12 @@ describe("체크리스트 단계 표시 (SCRUM-246)", () => {
     expect(markup).toContain("한식 체크리스트");
   });
 
-  it("체크한 기록이 있는데 다른 업종에서 오면 기록을 보여 주고 바꿀지 안내한다", () => {
+  it("체크한 기록이 있는데 다른 업종에서 오면 뒤에는 기록(한식) 체크리스트가 있다 (바꿀지는 모달로 묻는다)", () => {
     const markup = render({
       initialCategory: "cafe",
       savedRecord: { category: "korean", reportType: null, conditions: [], done: ["hygiene-education"] },
     });
     expect(markup).toContain("한식 체크리스트");
-    expect(markup).toContain("진단에서 오셨어요");
-    expect(markup).toContain("카페로 바꾸기");
   });
 
   it("기록에 체크한 항목이 없으면 다른 업종에서 올 때 넘겨받은 업종으로 새로 시작한다", () => {
@@ -56,7 +54,6 @@ describe("체크리스트 단계 표시 (SCRUM-246)", () => {
       savedRecord: { category: "korean", reportType: null, conditions: [], done: [] },
     });
     expect(markup).toContain('aria-label="3단계 중 2단계"');
-    expect(markup).not.toContain("진단에서 오셨어요");
   });
 
   it("같은 업종에서 오면 안내 없이 기록을 연다", () => {
@@ -65,6 +62,5 @@ describe("체크리스트 단계 표시 (SCRUM-246)", () => {
       savedRecord: { category: "korean", reportType: null, conditions: [], done: ["hygiene-education"] },
     });
     expect(markup).toContain("한식 체크리스트");
-    expect(markup).not.toContain("진단에서 오셨어요");
   });
 });

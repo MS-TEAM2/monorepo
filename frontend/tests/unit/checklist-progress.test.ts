@@ -5,6 +5,7 @@ import {
   clearChecklistRecord,
   loadChecklistRecord,
   parseChecklistRecord,
+  resolveChecklistEntry,
   saveChecklistRecord,
   type ChecklistRecord,
 } from "@/lib/checklist/progress";
@@ -87,5 +88,28 @@ describe("체크리스트 기록 저장 (R5, 1업종)", () => {
         '{"category":"korean","reportType":"주점","conditions":["big","unknown"],"done":["hygiene-education",3,""]}',
       ),
     ).toEqual({ category: "korean", reportType: null, conditions: ["big"], done: ["hygiene-education"] });
+  });
+});
+
+describe("다른 업종에서 체크리스트로 올 때 (SCRUM-246)", () => {
+  const KOREAN_DONE: ChecklistRecord = {
+    category: "korean",
+    reportType: null,
+    conditions: [],
+    done: ["hygiene-education"],
+  };
+
+  it("넘겨받은 업종이 없거나 같으면 기록 그대로, 묻지 않는다", () => {
+    expect(resolveChecklistEntry(KOREAN_DONE, null)).toEqual({ record: KOREAN_DONE, suggested: null });
+    expect(resolveChecklistEntry(KOREAN_DONE, "korean")).toEqual({ record: KOREAN_DONE, suggested: null });
+    expect(resolveChecklistEntry(null, "cafe")).toEqual({ record: null, suggested: null });
+  });
+
+  it("다른 업종인데 체크한 항목이 있으면 기록을 지키고 바꿀지 묻는다", () => {
+    expect(resolveChecklistEntry(KOREAN_DONE, "cafe")).toEqual({ record: KOREAN_DONE, suggested: "cafe" });
+  });
+
+  it("다른 업종인데 체크한 항목이 없으면 기록을 쓰지 않고 넘겨받은 업종으로 새로 시작한다", () => {
+    expect(resolveChecklistEntry({ ...KOREAN_DONE, done: [] }, "cafe")).toEqual({ record: null, suggested: null });
   });
 });
