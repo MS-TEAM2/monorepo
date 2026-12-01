@@ -942,22 +942,26 @@ export function createContractFields(): ContractField[] {
 
 export const INITIAL_PIN: Point = { x: MAP_SIZE.width / 2, y: MAP_SIZE.height / 2 };
 
+/**
+ * 진단 입력의 처음 값. 면적·비용은 빈칸으로 시작한다 (SCRUM-253).
+ * 결과 화면 중도 종료 조건의 가정값(인상률·종료 시점·남은 계약 기간)만 기본값을 둔다.
+ */
 export const INITIAL_FORM: FormState = {
-  areaM2: "66",
-  depositMan: "5000",
-  rentMan: "250",
-  maintenanceMan: "30",
+  areaM2: "",
+  depositMan: "",
+  rentMan: "",
+  maintenanceMan: "",
   rentVatSeparate: false,
-  laborMan: "300",
-  otherFixedMan: "120",
-  variableCostRate: "40",
-  expectedSalesMan: "1650",
-  keyMoneyMan: "3000",
-  facilityCostMan: "4500",
+  laborMan: "",
+  otherFixedMan: "",
+  variableCostRate: "",
+  expectedSalesMan: "",
+  keyMoneyMan: "",
+  facilityCostMan: "",
   annualEscalationPct: "5",
   exitMonth: "12",
   remainingObligationMonths: "12",
-  penaltyMan: "500",
-  restorationMan: "1000",
+  penaltyMan: "",
+  restorationMan: "",
   penaltyOverlapsRent: false,
 };

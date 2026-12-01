@@ -2,16 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import {
-  ArrowRight,
-  ChevronDown,
-  ClipboardCheck,
-  FileText,
-  Info,
-  ListChecks,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
@@ -38,7 +29,8 @@ type DiagnosisReportViewProps = {
   /** 슬라이더를 놓았거나 버튼으로 월세를 정했을 때. 서버 계산(A13)을 한 번 부른다 */
   onSliderRentCommit?: (rentMan: number) => void;
   isSliderSyncing: boolean;
-  apiFallbackMessage: string;
+  /** 결과 미리보기(예시 결과)면 계약서·체크리스트로 가는 안내를 숨긴다 (SCRUM-253) */
+  preview?: boolean;
   /** 진단에 쓴 입력값을 읽기 전용으로 본다. 진단한 뒤에는 입력값을 바꿀 수 없다 (SCRUM-247) */
   onViewInputs: () => void;
   /** 진단 결과(저장된 입력값)가 있을 때만 입력값 보기를 보여 준다 */
@@ -65,7 +57,7 @@ export function DiagnosisReportView({
   onSliderRentChange,
   onSliderRentCommit,
   isSliderSyncing,
-  apiFallbackMessage,
+  preview = false,
   onViewInputs,
   canViewInputs,
   onGoContract,
@@ -77,13 +69,6 @@ export function DiagnosisReportView({
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      {apiFallbackMessage && (
-        <div className="flex items-start gap-2 rounded-2xl border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-700">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-500" aria-hidden="true" />
-          <span>서버에 연결하지 못해 이 기기에서 계산한 결과를 보여 드려요. {apiFallbackMessage}</span>
-        </div>
-      )}
-
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500">
         <div className="flex items-start gap-3">
           <Mascot mood="default" className="size-16" />
@@ -156,32 +141,36 @@ export function DiagnosisReportView({
         </div>
       </div>
 
-      <section className="rounded-3xl border border-brand-200 bg-primary-soft p-5">
-        <h3 className="font-extrabold text-foreground">계약서가 있다면 조건까지 반영해 보세요</h3>
-        <p className="mt-1 text-sm text-ink-600">
-          관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
-        </p>
-        {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다 */}
-        <div className="mt-4 flex gap-2">
-          <button
-            type="button"
-            onClick={onGoGuide}
-            className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold text-ink-700"
-          >
-            <ClipboardCheck className="size-4" aria-hidden="true" />
-            체크리스트
-          </button>
-          <button
-            type="button"
-            onClick={onGoContract}
-            className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            <FileText className="size-4" aria-hidden="true" />
-            임대차 계약서 검토하기
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      </section>
+      {!preview && (
+        <section className="rounded-3xl border border-brand-200 bg-primary-soft p-5">
+          <h3 className="font-extrabold text-foreground">계약서가 있다면 조건까지 반영해 보세요</h3>
+          <p className="mt-1 text-sm text-ink-600">
+            관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
+          </p>
+          {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
+              휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓고,
+              주요 행동인 계약서 검토를 엄지가 닿는 아래쪽에 둔다 (SCRUM-253) */}
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={onGoGuide}
+              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
+            >
+              <ClipboardCheck className="size-4" aria-hidden="true" />
+              체크리스트
+            </button>
+            <button
+              type="button"
+              onClick={onGoContract}
+              className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
+            >
+              <FileText className="size-4" aria-hidden="true" />
+              임대차 계약서 검토하기
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
