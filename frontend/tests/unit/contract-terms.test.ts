@@ -173,6 +173,17 @@ describe("A17 요청 만들기", () => {
     expect(buildTermsRequest(confirmed({ [key]: { ok: false } })).error).toContain("계약 기간(시작일·종료일)");
   });
 
+  it.each(["rent", "start", "end"])("%s 을 확인하지 않으면 그 칸을 고칠 곳으로 알려 준다", (key) => {
+    expect(buildTermsRequest(confirmed({ [key]: { ok: false } })).field).toBe(key);
+  });
+
+  it("종료일이 시작일보다 앞서면 종료일 칸을 알려 주고, 통과하면 칸이 없다", () => {
+    expect(buildTermsRequest(confirmed({ start: { input: "2027-01-01" }, end: { input: "2026-01-01" } })).field).toBe(
+      "end",
+    );
+    expect(buildTermsRequest(confirmed({})).field).toBeNull();
+  });
+
   it("확인 체크만 하고 비운 필수 칸도 막는다", () => {
     expect(buildTermsRequest(confirmed({ rent: { input: " " } })).error).not.toBeNull();
   });

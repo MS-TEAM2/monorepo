@@ -12,6 +12,8 @@ export function PageShell({ children, appFooter = false }: { children: ReactNode
   return (
     // 앱: 떠 있는 하단 탭바에 맨 아래 내용이 가려지지 않게 탭바만큼 더 비운다
     <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-5 sm:px-6 sm:py-8 app:pb-[calc(var(--tabbar-space)+1.25rem)]">
+      {/* 본문 뒤 바탕: 상권 지도의 골목처럼 옅은 격자와 위쪽의 따뜻한 빛. 아래로 갈수록 사라져 글 읽기를 방해하지 않는다 (globals.css) */}
+      <div aria-hidden="true" className="page-backdrop" />
       {children}
       <footer
         className={cn(

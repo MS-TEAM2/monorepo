@@ -113,3 +113,23 @@ describe("다른 업종에서 체크리스트로 올 때 (SCRUM-246)", () => {
     expect(resolveChecklistEntry({ ...KOREAN_DONE, done: [] }, "cafe")).toEqual({ record: null, suggested: null });
   });
 });
+
+describe("모두 체크했을 때의 축하 기록", () => {
+  it("한 번 보여 줬으면 기록에 남아, 체크를 풀었다 다시 해도 다시 띄우지 않을 수 있다", () => {
+    const storage = memoryStorage();
+    saveChecklistRecord({ ...CAFE, celebrated: true }, { storage });
+    expect(loadChecklistRecord({ storage })?.celebrated).toBe(true);
+  });
+
+  it("보여 준 적이 없거나 예전 기록이면 값이 없다", () => {
+    expect(parseChecklistRecord(JSON.stringify(CAFE))?.celebrated).toBeUndefined();
+    expect(parseChecklistRecord(JSON.stringify({ ...CAFE, celebrated: "yes" }))?.celebrated).toBeUndefined();
+  });
+
+  it("기록을 지우면(초기화·업종 변경) 축하 기록도 사라진다", () => {
+    const storage = memoryStorage();
+    saveChecklistRecord({ ...CAFE, celebrated: true }, { storage });
+    clearChecklistRecord({ storage });
+    expect(loadChecklistRecord({ storage })).toBeNull();
+  });
+});

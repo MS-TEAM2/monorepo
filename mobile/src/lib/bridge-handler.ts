@@ -7,10 +7,10 @@ import {
 } from "@ax/bridge";
 import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
-import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from "react-native-document-scanner-plugin";
 import { Linking, Share } from "react-native";
 
 import { AUTH_RETURN_URL, isAllowedAuthCallback, isAllowedAuthStart } from "./auth-url-policy";
+import { requestScan } from "./scan-session";
 
 type Handlers = {
   [K in keyof BridgeRequests]: (payload: BridgeRequests[K]["payload"]) => Promise<BridgeRequests[K]["result"]>;
@@ -28,14 +28,10 @@ const HAPTICS: Record<HapticStyle, () => Promise<void>> = {
 
 const handlers: Handlers = {
   async scanDocument({ maxPages, quality }) {
-    const result = await DocumentScanner.scanDocument({
-      // 안드로이드만 쪽수 제한을 받는다. iOS 는 아래에서 잘라 낸다
-      maxNumDocuments: maxPages,
-      croppedImageQuality: quality,
-      responseType: ResponseType.Base64,
-    });
-    if (result.status !== ScanDocumentResponseStatus.Success) return { images: [] };
-    return { images: (result.scannedImages ?? []).slice(0, Math.min(maxPages, SCAN_MAX_PAGES)) };
+    // 앱의 스캐너 화면(components/DocumentScanner)을 띄우고 닫힐 때까지 기다린다. 취소하면 빈 배열
+    const limit = Math.min(maxPages, SCAN_MAX_PAGES);
+    const images = await requestScan({ maxPages: limit, quality });
+    return { images: images.slice(0, limit) };
   },
   async haptic({ style }) {
     await HAPTICS[style]();

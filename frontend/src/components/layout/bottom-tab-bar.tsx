@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
-import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navigation";
+import { isNavActive, NAV_ITEMS, type NavItem, tabTransitionTypes, WEB_TAB_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
@@ -25,7 +25,7 @@ const TAB_ACTIVE = "font-bold text-primary";
  * 앱(웹뷰)에서는 본문이 가려지지 않도록 PageShell 이 탭바만큼 아래 여백을 둔다.
  *
  * 앱(웹뷰)에서는 가장자리 여백을 두고 지도 위에 떠 있는 둥근 바로 둔다 (SCRUM-238). 지도는 탭바 아래까지 깔린다.
- * 앱 탭은 웹과 따로 지도·진단·계약서·MY 네 개다(AppTabs). 체크리스트·지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
+ * 앱 탭은 웹과 따로 지도·진단·계약서·체크·MY 다섯 개다(AppTabs). 지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
  * 지도 화면의 하단 분석창은 이 탭바 뒤에 겹쳐 깔린다.
  * 앱인지는 `<html data-app>`(app: 변형)로 가려 첫 화면부터 앱 모양으로 그린다.
  */
@@ -36,10 +36,13 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
   return (
     <nav
       aria-label="하단 메뉴"
+      data-tab-bar
+      // 화면이 바뀌는 동안 탭바는 움직이지 않고 내용 위에 그대로 둔다 (globals.css 화면 전환)
+      style={{ viewTransitionName: "tab-bar" }}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
+        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
-        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
+        "app:block app:inset-x-edge app:bottom-[var(--tabbar-bottom)] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
         // 앱: 지도 위에 뜬 탭바를 자기 층에 따로 둔다 (지도가 움직일 때 아래 분석창과 함께 다시 그려지며 깜빡이지 않게)
         "app:will-change-transform",
       )}
@@ -51,6 +54,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
             <li key={item.href}>
               <Link
                 href={item.href}
+                transitionTypes={tabTransitionTypes(pathname, item.href)}
                 aria-current={active ? "page" : undefined}
                 // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
                 onClick={(event) => {
@@ -76,6 +80,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
         <li>
           <Link
             href={MY_REPORT_PATHS.home}
+            transitionTypes={tabTransitionTypes(pathname, MY_REPORT_PATHS.home)}
             aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
             aria-label="MY: 마이페이지"
             onClick={(event) => {
@@ -123,10 +128,12 @@ const APP_TAB_ITEMS = {
   map: NAV_ITEMS.find((item) => item.href === "/explore")!,
   diagnose: NAV_ITEMS.find((item) => item.href === "/diagnose")!,
   contract: NAV_ITEMS.find((item) => item.href === "/contract")!,
+  guide: NAV_ITEMS.find((item) => item.href === "/guide")!,
 };
 
 /**
- * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·MY. 웹에서는 그리지 않는다.
+ * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·체크·MY. 웹에서는 그리지 않는다.
+ * - 체크: 체크리스트(/guide). 계약서 오른쪽, MY 왼쪽에 둔다.
  * - 지도: `/`(첫 화면)도 지도라서 함께 강조한다. 홈 탭은 뺐다(지도 탭과 겹친다).
  * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useRequireLogin). 로그아웃은 마이페이지에 있다.
  */
@@ -138,6 +145,7 @@ function AppTabs({ pathname }: { pathname: string }) {
       <li key={href}>
         <Link
           href={href}
+          transitionTypes={tabTransitionTypes(pathname, href)}
           aria-current={active ? "page" : undefined}
           aria-label={ariaLabel}
           onClick={(event) => {
@@ -158,9 +166,10 @@ function AppTabs({ pathname }: { pathname: string }) {
   return (
     <ul className="hidden auto-cols-fr grid-flow-col app:grid">
       {navTab(APP_TAB_ITEMS.map, pathname === "/" || isNavActive(pathname, APP_TAB_ITEMS.map.href))}
-      {/* 앱 탭은 4칸이라 폭이 넉넉해 `창업진단`으로 적는다 (웹 하단 탭은 `진단` 그대로) */}
+      {/* 앱 탭은 5칸이어도 한 칸이 약 70px 라 `창업진단`(약 48px)이 한 줄에 들어간다 (웹 하단 탭은 `진단`) */}
       {navTab(APP_TAB_ITEMS.diagnose, undefined, "창업진단")}
       {navTab(APP_TAB_ITEMS.contract)}
+      {navTab(APP_TAB_ITEMS.guide)}
       {linkTab(
         MY_REPORT_PATHS.home,
         "MY",

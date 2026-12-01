@@ -4,6 +4,7 @@ import { ArrowRight, ChevronLeft, ClipboardCheck, Landmark } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
@@ -11,7 +12,7 @@ import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/co
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { ContractRecordList } from "@/components/screens/contract-record-list";
-import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
+import { CONTRACT_STAGE_LABELS, ContractTermsForm, termCardElement } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
@@ -93,7 +94,6 @@ export function ContractView({
   onGoPolicy,
   onGoGuide,
 }: ContractViewProps) {
-  const [reviewError, setReviewError] = useState("");
   // 정적 HTML 에서는 주소를 알 수 없어 null 이다
   const search = useSyncExternalStore(
     noSubscribe,
@@ -133,7 +133,6 @@ export function ContractView({
   const showExample = (draft: ContractDraft) => {
     setContractFields(createContractFields());
     setContractDraft(draft);
-    setReviewError("");
     goStage("review");
   };
 
@@ -168,9 +167,9 @@ export function ContractView({
 
   const applyContract = () => {
     // 예시 계약서도 서버(A17)와 같은 필수 조건·값 검사를 한다
-    const { error } = buildTermsRequest(contractFields);
+    const { error, field } = buildTermsRequest(contractFields);
     if (error) {
-      setReviewError(error);
+      alertAt(termCardElement(field), error);
       return;
     }
     setAppliedContract(appliedFromFields(contractFields));
@@ -247,11 +246,8 @@ export function ContractView({
           >
             <ContractTermsForm
               fields={contractFields}
-              onChange={(update) => {
-                setContractFields(update);
-                setReviewError("");
-              }}
-              error={reviewError}
+              onChange={setContractFields}
+              error={null}
               submitLabel="확인한 조건 반영하기"
               onSubmit={applyContract}
               backLabel="이전"

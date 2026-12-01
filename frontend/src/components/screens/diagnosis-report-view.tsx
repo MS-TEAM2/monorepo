@@ -7,6 +7,7 @@ import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, Re
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
+import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
@@ -363,16 +364,12 @@ function ProfitPanel({
   const affordableVatNote = formState.rentVatSeparate ? "" : " · 부가세 포함";
   const hasAffordable = affordableMan !== null && affordableMan >= 0;
   const affordableInRange = hasAffordable && affordableMan <= sliderMax;
-  const affordablePct = affordableInRange ? Math.min(100, Math.max(0, (affordableMan / sliderMax) * 100)) : 0;
-  const filledPct = (sliderRentMan / sliderMax) * 100;
   const monthly = profit.expectedMonthlyProfitKrw;
   // 버튼으로 월세를 정하면 놓은 것과 같이 서버 계산을 한 번 부른다
   const setRent = (rentMan: number) => {
     onSliderRentChange(rentMan);
     onSliderRentCommit?.(rentMan);
   };
-  const commitFromInput = (e: { currentTarget: HTMLInputElement }) =>
-    onSliderRentCommit?.(Number(e.currentTarget.value));
 
   return (
     <>
@@ -405,48 +402,14 @@ function ProfitPanel({
         </dl>
 
         <div className="space-y-3 rounded-2xl bg-secondary p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <label htmlFor="rent-slider" className="text-sm font-bold text-ink-700">
-              월세를 움직여 보세요
-            </label>
-            <span className="text-2xl font-extrabold text-brand tabular-nums">{formatManAmount(sliderRentMan)}</span>
-          </div>
-          <div className="relative pt-6">
-            {affordableInRange && (
-              <div
-                style={{ left: `${affordablePct}%` }}
-                className="pointer-events-none absolute top-0 z-10 flex -translate-x-1/2 flex-col items-center"
-              >
-                <span className="rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white tabular-nums">
-                  한도 {formatManAmount(affordableMan)}
-                  {affordableVatNote}
-                </span>
-                <span className="mt-0.5 h-5 w-0.5 bg-success-500" />
-              </div>
-            )}
-            <input
-              id="rent-slider"
-              type="range"
-              min={0}
-              max={sliderMax}
-              step={10}
-              value={sliderRentMan}
-              onChange={(e) => onSliderRentChange(Number(e.target.value))}
-              // 움직이는 동안은 브라우저가 계산하고, 손을 놓으면(마우스·터치·키보드) 서버 계산을 한 번 부른다
-              onPointerUp={commitFromInput}
-              onTouchEnd={commitFromInput}
-              onKeyUp={commitFromInput}
-              aria-valuetext={formatManAmount(sliderRentMan)}
-              className="h-2.5 w-full cursor-pointer appearance-none rounded-full accent-brand"
-              style={{
-                background: `linear-gradient(to right, var(--brand-400) ${filledPct}%, var(--muted) ${filledPct}%)`,
-              }}
-            />
-            <div className="mt-1 flex justify-between text-xs text-ink-400 tabular-nums">
-              <span>0만원</span>
-              <span>{formatManAmount(sliderMax)}</span>
-            </div>
-          </div>
+          <RentSliderInput
+            value={sliderRentMan}
+            max={sliderMax}
+            affordableMan={affordableInRange ? affordableMan : null}
+            affordableNote={affordableVatNote}
+            onSettle={onSliderRentChange}
+            onCommit={onSliderRentCommit}
+          />
           <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
             <button
               type="button"

@@ -46,7 +46,7 @@ export const HEADER_NAV_ITEMS: readonly NavItem[] = NAV_ITEMS.filter((item) => i
 
 /**
  * 앱(웹뷰) 사이드바 메뉴에 보이는 메뉴인지. 지도·진단·계약서·체크리스트·지원정책이다.
- * 데이터·한계(S11)는 앱에서 뺀다 (SCRUM-238). 앱 하단 탭(지도·진단·홈·계약서·MY)은 bottom-tab-bar 가 따로 정한다.
+ * 데이터·한계(S11)는 앱에서 뺀다 (SCRUM-238). 앱 하단 탭(지도·진단·계약서·체크·MY)은 bottom-tab-bar 가 따로 정한다.
  */
 export function isAppTab(item: NavItem): boolean {
   return item.href !== "/about-data";
@@ -57,4 +57,23 @@ export function isNavActive(pathname: string, href: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (href === "/") return path === "/";
   return path === href || path.startsWith(`${href}/`);
+}
+
+/** 하단 탭 순서(왼쪽부터). 지도 화면은 첫 화면(/)도 함께 쓴다. 화면 전환 방향을 정하는 데만 쓴다 */
+export const TAB_ORDER: readonly string[] = ["/explore", "/diagnose", "/contract", "/guide", "/saved"];
+
+function tabIndex(path: string): number {
+  if (isNavActive(path, "/")) return 0;
+  return TAB_ORDER.findIndex((href) => isNavActive(path, href));
+}
+
+/**
+ * 하단 탭을 눌러 옮길 때의 화면 전환 종류(app/template.tsx). 오른쪽 탭으로 가면 nav-forward(왼쪽으로 밀림),
+ * 왼쪽 탭으로 가면 nav-back. 같은 탭이거나 탭이 아닌 화면이면 빈 배열(기본 전환).
+ */
+export function tabTransitionTypes(fromPath: string, toHref: string): string[] {
+  const from = tabIndex(fromPath);
+  const to = tabIndex(toHref);
+  if (from < 0 || to < 0 || from === to) return [];
+  return [to > from ? "nav-forward" : "nav-back"];
 }

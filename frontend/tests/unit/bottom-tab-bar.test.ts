@@ -49,7 +49,7 @@ describe("BottomTabBar", () => {
     expect(currentLinks(app)).toEqual(["/contract"]);
   });
 
-  it("앱 탭은 지도·진단·계약서·MY 네 칸이고, MY 는 바로 마이페이지로 간다", () => {
+  it("앱 탭은 지도·진단·계약서·체크·MY 다섯 칸이고, 체크는 계약서와 MY 사이에서 체크리스트로 간다", () => {
     const { app } = lists(renderToStaticMarkup(createElement(BottomTabBar)));
     const items = [...app.matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]);
 
@@ -57,9 +57,11 @@ describe("BottomTabBar", () => {
       "/explore",
       "/diagnose",
       "/contract",
+      "/guide",
       "/saved",
     ]);
-    expect(items[3]).toContain("MY");
+    expect(items[3]).toContain("체크");
+    expect(items[4]).toContain("MY");
     expect(app).not.toContain("홈");
   });
 

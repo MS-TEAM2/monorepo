@@ -7,6 +7,7 @@ import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { CheckCircle } from "@/components/screens/check-circle";
 import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
+import { StickyActions } from "@/components/screens/sticky-actions";
 import {
   confirmAllCards,
   confirmationProgress,
@@ -50,6 +51,12 @@ const VAT_OPTIONS = [
 /** 읽지 못했거나 신뢰도가 낮아 직접 확인해 채워야 하는 칸 */
 const isLow = (field: ContractField) =>
   Boolean(field.needsInput) || (!field.confUnknown && field.conf < LOW_CONFIDENCE);
+
+/** 조건 키가 든 카드. 확인이 빠진 칸으로 데려갈 때 쓴다 (buildTermsRequest 의 field) */
+export function termCardElement(key: string | null): HTMLElement | null {
+  if (key === null || typeof document === "undefined") return null;
+  return document.querySelector<HTMLElement>(`[data-term-keys~="${CSS.escape(key)}"]`);
+}
 
 export type ContractFieldsUpdate = (previous: ContractField[]) => ContractField[];
 
@@ -106,6 +113,7 @@ export function ContractTermsForm({
                 as="li"
                 key={first.key}
                 delay={index * 50}
+                dataset={{ "term-keys": card.map((field) => field.key).join(" ") }}
                 className={cn(
                   "rounded-2xl border p-4",
                   low
@@ -135,7 +143,7 @@ export function ContractTermsForm({
         </div>
       )}
 
-      <div className="space-y-2">
+      <StickyActions surface="page" className="space-y-2">
         <p className="text-right text-sm text-ink-500 tabular-nums">
           {progress.total}개 중 <strong className="text-primary">{progress.confirmed}개</strong> 확인
           {progress.empty > 0 && ` · 값 없는 항목 ${progress.empty}개`}
@@ -160,7 +168,7 @@ export function ContractTermsForm({
             {submitting ? "저장하는 중이에요…" : submitLabel}
           </button>
         </div>
-      </div>
+      </StickyActions>
     </>
   );
 }

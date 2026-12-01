@@ -63,15 +63,22 @@ export function Reveal({
   delay = 0,
   className,
   as: Tag = "div",
+  dataset,
 }: {
   children: ReactNode;
   delay?: number;
   className?: string;
   as?: "div" | "li" | "section" | "article";
+  /** data-* 속성. 키는 `data-` 를 뺀 이름이다 (예: { "term-keys": "rent" } → data-term-keys) */
+  dataset?: Record<string, string>;
 }) {
   const entered = useEntered();
+  const dataAttributes = Object.fromEntries(
+    Object.entries(dataset ?? {}).map(([key, value]) => [`data-${key}`, value]),
+  );
   return (
     <Tag
+      {...dataAttributes}
       className={cn(entered ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0", className)}
       style={springTransition("opacity, transform", 500, delay)}
     >

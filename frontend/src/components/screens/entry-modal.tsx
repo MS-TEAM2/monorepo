@@ -148,6 +148,18 @@ type SearchState =
 /** 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소 */
 export type LocatedArea = { neighborhood: Neighborhood; pin: Point; address?: string; label?: string };
 
+/** 검색 결과가 모두 서울 밖일 때 */
+export const SEOUL_ONLY_MESSAGE =
+  "서울시 주소만 검색할 수 있어요. 지금은 서울 외식업 상권만 분석해요. 서울 안의 주소나 상호로 다시 찾아 주세요.";
+
+/** 검색 후보를 서울과 서울 밖으로 나눈다. 서울 후보만 목록에 보여 준다 */
+export function splitSeoulCandidates<T extends Pick<GeocodeResult, "address">>(
+  items: readonly T[],
+): { seoul: T[]; outsideCount: number } {
+  const seoul = items.filter((item) => isSeoulAddress(item.address));
+  return { seoul, outsideCount: items.length - seoul.length };
+}
+
 export const SAMPLE_MAP_OUTSIDE_MESSAGE =
   "이 위치는 아직 예시 지도에 없어요. 예시 상권 6곳 근처의 주소나 상호를 골라 주세요.";
 export const AREA_SEARCH_FAILED_MESSAGE =
@@ -309,7 +321,8 @@ function KakaoAreaSearch({
   const trimmed = query.trim();
   const { state, searchNow, retry } = useAddressAutocomplete(geocoder, query, closedQuery === trimmed);
 
-  const items = state.kind === "results" ? state.items : [];
+  // 서울시 대상 서비스라 서울 밖 후보는 목록에서 뺀다. 모두 서울 밖이면 서울 주소만 찾을 수 있다고 알린다
+  const { seoul: items, outsideCount } = splitSeoulCandidates(state.kind === "results" ? state.items : []);
   const activeIndex = state.kind === "results" && active.query === state.query ? active.index : -1;
   const open = state.kind === "results" && items.length > 0;
 
@@ -415,12 +428,27 @@ function KakaoAreaSearch({
             다시 시도
           </button>
         </div>
+      ) : state.kind === "results" && items.length === 0 && outsideCount > 0 ? (
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 rounded-xl bg-warning-soft px-3 py-2.5 text-sm text-warning-700"
+        >
+          <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {SEOUL_ONLY_MESSAGE}
+        </p>
       ) : state.kind === "results" && items.length === 0 ? (
         <p className="text-sm text-ink-500">
           찾는 주소나 상호가 없어요. 도로명(예: 마포대로 92)이나 상호로 다시 찾거나, 지도를 길게 눌러 골라 주세요.
         </p>
       ) : open ? (
-        <AddressCandidates id={listId} items={items} activeIndex={activeIndex} onChoose={choose} />
+        <>
+          <AddressCandidates id={listId} items={items} activeIndex={activeIndex} onChoose={choose} />
+          {outsideCount > 0 && (
+            <p className="text-xs text-ink-500">
+              서울 밖 결과 {outsideCount}건은 빼고 보여 드려요. 서울시 주소만 검색할 수 있어요.
+            </p>
+          )}
+        </>
       ) : null}
     </div>
   );
@@ -855,7 +883,7 @@ export function EntryModal({
           // 앱: 창은 안쪽 조건 칩·분석 결과 카드와 같은 흰 바탕(불투명)으로 두어 색이 어긋나지 않게 한다.
           // 위에 뜬 탭바와는 테두리·진한 그림자로 구분한다. 흐림(backdrop-blur)은 안드로이드 웹뷰를 느리게 해 쓰지 않는다
           "app:border-border app:bg-white app:backdrop-blur-none",
-          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--edge)+var(--safe-bottom)+0.25rem)] app:shadow-float",
+          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--tabbar-bottom)+0.25rem)] app:shadow-float",
           // 분석 결과는 한 화면에 다 보이도록 위쪽 메뉴·홈 버튼 아래까지 늘린다
           showResults && !collapsed
             ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h)-var(--safe-top))]"

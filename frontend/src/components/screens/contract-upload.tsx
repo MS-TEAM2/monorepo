@@ -6,10 +6,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
+import { alertAt, notify } from "@/components/feedback/toast";
 import { ContractScan } from "@/components/illustrations";
 import { CheckCircle } from "@/components/screens/check-circle";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
+import { StickyActions } from "@/components/screens/sticky-actions";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
@@ -63,7 +65,6 @@ export function ContractUpload({
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
@@ -100,33 +101,29 @@ export function ContractUpload({
 
   const allConsented = consents.every(Boolean);
   const consentRef = useRef<HTMLDivElement>(null);
-  const [consentHint, setConsentHint] = useState(false);
-  const canScan = supportsNativeScan(useAppInfo());
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const appInfo = useAppInfo();
+  const canScan = supportsNativeScan(appInfo);
+  // 브라우저(웹)에서는 카메라 찍기 버튼을 두지 않는다. 앱에서만 스캐너(구버전 앱은 카메라)를 연다
+  const showCamera = appInfo !== null;
   const [scanning, setScanning] = useState(false);
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
     setConsents(next);
-    if (next.every(Boolean)) {
-      setConsentHint(false);
-      if (!allConsented) haptic("light");
-    }
+    if (next.every(Boolean) && !allConsented) haptic("light");
     setFailure(null);
   };
 
-  const changeFiles = (next: File[], error = "") => {
+  const changeFiles = (next: File[]) => {
     setFiles(next);
-    setFileError(error);
     setFailure(null);
     setAcceptedId(null);
   };
 
-  const askConsent = () => {
-    setConsentHint(true);
-    haptic("warning");
-    consentRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    consentRef.current?.focus({ preventScroll: true });
-  };
+  /** 동의 전에 찍기·고르기·올리기를 누르면 토스트로 알리고 동의 칸으로 데려간다 */
+  const askConsent = () =>
+    alertAt(consentRef.current, "필수 항목에 동의해 주세요", { description: "동의하면 바로 찍거나 고를 수 있어요." });
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
@@ -141,11 +138,16 @@ export function ContractUpload({
 
   const addPicked = (picked: File[]) => {
     const result = addContractFiles(files, picked);
-    changeFiles(result.files, result.error ?? "");
-    haptic(result.error ? "error" : "light");
+    changeFiles(result.files);
+    if (result.error) {
+      notify.error(result.error);
+      haptic("error");
+    } else {
+      haptic("light");
+    }
   };
 
-  /** 앱 문서 스캐너. 테두리를 찾아 반듯하게 펴 주므로 글자 인식이 더 잘 된다 */
+  /** 앱 계약서 스캐너. 안내 테두리 안만 잘라 올리므로 글자 인식이 더 잘 된다 */
   const scan = async () => {
     if (!allConsented) return askConsent();
     setScanning(true);
@@ -153,14 +155,24 @@ export function ContractUpload({
       const scanned = await scanContractPages(10 - files.length);
       if (scanned.length > 0) addPicked(scanned);
     } catch {
-      setFileError("스캐너를 열지 못했어요. 아래 `파일 고르기`로 사진을 골라 주세요.");
+      notify.error("스캐너를 열지 못했어요", { description: "`파일 고르기`로 사진을 골라 주세요." });
     } finally {
       setScanning(false);
     }
   };
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (submitting) return;
+    if (!allConsented) return askConsent();
+    if (files.length === 0) {
+      return alertAt(pickerRef.current, "올릴 계약서를 찍거나 골라 주세요");
+    }
+    if (link === "loading")
+      return notify.info("연결할 진단을 불러오는 중이에요", { description: "잠시 후 다시 눌러 주세요." });
+    if (!canSubmit)
+      return notify.error("연결할 진단을 확인해 주세요", {
+        description: "위에서 다시 불러오거나 연결 없이 올려 주세요.",
+      });
     setSubmitting(true);
     setFailure(null);
     try {
@@ -169,6 +181,7 @@ export function ContractUpload({
       );
       onAccepted?.({ files, diagnosisId: linkId, contractId: id });
       haptic("success");
+      notify.success("계약서를 접수했어요", { description: "분석이 끝나면 조건을 확인할 수 있어요." });
       setFiles([]);
       setAcceptedId(id);
     } catch (error) {
@@ -177,6 +190,7 @@ export function ContractUpload({
         setLoaded({ id: linkId, status: "not_found", detail: null });
       } else {
         setFailure(next);
+        if (next.kind === "message") notify.error(next.title, { description: next.description });
       }
     } finally {
       setSubmitting(false);
@@ -214,15 +228,10 @@ export function ContractUpload({
       {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
       <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
         <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
-        {consentHint && !allConsented && (
-          <p role="alert" className="mt-2 text-sm font-bold text-destructive-700">
-            필수 항목에 동의하면 바로 찍거나 고를 수 있어요.
-          </p>
-        )}
       </div>
 
-      <div className="space-y-2">
-        <div className="grid grid-cols-[1.4fr_1fr] gap-2">
+      <div ref={pickerRef} className="space-y-2 rounded-2xl">
+        <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
           {canScan ? (
             <button
               type="button"
@@ -239,10 +248,10 @@ export function ContractUpload({
                 <span className="block text-[15px] leading-tight font-extrabold">
                   {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
                 </span>
-                <span className="block text-xs opacity-80">테두리를 찾아 반듯하게</span>
+                <span className="block text-xs opacity-80">안내선에 맞춰 한 장씩</span>
               </span>
             </button>
-          ) : (
+          ) : showCamera ? (
             <FilePicker
               primary
               icon={<Camera className="size-6" aria-hidden="true" />}
@@ -255,8 +264,9 @@ export function ContractUpload({
               onLocked={askConsent}
               onChange={pickFiles}
             />
-          )}
+          ) : null}
           <FilePicker
+            primary={!showCamera}
             icon={<Upload className="size-6" aria-hidden="true" />}
             label="파일 고르기"
             hint="사진·PDF"
@@ -272,8 +282,6 @@ export function ContractUpload({
           여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
         </p>
       </div>
-
-      {fileError && <ErrorMessage>{fileError}</ErrorMessage>}
 
       {files.length > 0 && (
         <ol aria-label="올릴 파일" className="space-y-2">
@@ -332,14 +340,23 @@ export function ContractUpload({
         </div>
       )}
 
-      <button
-        type="button"
-        disabled={!canSubmit}
-        onClick={submit}
-        className="min-h-12 w-full rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
-      >
-        {submitting ? "올리는 중이에요…" : "계약서 올리기"}
-      </button>
+      <StickyActions surface="page">
+        {/* 준비가 덜 됐어도 누를 수 있게 둔다. 누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
+        <button
+          type="button"
+          disabled={submitting}
+          aria-disabled={!canSubmit || undefined}
+          onClick={submit}
+          className={cn(
+            "min-h-12 w-full rounded-2xl font-extrabold shadow-float transition-colors disabled:cursor-not-allowed",
+            canSubmit || submitting
+              ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+              : "bg-muted text-ink-400 shadow-none",
+          )}
+        >
+          {submitting ? "올리는 중이에요…" : "계약서 올리기"}
+        </button>
+      </StickyActions>
 
       <button
         type="button"

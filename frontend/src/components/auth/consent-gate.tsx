@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { CircleAlert, ShieldCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { alertAt, notify } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -130,20 +131,26 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
   const [busy, setBusy] = useState<"agree" | "decline" | null>(null);
   const [error, setError] = useState<FormError | null>(null);
   const all = checks.terms && checks.age;
+  const termsRow = useRef<HTMLDivElement>(null);
+  const ageRow = useRef<HTMLDivElement>(null);
 
   async function agree() {
+    // 빠진 필수 동의가 있으면 토스트로 알리고 그 줄로 데려간다
+    if (!checks.terms) return alertAt(termsRow.current, "이용약관과 개인정보 처리방침에 동의해 주세요");
+    if (!checks.age) return alertAt(ageRow.current, "만 14세 이상인지 확인해 주세요");
     setBusy("agree");
     setError(null);
     try {
       await agreeTerms(TERMS_VERSION);
       rememberConsent(TERMS_VERSION);
       onAgreed();
+      notify.success("동의를 마쳤어요", { description: "이어서 서비스를 쓸 수 있어요." });
     } catch (cause) {
-      setError(
-        isTermsOutdated(cause)
-          ? { title: "약관이 바뀌었어요", description: "화면을 새로 고친 뒤 바뀐 약관을 확인하고 다시 동의해 주세요." }
-          : ERROR_COPY[toErrorKind(cause)],
-      );
+      const failure = isTermsOutdated(cause)
+        ? { title: "약관이 바뀌었어요", description: "화면을 새로 고친 뒤 바뀐 약관을 확인하고 다시 동의해 주세요." }
+        : ERROR_COPY[toErrorKind(cause)];
+      setError(failure);
+      notify.error(failure.title, { description: failure.description });
     } finally {
       setBusy(null);
     }
@@ -156,7 +163,9 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
       await withdraw();
       router.replace(loginHref());
     } catch (cause) {
-      setError(ERROR_COPY[toErrorKind(cause)]);
+      const failure = ERROR_COPY[toErrorKind(cause)];
+      setError(failure);
+      notify.error(failure.title, { description: failure.description });
       setBusy(null);
     }
   }
@@ -216,7 +225,7 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
             </Label>
           </div>
           <div className="border-t" />
-          <div className="flex min-h-11 items-start gap-3 px-4 py-3">
+          <div ref={termsRow} className="flex min-h-11 items-start gap-3 rounded-xl px-4 py-3">
             <Checkbox
               id={termsId}
               checked={checks.terms}
@@ -237,7 +246,7 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
               </p>
             </div>
           </div>
-          <div className="flex min-h-11 items-start gap-3 px-4 py-3">
+          <div ref={ageRow} className="flex min-h-11 items-start gap-3 rounded-xl px-4 py-3">
             <Checkbox
               id={ageId}
               checked={checks.age}
@@ -256,9 +265,11 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
           <Button
             type="button"
             size="lg"
-            className="w-full"
-            disabled={!all || busy !== null}
+            // 빠진 동의가 있어도 누를 수 있다. 누르면 빠진 줄로 데려간다
+            disabled={busy !== null}
+            aria-disabled={!all || undefined}
             aria-busy={busy === "agree"}
+            className={cn("w-full", !all && "bg-muted text-ink-400 hover:bg-muted")}
             onClick={() => void agree()}
           >
             {busy === "agree" ? "저장하는 중…" : "동의하고 시작하기"}

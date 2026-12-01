@@ -275,13 +275,15 @@ export function detailSummary({ kind, detail }: ContractField): string | null {
  */
 export function buildTermsRequest(
   fields: readonly ContractField[],
-): { body: TermsUpdateRequest; error: null } | { body: null; error: string } {
-  const fail = (error: string) => ({ body: null, error });
-  const missing = REQUIRED_FIELD_KEYS.map((key) => fields.find((field) => field.key === key)).filter(
-    (field) => !field || !isConfirmed(field),
-  );
-  if (missing.length > 0) {
-    return fail("월세와 계약 기간(시작일·종료일)은 값을 채우고 '이 값 확인함'을 체크해 주세요.");
+): { body: TermsUpdateRequest; error: null; field: null } | { body: null; error: string; field: string | null } {
+  /** field: 고쳐야 할 칸의 키. 화면이 그 칸으로 스크롤한다 */
+  const fail = (error: string, field: string | null) => ({ body: null, error, field });
+  const missing = REQUIRED_FIELD_KEYS.find((key) => {
+    const field = fields.find((item) => item.key === key);
+    return !field || !isConfirmed(field);
+  });
+  if (missing !== undefined) {
+    return fail("월세와 계약 기간(시작일·종료일)은 값을 채우고 '이 값 확인함'을 체크해 주세요.", missing);
   }
   const terms: TermsUpdateRequest["terms"] = [];
   for (const spec of FIELD_SPECS) {
@@ -292,12 +294,12 @@ export function buildTermsRequest(
       continue;
     }
     const parsed = parseField(field);
-    if ("error" in parsed) return fail(parsed.error);
+    if ("error" in parsed) return fail(parsed.error, field.key);
     terms.push({ term_key: spec.term, confirmed_value: parsed.value });
   }
   const dateOf = (key: string) => fields.find((field) => field.key === key)?.input.trim() ?? "";
-  if (dateOf("start") >= dateOf("end")) return fail("계약 종료일은 시작일보다 뒤여야 해요.");
-  return { body: { terms, complete: true }, error: null };
+  if (dateOf("start") >= dateOf("end")) return fail("계약 종료일은 시작일보다 뒤여야 해요.", "end");
+  return { body: { terms, complete: true }, error: null, field: null };
 }
 
 /**

@@ -10,12 +10,7 @@ import { formatMan } from "@/lib/mock/startup/calc";
  */
 export function AnimatedPercent({ value, digits = 1 }: { value: number; digits?: number }) {
   return (
-    <NumberFlow
-      value={value}
-      format={{ minimumFractionDigits: digits, maximumFractionDigits: digits }}
-      suffix="%"
-      willChange
-    />
+    <NumberFlow value={value} format={{ minimumFractionDigits: digits, maximumFractionDigits: digits }} suffix="%" />
   );
 }
 
@@ -32,7 +27,6 @@ export function AnimatedMan({ krw, signed = false }: { krw: number | null | unde
       format={{ useGrouping: true, signDisplay: signed ? "exceptZero" : "auto" }}
       locales="ko-KR"
       suffix="만원"
-      willChange
     />
   );
 }

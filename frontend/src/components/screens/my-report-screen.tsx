@@ -1,12 +1,11 @@
 "use client";
 
-import { Calculator, ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { Calculator, ChevronDown, ChevronLeft, ChevronRight, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { AccountSection } from "@/components/about-data/account-section";
-import { DeleteMyData } from "@/components/about-data/delete-my-data";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
+import { MyAccountMenu, MyProfileCard } from "@/components/screens/my-account-menu";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PageShell } from "@/components/screens/page-shell";
 import { useRequireLogin } from "@/components/auth/login-required";
@@ -245,12 +244,10 @@ function useMyReports() {
   };
 }
 
-const NEW_BUTTON =
-  "flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary";
-
 /**
  * S09 마이페이지. 헤더 계정 아이콘 메뉴로 들어온다(로그인 필요).
- * 위에는 창업 진단·계약서 검토 기록을 묶음마다 최신 3개씩, 아래에는 내 데이터 모두 삭제, 로그아웃·회원 탈퇴, 개인정보 처리를 둔다.
+ * 위에서부터 프로필(로그인 수단·기록 수) → 바로 시작(새 진단·계약서 검토) → 기록 묶음(최신 3개씩) → 더 보기·개인정보 처리 → 계정.
+ * 로그아웃·데이터 삭제·회원 탈퇴는 자주 쓰지 않고 되돌릴 수 없어 맨 아래에 작게 두고, 누르면 확인 창을 띄운다.
  * 3개보다 많으면 `전체 보기`로 전체 목록 페이지에 간다 (SCRUM-248).
  * 기록은 A10·A32 를 붙이기 전까지 이 브라우저 기록과 예시 기록이다 (lib/my-report, SCRUM-249).
  * 진단·계약서를 자동으로 보관하는 동작은 다른 담당이 맡는다. 이 화면은 보관된 기록을 보여 주기만 한다.
@@ -265,6 +262,25 @@ export function MyReportScreen() {
       <div className="mx-auto w-full max-w-4xl space-y-5">
         <PageIntro title="마이페이지" description="진단과 계약서 검토 결과는 30일 동안 보관돼요." />
 
+        <MyProfileCard diagnosisCount={reports.diagnoses.length} contractCount={reports.contracts.length} />
+
+        {/* 자주 하는 일은 위에서 바로 시작한다. 엄지가 닿는 큰 버튼 두 개 */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <QuickAction
+            icon={<Calculator className="size-5" aria-hidden="true" />}
+            label="새로 진단하기"
+            hint="자리·업종·비용"
+            onClick={newDiagnosis}
+            primary
+          />
+          <QuickAction
+            icon={<FileText className="size-5" aria-hidden="true" />}
+            label="계약서 검토"
+            hint="조건·특약 확인"
+            onClick={newContract}
+          />
+        </div>
+
         <div className="grid gap-4 lg:grid-cols-2">
           <ReportSection
             id="my-diagnoses"
@@ -278,10 +294,6 @@ export function MyReportScreen() {
             ) : (
               <DiagnosisList items={diagnoses.shown} now={now} onOpen={openDiagnosisItem} />
             )}
-            <button type="button" onClick={newDiagnosis} className={NEW_BUTTON}>
-              새로 진단하기
-              <ChevronRight className="size-4" aria-hidden="true" />
-            </button>
           </ReportSection>
 
           <ReportSection
@@ -296,14 +308,10 @@ export function MyReportScreen() {
             ) : (
               <ContractList items={contracts.shown} now={now} onOpen={openContractItem} />
             )}
-            <button type="button" onClick={newContract} className={NEW_BUTTON}>
-              새 계약서 검토하기
-              <ChevronRight className="size-4" aria-hidden="true" />
-            </button>
           </ReportSection>
         </div>
 
-        {/* 웹 하단 탭에서 빠진 메뉴. 앱은 ≡ 사이드바에도 있다 */}
+        {/* 웹 하단 탭에서 빠진 메뉴와 개인정보 처리. 앱은 ≡ 사이드바에도 있다 */}
         <nav aria-labelledby="my-more" className="space-y-2">
           <h2 id="my-more" className="text-base font-extrabold text-ink-600">
             더 보기
@@ -321,34 +329,65 @@ export function MyReportScreen() {
                 </Link>
               </li>
             ))}
+            <li>
+              <details className="group">
+                <summary
+                  id="privacy"
+                  className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 text-[15px] font-bold text-foreground transition-colors hover:bg-secondary [&::-webkit-details-marker]:hidden"
+                >
+                  <ShieldCheck className="size-5 text-ink-400" aria-hidden="true" />
+                  <span className="flex-1">개인정보 처리</span>
+                  <ChevronDown
+                    className="size-4 text-ink-300 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <ul className="list-disc space-y-1 pr-4 pb-4 pl-12 text-sm text-ink-600">
+                  {PRIVACY_NOTES.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              </details>
+            </li>
           </ul>
         </nav>
 
-        <div className="space-y-4 border-t border-line pt-6">
-          <h2 className="text-base font-extrabold text-ink-600">계정과 개인정보</h2>
-          <DeleteMyData
-            onCleared={() => {
-              resetAll();
-              clearMyReports();
-            }}
-          />
-          <AccountSection onCleared={resetAll} onWithdrawn={() => clearMyReports()} />
-          <section
-            aria-labelledby="privacy"
-            className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm"
-          >
-            <h3 id="privacy" className="text-lg font-extrabold text-foreground">
-              개인정보 처리
-            </h3>
-            <ul className="list-disc space-y-1 pl-4 text-sm text-ink-600">
-              {PRIVACY_NOTES.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </section>
-        </div>
+        <MyAccountMenu onCleared={resetAll} onClearRecords={clearMyReports} />
       </div>
     </PageShell>
+  );
+}
+
+function QuickAction({
+  icon,
+  label,
+  hint,
+  onClick,
+  primary = false,
+}: {
+  icon: ReactNode;
+  label: string;
+  hint: string;
+  onClick: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex min-h-20 flex-col justify-between gap-2 rounded-2xl p-4 text-left transition-[background-color,transform] active:scale-[0.98]",
+        primary
+          ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+          : "border border-border bg-card text-foreground hover:border-brand-light",
+      )}
+    >
+      <span className={cn(!primary && "text-primary")}>{icon}</span>
+      <span>
+        <span className="block text-[15px] leading-tight font-extrabold">{label}</span>
+        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500")}>{hint}</span>
+      </span>
+    </button>
   );
 }
 

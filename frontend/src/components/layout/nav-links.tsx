@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -11,7 +12,10 @@ type NavLinksProps = {
   items: readonly Pick<NavItem, "href" | "label">[];
 };
 
-/** 헤더 메뉴 링크. 글자만 두고 현재 화면은 주황 글자로 강조하며 aria-current="page"를 붙인다. */
+/**
+ * 헤더 메뉴 링크. 알약 묶음(site-header) 안에 두고, 지금 화면 칸에는 흰 알약을 깔아 주황 글자로 강조한다.
+ * 메뉴를 옮기면 흰 알약이 다음 칸으로 미끄러진다. 현재 화면에는 aria-current="page"를 붙인다.
+ */
 export function NavLinks({ items }: NavLinksProps) {
   const pathname = usePathname() ?? "/";
   const { prompt } = useRequireLogin();
@@ -30,11 +34,19 @@ export function NavLinks({ items }: NavLinksProps) {
               if (prompt(item.href)) event.preventDefault();
             }}
             className={cn(
-              "inline-flex min-h-11 items-center px-2 text-[17px] font-bold whitespace-nowrap transition-colors",
-              active ? "text-primary" : "text-foreground hover:text-primary",
+              "relative inline-flex min-h-10 items-center rounded-full px-3.5 text-[15px] font-bold whitespace-nowrap transition-colors lg:px-4 lg:text-base",
+              active ? "text-primary" : "text-ink-600 hover:text-foreground",
             )}
           >
-            {item.label}
+            {active && (
+              <motion.span
+                layoutId="header-nav-pill"
+                transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-card shadow-[0_1px_2px_rgb(41_31_27/0.08),0_2px_8px_-2px_rgb(41_31_27/0.12)]"
+              />
+            )}
+            <span className="relative">{item.label}</span>
           </Link>
         );
       })}

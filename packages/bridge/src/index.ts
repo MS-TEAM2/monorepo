@@ -50,7 +50,7 @@ export type BridgeRequests = {
     result: { type: "success"; url: string } | { type: "cancel" | "dismiss" | "timeout" };
   };
   /**
-   * 문서 스캐너(iOS VisionKit · 안드로이드 ML Kit)로 계약서를 찍는다. 테두리를 찾아 반듯하게 펴 준다.
+   * 앱의 계약서 스캐너 화면(expo-camera)으로 계약서를 찍는다. A4 안내 테두리 안만 잘라 낸다.
    * 이미지는 JPEG base64 로 돌려준다. 취소하면 images 가 빈 배열이다. (bridgeVersion 3+)
    */
   scanDocument: {

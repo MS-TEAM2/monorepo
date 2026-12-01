@@ -9,6 +9,7 @@ import { LoginRequiredProvider } from "@/components/auth/login-required";
 import { BottomTabBar } from "@/components/layout/bottom-tab-bar";
 import { StartupProvider } from "@/components/screens/startup-provider";
 import { Toaster } from "@/components/ui/sonner";
+import { InteractionWarmup } from "@/components/layout/interaction-warmup";
 import { SiteHeader } from "@/components/ui/site-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { appModeScript } from "@/lib/app-mode";
@@ -75,6 +76,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </StartupProvider>
         </TooltipProvider>
         <Toaster />
+        <InteractionWarmup />
       </body>
     </html>
   );
