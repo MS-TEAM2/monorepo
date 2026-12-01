@@ -839,8 +839,46 @@ def test_apply_validation_error_does_not_echo_input(client, signed_in):
 # A19 계약 삭제
 
 
-def test_delete_contract_is_not_implemented_yet(client):
-    assert_stub(client.delete(DETAIL, headers=AUTH))
+@pytest.mark.parametrize(
+    ("finished", "status", "body"), [(True, 204, b""), (False, 202, b'{"status":"deleting"}')]
+)
+def test_delete_contract_returns_204_or_202(client, monkeypatch, finished, status, body):
+    calls = []
+    user_id = uuid.uuid4()
+
+    async def fake_delete(db, store, owner, contract_id):
+        calls.append((store, owner, contract_id))
+        return finished
+
+    async def fake_db():
+        yield object()
+
+    monkeypatch.setattr(service, "delete_contract", fake_delete)
+    app.dependency_overrides[get_db] = fake_db
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(user_id, uuid.uuid4())
+    try:
+        response = client.delete(DETAIL, headers=AUTH)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (response.status_code, response.content) == (status, body)
+    assert response.headers["Cache-Control"] == "no-store"
+    # lifespan에서 연 임시 원본 저장소로 로그인한 사용자의 계약만 지운다.
+    assert calls == [(app.state.temp_store, user_id, uuid.UUID(ID))]
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_delete_contract_passes_service_errors(client, signed_in, monkeypatch, status):
+    code = "not_found" if status == 404 else "service_unavailable"
+
+    async def fake_delete(db, store, owner, contract_id):
+        raise AppError(status, code, "가짜 서비스")
+
+    monkeypatch.setattr(service, "delete_contract", fake_delete)
+
+    response = client.delete(DETAIL, headers=AUTH)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
 
 
 # A32 계약 목록

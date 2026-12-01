@@ -1,4 +1,4 @@
-"""진단 업무 규칙. A09–A11 생성·목록·조회, A13 손익 다시 계산. A12 삭제는 SCRUM-157에서 채운다."""
+"""진단 업무 규칙. A09–A11 생성·목록·조회, A12 삭제, A13 손익 다시 계산."""
 
 import asyncio
 import base64
@@ -10,10 +10,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -129,13 +129,40 @@ class VerifiedSurvivalModel:
         return True
 
 
-def _not_implemented() -> NoReturn:
-    raise AppError(503, "service_unavailable", "진단 기능을 아직 사용할 수 없습니다")
+async def delete_diagnosis(db: AsyncSession, user_id: UUID, diagnosis_id: UUID) -> bool:
+    """A12. 진단을 삭제 요청으로 표시해 조회를 막고, 진단과 계산을 지운다.
 
-
-async def delete_diagnosis() -> NoReturn:
-    # 구현은 SCRUM-157에서 채운다.
-    _not_implemented()
+    본인 소유 + 삭제 요청 없음 + 만료 전을 한 쿼리로 확인하고 어긋나면 404다. 요청을 기록하지
+    못하면 503이다(테이블 정의서 10장 1단계). 지울 때 이 진단에 연결된 계약은 지우지 않고
+    `diagnosis_id`만 NULL이 되며(FK SET NULL), 처리 중인 연결 계약도 취소하지 않는다. 계산은
+    계약 반영 계산까지 FK CASCADE로 함께 지워진다. 모두 지웠으면 True(204), 남았으면
+    False(202)이며 남은 것은 정리 작업(SCRUM-158)이 이어서 지운다.
+    """
+    try:
+        requested = await db.scalar(
+            update(Diagnosis)
+            .where(Diagnosis.id == diagnosis_id, *_visible_to(user_id))
+            .values(deletion_requested_at=func.now())
+            .returning(Diagnosis.id)
+        )
+        if requested is None:
+            await db.rollback()
+        else:
+            await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+    if requested is None:
+        raise _not_found()
+    try:
+        await db.execute(delete(Diagnosis).where(Diagnosis.id == diagnosis_id))
+        await db.commit()
+        return True
+    except SQLAlchemyError:
+        # 요청은 이미 기록돼 조회가 막혔다. 남은 삭제는 정리 작업이 이어서 한다.
+        await db.rollback()
+        logger.warning("진단 삭제를 끝내지 못해 정리 작업에 넘긴다")
+        return False
 
 
 @dataclass(frozen=True)

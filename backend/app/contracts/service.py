@@ -1,7 +1,7 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
 A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226에서 구현했다.
-멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서 구현한다.
+A19 삭제는 SCRUM-157에서 구현했고, 멈춘 작업 처리는 SCRUM-144에서 구현한다.
 """
 
 import asyncio
@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, NoReturn, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
-from sqlalchemy import delete, func, null, select, update
+from sqlalchemy import delete, exists, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -297,8 +297,104 @@ async def create_contract(
     return ContractAcceptedResponse(id=contract_id, status="processing", step="ocr")
 
 
-async def delete_contract() -> NoReturn:
-    _not_implemented()
+async def delete_contract(
+    db: AsyncSession, store: TempFileStore, user_id: uuid.UUID, contract_id: uuid.UUID
+) -> bool:
+    """A19. 계약을 취소 중으로 바꿔 조회를 막고, 원본과 계약 기록을 지운다.
+
+    먼저 `canceling`으로 바꾼다(테이블 정의서 10장 1단계). 분석 작업은 `WHERE status =
+    'processing'`로 결과를 저장하므로 처리 중이던 분석은 결과를 버린다. 본인 소유 + 취소 중 아님
+    + 만료 전을 한 쿼리로 확인하고 어긋나면 404다. 요청을 기록하지 못하면 503이다. 모두 지웠으면
+    True(204), 남았으면 False(202)이며 남은 것은 정리 작업(SCRUM-158)이 이어서 지운다.
+    연결된 진단은 지우지 않는다.
+    """
+    now = datetime.now(UTC)
+    try:
+        requested = await db.scalar(
+            update(models.Contract)
+            .where(models.Contract.id == contract_id, *_visible_to(user_id))
+            .values(status="canceling", updated_at=now)
+            .returning(models.Contract.id)
+        )
+        if requested is None:
+            await db.rollback()
+        else:
+            await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+    if requested is None:
+        raise _not_found()
+    try:
+        finished = await purge_canceling_contracts(
+            db, store, models.Contract.id == contract_id, now=now
+        )
+        await db.commit()
+        return finished
+    except SQLAlchemyError:
+        # 요청은 이미 기록돼 조회가 막혔다. 남은 삭제는 정리 작업이 이어서 한다.
+        await db.rollback()
+        logger.warning("계약 삭제를 끝내지 못해 정리 작업에 넘긴다")
+        return False
+
+
+async def purge_canceling_contracts(
+    db: AsyncSession, store: TempFileStore, *conditions, now: datetime
+) -> bool:
+    """`conditions`에 맞는 취소 중 계약의 원본과 기록을 지운다. 모두 지웠으면 True.
+
+    A02·A19·A30이 함께 쓴다. 다시 불러도 안전하다. 원본을 지우는 동안에는 트랜잭션을 잡지
+    않는다. 파일 행은 Blob과 OCR 보관분을 모두 지운 뒤에만 지우고, 파일 행이 남은 계약은
+    RESTRICT 때문에 남긴다. OCR 보관분 삭제는 아직 OCR 클라이언트가 없어 정리 작업
+    (SCRUM-144·158)이 맡는다. 커밋은 부르는 쪽이 한다.
+    """
+    canceling = models.Contract.status == "canceling"
+    files = (
+        await db.execute(
+            select(
+                models.ContractFile.id,
+                models.ContractFile.blob_key,
+                models.ContractFile.ocr_started_at,
+                models.ContractFile.ocr_deleted_at,
+            )
+            .join(models.Contract, models.Contract.id == models.ContractFile.contract_id)
+            .where(canceling, *conditions)
+        )
+    ).all()
+    await db.rollback()
+
+    blob_deleted: list[uuid.UUID] = []
+    finished: list[uuid.UUID] = []
+    for file in files:
+        if file.blob_key is not None:
+            try:
+                await store.delete(file.blob_key)
+            except Exception:  # Blob·네트워크 오류. 취소(CancelledError)는 잡히지 않는다.
+                logger.warning("임시 원본 삭제 실패 file_id=%s", file.id)
+                continue
+            blob_deleted.append(file.id)
+        if file.ocr_started_at is None or file.ocr_deleted_at is not None:
+            finished.append(file.id)
+
+    if blob_deleted:
+        await db.execute(
+            update(models.ContractFile)
+            .where(models.ContractFile.id.in_(blob_deleted))
+            .values(blob_key=None, blob_deleted_at=now)
+        )
+    if finished:
+        await db.execute(delete(models.ContractFile).where(models.ContractFile.id.in_(finished)))
+    has_files = (
+        exists()
+        .where(models.ContractFile.contract_id == models.Contract.id)
+        .correlate(models.Contract)
+    )
+    # 조건·위험 결과·이 계약으로 만든 계산은 CASCADE로 함께 지워진다.
+    await db.execute(delete(models.Contract).where(canceling, *conditions, ~has_files))
+    remaining = await db.scalar(
+        select(func.count()).select_from(models.Contract).where(canceling, *conditions)
+    )
+    return remaining == 0
 
 
 # 계약 목록(A32)과 진단 연결(A33)은 SCRUM-195에서 구현한다.
