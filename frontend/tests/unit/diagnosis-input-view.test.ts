@@ -8,14 +8,14 @@ import { CATEGORIES, INITIAL_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data
 const neighborhood = NEIGHBORHOODS[0]!;
 const category = CATEGORIES[0]!;
 
-function render(hasSelection: boolean): string {
+function render(hasSelection: boolean, formState = INITIAL_FORM): string {
   return renderToStaticMarkup(
     createElement(DiagnosisInputView, {
       neighborhood,
       category,
       radiusM: 300,
       hasSelection,
-      formState: INITIAL_FORM,
+      formState,
       onChangeForm: () => {},
       onBackToMap: () => {},
       onPreviewResult: () => {},
@@ -56,6 +56,15 @@ describe("DiagnosisInputView 탐색 정보 단계", () => {
     expect(markup).not.toContain("영업");
     expect(markup).not.toContain("폐업");
     expect(markup).not.toContain("예시값");
+  });
+});
+
+describe("매장 면적 설명 (SCRUM-253)", () => {
+  it("면적을 넣어도 추천 면적 설명을 그대로 보여 준다", () => {
+    const description = `${category.label} 추천 ${category.areaRec[0]}~${category.areaRec[1]}㎡`;
+
+    expect(render(true)).toContain(description);
+    expect(render(true, { ...INITIAL_FORM, areaM2: "50" })).toContain(description);
   });
 });
 

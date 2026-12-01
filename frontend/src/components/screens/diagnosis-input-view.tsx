@@ -195,11 +195,8 @@ export function DiagnosisInputView({
                         </>
                       )
                     }
-                    description={
-                      areaPyeong
-                        ? undefined
-                        : `${category.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`
-                    }
+                    // 값을 넣어도 설명은 그대로 둔다 (SCRUM-253)
+                    description={`${category.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`}
                   />
                 )}
               </div>
