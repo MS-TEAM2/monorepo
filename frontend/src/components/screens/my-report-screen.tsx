@@ -265,7 +265,7 @@ export function MyReportScreen() {
   const contracts = previewRecords(reports.contracts);
 
   return (
-    <PageShell>
+    <PageShell appFooter>
       <div className="mx-auto w-full max-w-4xl space-y-5">
         <PageIntro title="마이페이지" description="창업 진단과 계약서 검토 결과를 30일 동안 모아 봐요." />
 
@@ -342,7 +342,7 @@ export function MyReportAllScreen({ kind }: { kind: "diagnoses" | "contracts" })
   const count = isDiagnoses ? reports.diagnoses.length : reports.contracts.length;
 
   return (
-    <PageShell>
+    <PageShell appFooter>
       <div className="mx-auto w-full max-w-xl space-y-4">
         <Link
           href={MY_REPORT_PATHS.home}

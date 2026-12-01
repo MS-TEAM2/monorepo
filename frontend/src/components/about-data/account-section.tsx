@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { getMe, logout, PROVIDER_LABEL, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
 import { useSessionStatus } from "@/lib/use-session";
+import { cn } from "@/lib/utils";
 
 /** 구글·카카오 연결 해제 방법 (스펙 R9). 공급자 토큰을 저장하지 않아 우리가 대신 해제하지 않는다 */
 export const UNLINK_GUIDE: readonly { provider: string; steps: string }[] = [
@@ -214,9 +215,13 @@ export function AccountSection({
                 type="button"
                 disabled={busy !== null}
                 onClick={() => setConfirming(true)}
-                className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-destructive-line bg-destructive-soft px-4 font-bold text-destructive transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                className={cn(
+                  "inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-destructive-line bg-destructive-soft px-4 font-bold text-destructive transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                  // 앱: 탈퇴는 눈에 띄지 않게 로그아웃 줄 오른쪽 끝의 작은 회색 글자로만 둔다
+                  "app:ml-auto app:min-h-11 app:self-end app:border-0 app:bg-transparent app:px-1 app:text-xs app:font-medium app:text-ink-400 app:underline app:underline-offset-2",
+                )}
               >
-                <UserX className="size-4" aria-hidden="true" />
+                <UserX className="size-4 app:hidden" aria-hidden="true" />
                 {busy === "withdraw" ? "탈퇴하는 중…" : "회원 탈퇴"}
               </button>
             </div>

@@ -40,10 +40,11 @@ import {
   opensSummary,
   type EntryDraft,
 } from "@/lib/entry-draft";
-import { MAP_HOME_EVENT } from "@/lib/app-mode";
+import { APP_MODE_ATTRIBUTE, MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
+import { mapPointToLatLng } from "@/lib/mock/startup/geo";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
@@ -82,6 +83,8 @@ export function ExploreScreen() {
   const [panelKey, setPanelKey] = useState(0);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
+  // 앱 GPS 버튼으로 찾은 위치. 바뀌면 지도가 확대하며 그곳으로 옮겨 간다
+  const [flyTo, setFlyTo] = useState<{ key: number; lat: number; lng: number } | null>(null);
   // `지도에서 선택`으로 조건을 비운 뒤에도 보던 동의 지도를 그대로 둔다
   const [viewNeighborhood, setViewNeighborhood] = useState<Neighborhood | null>(null);
   const layers = mapLayers({ applied: applied !== null, analyzed });
@@ -131,7 +134,7 @@ export function ExploreScreen() {
    * 매장·요약은 지금 보던 예시 동 데이터를 그대로 쓴다. 서울 밖이면 옮기지 않고 안내한다.
    * A04 를 부르지 못하면 이름은 그대로 두고 핀만 옮긴다.
    */
-  function placeAt(base: Neighborhood, pin: Point, address?: string, label?: string) {
+  function placeAt(base: Neighborhood, pin: Point, address?: string, label?: string, onPlaced?: () => void) {
     const request = ++regionRequest.current;
     setLocateError(null);
     void lookupRegion(base, pin, { address, label }).then((result) => {
@@ -146,6 +149,8 @@ export function ExploreScreen() {
           : // A04 를 부르지 못해도 고른 위치이므로 주소를 붙인다 (추천 상권 칩을 켜지 않는다)
             { ...base, pinAddress: address ?? fallbackPinAddress(base), pinLabel: label };
       changeRef.current({ neighborhood, pin }, "neighborhood");
+      // 핀을 옮기는 그리기와 같은 때에 알려야 지도가 순간 이동하지 않고 움직여 옮겨 간다
+      onPlaced?.();
     });
   }
 
@@ -224,7 +229,7 @@ export function ExploreScreen() {
     setPanelKey((n) => n + 1);
   }
 
-  // 앱 하단 탭 `홈`·위 왼쪽 로고: 조건은 두고 열린 분석창만 접어 지도 처음 화면을 보여 준다 (SCRUM-238)
+  // 앱 위 왼쪽 로고: 조건은 두고 열린 분석창만 접어 지도 처음 화면을 보여 준다 (SCRUM-238)
   useEffect(() => {
     const onHome = () => {
       setPicking(false);
@@ -241,8 +246,16 @@ export function ExploreScreen() {
     setPicking(false);
     void locateCurrent().then((result) => {
       setLocating(false);
-      if (result.kind === "found") placeAt(result.neighborhood, result.pin);
-      else setLocateError(locateMessage(result.kind));
+      if (result.kind !== "found") {
+        setLocateError(locateMessage(result.kind));
+        return;
+      }
+      // 앱: 보던 배율에서 확대하며 현재 위치로 옮겨 간다. 웹은 예전처럼 핀만 옮긴다
+      const inApp = document.documentElement.hasAttribute(APP_MODE_ATTRIBUTE);
+      const at = mapPointToLatLng(result.pin, { lat: result.neighborhood.lat, lng: result.neighborhood.lng });
+      placeAt(result.neighborhood, result.pin, undefined, undefined, () => {
+        if (inApp) setFlyTo((prev) => ({ key: (prev?.key ?? 0) + 1, lat: at.lat, lng: at.lng }));
+      });
     });
   }
 
@@ -269,6 +282,7 @@ export function ExploreScreen() {
         locating={locating}
         locateError={locateError}
         onDismissLocateError={() => setLocateError(null)}
+        flyTo={flyTo}
         // 상권 요약에서 보고 있던 업종으로 진단·계약서를 채운다 (업종을 여러 개 골랐을 때 SCRUM-212)
         onGoDiagnose={(category) => {
           s.setCategory(category);

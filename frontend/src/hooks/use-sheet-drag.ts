@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 
 /** 손가락이 이만큼(px) 움직여야 끌기로 본다. 덜 움직이면 탭(펼치기·접기 버튼)으로 둔다 */
 const DRAG_START = 6;
 /** 놓았을 때 이만큼(px) 넘게 끌었으면 펼치거나 접는다. 덜 끌었으면 원래 상태로 돌아간다 */
 const SNAP = 48;
-/** 놓은 뒤 제자리로 붙는 시간(ms) */
-const SNAP_MS = 220;
+/** 놓거나 손잡이를 눌렀을 때 제자리로 붙는 시간(ms) */
+const SNAP_MS = 300;
+/** 붙을 때 움직임. 처음엔 빠르고 끝에서 부드럽게 멈춘다 (iOS 시트와 비슷) */
+const SNAP_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 /** 앱 하단 분석창 높이를 담는 CSS 변수. 현위치 버튼이 이 값을 보고 창 오른쪽 위에 붙는다 */
 export const SHEET_HEIGHT_VAR = "--entry-sheet-h";
@@ -33,20 +35,33 @@ function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 창을 지금 높이에서 to 높이로 부드럽게 옮기고, 끝나면 인라인 높이를 지워 내용에 맞게 돌려 둔다 */
-function settle(el: HTMLElement, to: number, done?: () => void) {
+/** 진행 중인 settle 의 마무리 타이머. 새 움직임이 시작되면 앞의 것을 취소한다 */
+const settleTimers = new WeakMap<HTMLElement, number>();
+
+/**
+ * 창을 from 높이(없으면 지금 높이)에서 to 높이로 부드럽게 옮기고, 끝나면 인라인 높이를 지워 내용에 맞게 돌려 둔다.
+ * 높이를 먼저 고정하고 다음 프레임에 목표 높이를 주어 브라우저가 처음 프레임을 건너뛰지 않게 한다.
+ */
+function settle(el: HTMLElement, to: number, done?: () => void, from?: number) {
+  const pending = settleTimers.get(el);
+  if (pending !== undefined) window.clearTimeout(pending);
   const finish = () => {
+    settleTimers.delete(el);
     el.style.transition = "";
     el.style.height = "";
     done?.();
   };
-  if (reducedMotion() || Math.abs(el.offsetHeight - to) < 2) {
+  const start = from ?? el.offsetHeight;
+  if (reducedMotion() || Math.abs(start - to) < 2) {
     finish();
     return;
   }
-  el.style.transition = `height ${SNAP_MS}ms cubic-bezier(0.2, 0, 0, 1)`;
+  el.style.transition = "none";
+  el.style.height = `${start}px`;
+  void el.offsetHeight; // 시작 높이를 확정한다
+  el.style.transition = `height ${SNAP_MS}ms ${SNAP_EASING}`;
   el.style.height = `${to}px`;
-  window.setTimeout(finish, SNAP_MS);
+  settleTimers.set(el, window.setTimeout(finish, SNAP_MS + 20));
 }
 
 /** 인라인 높이를 잠깐 지우고 내용에 맞는 높이(최대 높이 안)를 잰다 */
@@ -83,28 +98,48 @@ export function useSheetDrag({
   /** 마지막으로 잰 접힌 창 높이. 펼친 창을 접을 때 이 높이까지 내린다 */
   const collapsedHeight = useRef(0);
   const collapsedRef = useRef(collapsed);
+  /** 마지막으로 그려진 창 높이. 손잡이를 눌러 펼치거나 접을 때 이 높이에서부터 움직인다 */
+  const lastHeight = useRef(0);
+  /** 끌기 중 높이 바꾸기를 한 프레임에 한 번만 하도록 모아 둔다 */
+  const frame = useRef<number | null>(null);
+  const pendingHeight = useRef<number | null>(null);
   const handlers = useRef({ onExpand, onCollapse });
   useEffect(() => {
     collapsedRef.current = collapsed;
     handlers.current = { onExpand, onCollapse };
   });
 
-  // 창 높이를 CSS 변수로 알리고, 접힌 높이를 기억한다
+  // 창 높이를 CSS 변수로 알리고, 접힌 높이를 기억한다.
+  // 변수는 문서 전체(<html>)가 아니라 창을 둔 화면 요소에만 넣는다. 끌 때마다 문서 전체 스타일을 다시 계산하면 끊긴다
   useEffect(() => {
     const el = sheetRef.current;
-    if (!enabled || !el) return;
-    const root = document.documentElement;
+    const host = el?.parentElement;
+    if (!enabled || !el || !host) return;
     const observer = new ResizeObserver(() => {
       const h = el.offsetHeight;
-      root.style.setProperty(SHEET_HEIGHT_VAR, `${h}px`);
+      lastHeight.current = h;
+      host.style.setProperty(SHEET_HEIGHT_VAR, `${h}px`);
       if (collapsedRef.current && !drag.current) collapsedHeight.current = h;
     });
     observer.observe(el);
     return () => {
       observer.disconnect();
-      root.style.removeProperty(SHEET_HEIGHT_VAR);
+      host.style.removeProperty(SHEET_HEIGHT_VAR);
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
     };
   }, [enabled]);
+
+  // 손잡이를 눌러(끌기 없이) 펼치거나 접으면 내용이 바뀐 높이로 바로 뛰지 않고 이전 높이에서부터 움직인다
+  const lastCollapsed = useRef(collapsed);
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    const changed = lastCollapsed.current !== collapsed;
+    lastCollapsed.current = collapsed;
+    if (!enabled || !el || !changed || drag.current || el.style.height !== "") return;
+    const from = lastHeight.current;
+    if (from <= 0) return;
+    settle(el, el.offsetHeight, undefined, from);
+  }, [collapsed, enabled]);
 
   function onPointerDown(e: ReactPointerEvent<HTMLElement>) {
     const el = sheetRef.current;
@@ -136,7 +171,13 @@ export function useSheetDrag({
     if (collapsedRef.current && dy > 0) handlers.current.onExpand();
     const max = parseFloat(getComputedStyle(el).maxHeight) || window.innerHeight;
     const min = collapsedHeight.current || d.startHeight;
-    el.style.height = `${Math.min(max, Math.max(min, d.startHeight + dy))}px`;
+    // 포인터 이벤트는 한 프레임에 여러 번 올 수 있어 마지막 값만 다음 프레임에 그린다
+    pendingHeight.current = Math.min(max, Math.max(min, d.startHeight + dy));
+    if (frame.current !== null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      if (pendingHeight.current !== null && drag.current) el.style.height = `${pendingHeight.current}px`;
+    });
   }
 
   function onPointerEnd(e: ReactPointerEvent<HTMLElement>) {
@@ -144,8 +185,14 @@ export function useSheetDrag({
     const el = sheetRef.current;
     if (!d || e.pointerId !== d.pointerId) return;
     drag.current = null;
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
+    }
     if (!d.moved || !el) return;
     suppressClick.current = true;
+    if (pendingHeight.current !== null) el.style.height = `${pendingHeight.current}px`;
+    pendingHeight.current = null;
 
     if (shouldStayOpen(d.startCollapsed, d.dy)) {
       if (collapsedRef.current) handlers.current.onExpand();

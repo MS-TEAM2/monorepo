@@ -7,7 +7,6 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
-import { AppMyMenu } from "@/components/layout/app-my-menu";
 import { useLogout } from "@/components/layout/header-account";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { Mascot } from "@/components/mascot";
@@ -39,7 +38,7 @@ import { cn } from "@/lib/utils";
 
 /** 지도 위 다른 떠 있는 버튼과 같은 높이(--ctrl-h)의 동그란 버튼 */
 const CIRCLE =
-  "inline-flex size-ctrl items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-float backdrop-blur-md transition-colors hover:text-primary";
+  "inline-flex size-ctrl items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-float backdrop-blur-md transition-colors hover:text-primary app:will-change-transform";
 /** 사이드바 메뉴 한 줄 */
 const MENU_ROW = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition-colors";
 /** 사이드바 안의 아이콘 버튼 */
@@ -103,14 +102,14 @@ export function AppSidebar() {
 
   return (
     <>
-      {/* 위 왼쪽: 앱 로고. 누르면 지도 처음 화면(하단 탭 `홈`과 같은 동작) */}
+      {/* 위 왼쪽: 앱 로고. 누르면 지도 처음 화면(열린 분석창을 접는다) */}
       <Link
         href="/"
         aria-label="전지적 창업시점 홈"
         onClick={() => {
           if (onMap) window.dispatchEvent(new Event(MAP_HOME_EVENT));
         }}
-        className="fixed top-edge-top left-edge z-40 hidden h-ctrl items-center gap-1.5 rounded-full border border-border bg-card/95 pr-3.5 pl-1.5 shadow-float backdrop-blur-md app:inline-flex"
+        className="fixed top-edge-top left-edge z-40 hidden h-ctrl items-center gap-1.5 rounded-full border border-border bg-card/95 pr-3.5 pl-1.5 shadow-float backdrop-blur-md app:inline-flex app:will-change-transform"
       >
         <Mascot className="size-8 shrink-0" />
         <span className="text-[15px] font-extrabold tracking-tight text-primary">전지적 창업시점</span>
@@ -132,7 +131,9 @@ export function AppSidebar() {
           side="right"
           hideClose
           aria-describedby={undefined}
-          className="w-[84%] max-w-80 gap-0 rounded-l-card border-border pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
+          // 열고 닫을 때 끊기지 않게: 기본 transition(모든 속성)과 미끄러짐 애니메이션이 겹치지 않도록 transition 을 끄고,
+          // 미리 GPU 층으로 올려 두며, 열 때는 iOS 시트처럼 감속하는 곡선을 쓴다
+          className="w-[84%] max-w-80 gap-0 rounded-l-card border-border pt-[var(--safe-top)] pb-[var(--safe-bottom)] transition-none will-change-transform [backface-visibility:hidden] data-[state=open]:duration-300 data-[state=open]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:duration-200 data-[state=closed]:ease-in"
         >
           {/* 오른쪽에서 나오므로 닫기(≡)는 여는 버튼과 같은 오른쪽에 둔다 */}
           <div className="flex items-center justify-between px-3 pt-3">
@@ -224,27 +225,25 @@ export function AppSidebar() {
                     </li>
                   );
                 })}
-                {/* 메뉴 맨 아래 마이페이지: 하단 탭 MY 와 같은 메뉴(로그인 또는 분석기록·로그아웃) */}
+                {/* 메뉴 맨 아래 마이페이지: 하단 탭 MY 와 같이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다 */}
                 <li>
-                  <AppMyMenu
-                    side="bottom"
-                    align="start"
-                    onBeforeAction={() => setOpen(false)}
-                    trigger={
-                      <button
-                        type="button"
-                        className={cn(
-                          MENU_ROW,
-                          isNavActive(pathname, MY_REPORT_PATHS.home)
-                            ? "bg-primary-soft font-extrabold text-primary"
-                            : "font-bold text-foreground hover:bg-secondary",
-                        )}
-                      >
-                        <UserRound className="size-[18px] text-ink-500" aria-hidden="true" />
-                        마이페이지
-                      </button>
-                    }
-                  />
+                  <Link
+                    href={MY_REPORT_PATHS.home}
+                    aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
+                    onClick={(event) => {
+                      setOpen(false);
+                      if (prompt(MY_REPORT_PATHS.home)) event.preventDefault();
+                    }}
+                    className={cn(
+                      MENU_ROW,
+                      isNavActive(pathname, MY_REPORT_PATHS.home)
+                        ? "bg-primary-soft font-extrabold text-primary"
+                        : "font-bold text-foreground hover:bg-secondary",
+                    )}
+                  >
+                    <UserRound className="size-[18px] text-ink-500" aria-hidden="true" />
+                    마이페이지
+                  </Link>
                 </li>
               </ul>
             </nav>

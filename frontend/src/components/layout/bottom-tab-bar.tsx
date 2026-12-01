@@ -1,14 +1,12 @@
 "use client";
 
-import { House, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
-import { AppMyMenu } from "@/components/layout/app-my-menu";
 import { NavIcon } from "@/components/layout/nav-icon";
-import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isNavActive, NAV_ITEMS, type NavItem } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -22,10 +20,10 @@ const TAB_ACTIVE = "font-bold text-primary";
  * 모바일 하단 탭바 (768px 미만). 엄지가 닿는 아래쪽에 주요 이동을 둔다.
  * 탭 높이 56px(h-14), 375px에서 탭 폭 약 62px이라 터치 영역 44×44px 이상이다.
  * 현재 탭은 색뿐 아니라 굵기와 위쪽 막대로도 구분한다.
- * 본문이 가려지지 않도록 레이아웃이 같은 높이(BOTTOM_TAB_BAR_SPACE)만큼 아래 여백을 둔다.
+ * 앱(웹뷰)에서는 본문이 가려지지 않도록 PageShell 이 탭바만큼 아래 여백을 둔다.
  *
  * 앱(웹뷰)에서는 가장자리 여백을 두고 지도 위에 떠 있는 둥근 바로 둔다 (SCRUM-238). 지도는 탭바 아래까지 깔린다.
- * 앱 탭은 웹과 따로 지도·진단·홈·계약서·MY 다섯 개다(AppTabs). 체크리스트·지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
+ * 앱 탭은 웹과 따로 지도·진단·계약서·MY 네 개다(AppTabs). 체크리스트·지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
  * 지도 화면의 하단 분석창은 이 탭바 뒤에 겹쳐 깔린다.
  * 앱인지는 `<html data-app>`(app: 변형)로 가려 첫 화면부터 앱 모양으로 그린다.
  */
@@ -40,6 +38,8 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
         "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
         "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
+        // 앱: 지도 위에 뜬 탭바를 자기 층에 따로 둔다 (지도가 움직일 때 아래 분석창과 함께 다시 그려지며 깜빡이지 않게)
+        "app:will-change-transform",
       )}
     >
       <ul className="grid auto-cols-fr grid-flow-col app:hidden">
@@ -92,66 +92,48 @@ const APP_TAB_ITEMS = {
 };
 
 /**
- * 앱(웹뷰) 하단 탭: 지도·진단·홈·계약서·MY (SCRUM-238 비교안). 웹에서는 그리지 않는다.
- * - 홈: 지도 초기 화면. 지도로 가서 열린 분석창을 접고 지도만 보여 준다(MAP_HOME_EVENT). 조건은 지우지 않는다.
- * - MY: 웹 헤더 계정 메뉴와 같은 메뉴(로그인 또는 마이페이지·로그아웃)를 탭바 위로 연다.
+ * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·MY. 웹에서는 그리지 않는다.
+ * - 지도: `/`(첫 화면)도 지도라서 함께 강조한다. 홈 탭은 뺐다(지도 탭과 겹친다).
+ * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useRequireLogin). 로그아웃은 마이페이지에 있다.
  */
 function AppTabs({ pathname }: { pathname: string }) {
   const { prompt } = useRequireLogin();
-  const onMap = pathname === "/" || isNavActive(pathname, "/explore");
 
-  function linkTab(item: NavItem) {
-    const active = isNavActive(pathname, item.href);
+  function linkTab(href: string, label: string, icon: ReactNode, active: boolean, ariaLabel?: string) {
     return (
-      <li key={item.href}>
+      <li key={href}>
         <Link
-          href={item.href}
+          href={href}
           aria-current={active ? "page" : undefined}
+          aria-label={ariaLabel}
           onClick={(event) => {
-            if (prompt(item.href)) event.preventDefault();
+            if (prompt(href)) event.preventDefault();
           }}
           className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
         >
-          <TabFace active={active} icon={<NavIcon name={item.icon} className="size-5" />} label={item.shortLabel} />
+          <TabFace active={active} icon={icon} label={label} />
         </Link>
       </li>
     );
   }
 
-  const homeActive = pathname === "/";
-  const myActive = isNavActive(pathname, MY_REPORT_PATHS.home);
+  function navTab(item: NavItem, active = isNavActive(pathname, item.href), label = item.shortLabel) {
+    return linkTab(item.href, label, <NavIcon name={item.icon} className="size-5" />, active);
+  }
 
   return (
     <ul className="hidden auto-cols-fr grid-flow-col app:grid">
-      {linkTab(APP_TAB_ITEMS.map)}
-      {linkTab(APP_TAB_ITEMS.diagnose)}
-      <li>
-        <Link
-          href="/"
-          aria-current={homeActive ? "page" : undefined}
-          aria-label="홈: 지도 처음 화면"
-          onClick={() => {
-            // 이미 지도 화면이면 화면을 새로 열지 않으므로, 열린 분석창을 접으라고 알린다
-            if (onMap) window.dispatchEvent(new Event(MAP_HOME_EVENT));
-          }}
-          className={cn(TAB, homeActive ? TAB_ACTIVE : TAB_IDLE)}
-        >
-          <TabFace active={homeActive} icon={<House className="size-5" aria-hidden="true" />} label="홈" />
-        </Link>
-      </li>
-      {linkTab(APP_TAB_ITEMS.contract)}
-      <li>
-        <AppMyMenu
-          trigger={
-            <button type="button" aria-label="MY: 마이페이지" className={cn(TAB, myActive ? TAB_ACTIVE : TAB_IDLE)}>
-              <TabFace active={myActive} icon={<UserRound className="size-5" aria-hidden="true" />} label="MY" />
-            </button>
-          }
-        />
-      </li>
+      {navTab(APP_TAB_ITEMS.map, pathname === "/" || isNavActive(pathname, APP_TAB_ITEMS.map.href))}
+      {/* 앱 탭은 4칸이라 폭이 넉넉해 `창업진단`으로 적는다 (웹 하단 탭은 `진단` 그대로) */}
+      {navTab(APP_TAB_ITEMS.diagnose, undefined, "창업진단")}
+      {navTab(APP_TAB_ITEMS.contract)}
+      {linkTab(
+        MY_REPORT_PATHS.home,
+        "MY",
+        <UserRound className="size-5" aria-hidden="true" />,
+        isNavActive(pathname, MY_REPORT_PATHS.home),
+        "MY: 마이페이지",
+      )}
     </ul>
   );
 }
-
-/** 하단 탭바 높이와 홈 바 영역만큼의 아래 여백. 탭바가 보이는 폭(앱은 모든 폭, 떠 있는 바의 여백 포함)에서 적용한다 */
-export const BOTTOM_TAB_BAR_SPACE = "pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0 app:pb-tabbar";
