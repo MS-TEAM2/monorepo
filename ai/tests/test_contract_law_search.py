@@ -202,3 +202,69 @@ def test_repr_and_logs_have_no_contract_text(caplog):
     contract = mask_pages([[f"1. {CONTRACT_MARK}"]])
     results = run(search_laws(contract, FakeEmbedder(), FakeLawSearcher()))
     assert CONTRACT_MARK not in f"{results!r} {caplog.text}"
+
+
+class SlowSearcher:
+    """늦게 끝나는 검색. 동시에 도는 수와 취소를 기록한다."""
+
+    def __init__(self, *, fail_on: str | None = None):
+        self.fail_on = fail_on
+        self.running = self.peak = self.started = self.cancelled = 0
+
+    async def search(self, text, vector, top):
+        self.started += 1
+        self.running += 1
+        self.peak = max(self.peak, self.running)
+        try:
+            if self.fail_on and self.fail_on in text:
+                raise RuntimeError
+            # 먼저 시작한 것이 늦게 끝나도 결과는 계약서 순서여야 한다
+            await asyncio.sleep(0.05 if text.startswith("1.") else 0.01)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        finally:
+            self.running -= 1
+        return [hit(number=text.split(".")[0])]
+
+
+def numbered(count):
+    return mask_pages([[f"{number}. 가상 약속" for number in range(1, count + 1)]])
+
+
+def test_searches_run_concurrently_up_to_limit_and_keep_order():
+    searcher = SlowSearcher()
+    results = run(search_laws(numbered(12), FakeEmbedder(), searcher))
+    assert searcher.peak == law_search.SEARCH_CONCURRENCY
+    assert [result.hits[0].article.article_no for result in results] == [
+        str(number) for number in range(1, 13)
+    ]
+
+
+def test_one_failure_cancels_running_searches_and_skips_the_rest():
+    searcher = SlowSearcher(fail_on="2.")
+    with pytest.raises(LawSearchError):
+        run(search_laws(numbered(30), FakeEmbedder(), searcher))
+    assert searcher.cancelled > 0
+    assert searcher.running == 0
+    assert searcher.started < 30
+
+
+def test_embedding_batches_run_concurrently_and_keep_order(monkeypatch):
+    monkeypatch.setattr(law_search, "EMBED_BATCH", 2)
+
+    class Embedder:
+        running = peak = 0
+
+        async def embed(self, texts):
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            await asyncio.sleep(0.05 if texts[0].startswith("1.") else 0.01)
+            self.running -= 1
+            return [[float(text.split(".")[0])] for text in texts]
+
+    embedder, searcher = Embedder(), FakeLawSearcher()
+    run(search_laws(numbered(12), embedder, searcher))
+    assert embedder.peak == law_search.EMBED_CONCURRENCY
+    sent = {text.split(".")[0]: vector for text, vector, _ in searcher.queries}
+    assert sent == {str(number): [float(number)] for number in range(1, 13)}

@@ -5,6 +5,9 @@ import pytest
 
 from ai_core.contract import extract, risk
 from ai_core.contract.extract_fake import FakeLlmClient
+from ai_core.contract.law_review import LawServices
+from ai_core.contract.law_search import LawArticle, LawHit
+from ai_core.contract.law_search_fake import FakeEmbedder, FakeLawSearcher
 from ai_core.contract.ocr import (
     ERROR_SERVICE_UNAVAILABLE,
     ERROR_UNREADABLE,
@@ -225,3 +228,87 @@ def test_delete_failure_is_reported_without_on_deleted():
     # 분석은 끝나지만 삭제를 알리지 않는다. BE 는 ocr_deleted_at 이 없으면 확인 단계로 넘기지 않는다
     assert result.error_code is None
     assert ("deleted", 0, "fake-1") not in events
+
+
+def law_services(llm_client, searcher=None):
+    hit = LawHit(
+        LawArticle("가상법", "1", "가상", "가상 본문", "2026-01-01", "https://x.invalid", ""), 1.0
+    )
+    return LawServices(FakeEmbedder(), searcher or FakeLawSearcher({"": [hit]}), llm_client)
+
+
+def law_llm(*lines):
+    items = [{"page": 1, "line": line, "laws": ["A1"]} for line in lines]
+    return FakeLlmClient(lambda system, user: json.dumps({"items": items}))
+
+
+def analyze_with_laws(services, **kwargs):
+    _, callbacks = recorder()
+    return asyncio.run(
+        analyze_contract(
+            FILES[:1],
+            client=FakeOcrClient(PAGES),
+            detector=FakeDetector(),
+            llm=kwargs.get("llm_client") or llm(**kwargs.get("llm_kwargs", {})),
+            laws=services,
+            **callbacks,
+        )
+    )
+
+
+def test_without_law_services_there_is_no_law_check():
+    _, callbacks = recorder()
+    result = asyncio.run(analyze(FILES[:1], callbacks=callbacks))
+    assert result.law_check is None
+
+
+def test_law_items_on_rule_lines_are_removed():
+    findings = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
+
+    result = analyze_with_laws(law_services(law_llm(1, 3)), llm_client=llm(findings=findings))
+
+    assert [finding.rule_id for finding in result.findings] == ["R02"]
+    assert result.law_check.status == "ok"
+    assert [item.line_no for item in result.law_check.items] == [1]
+
+
+def test_law_failure_keeps_terms_and_findings():
+    findings = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
+    broken = law_services(law_llm(), FakeLawSearcher(error=RuntimeError()))
+
+    result = analyze_with_laws(broken, llm_client=llm(findings=findings))
+
+    assert result.error_code is None
+    assert [finding.rule_id for finding in result.findings] == ["R02"]
+    assert (result.law_check.status, result.law_check.items) == ("failed", ())
+
+
+def test_law_check_runs_while_rule_analysis_is_still_running():
+    """법령 확인이 R01–R08 의 답을 기다리면 이 시험은 끝나지 않는다."""
+
+    async def scenario():
+        law_started = asyncio.Event()
+
+        class Waiting:
+            async def complete(self, system, user):
+                await asyncio.wait_for(law_started.wait(), 2)
+                key = "terms" if system == extract.SYSTEM_PROMPT else "findings"
+                return json.dumps({key: {} if key == "terms" else []})
+
+        class Marking(FakeEmbedder):
+            async def embed(self, texts):
+                law_started.set()
+                return await super().embed(texts)
+
+        _, callbacks = recorder()
+        services = LawServices(Marking(), FakeLawSearcher(), law_llm())
+        return await analyze_contract(
+            FILES[:1],
+            client=FakeOcrClient(PAGES),
+            detector=FakeDetector(),
+            llm=Waiting(),
+            laws=services,
+            **callbacks,
+        )
+
+    assert asyncio.run(scenario()).error_code is None

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 
@@ -10,6 +10,7 @@ import joblib
 import numpy as np
 
 from ai_core.contract.extract import ExtractionError, LlmClient, Term, extract_terms
+from ai_core.contract.law_review import AdditionalCheck, LawCheck, LawServices, check_laws
 from ai_core.contract.masking import MaskingError, mask_pages_with_detector
 from ai_core.contract.ocr import OcrClient, OcrDocument, OcrError, run_ocr
 from ai_core.contract.pii_detect import PiiDetector
@@ -69,6 +70,8 @@ class ContractAnalysis:
     error_code: str | None
     terms: dict[str, Term] = field(default_factory=dict, repr=False)  # 9개 조건 키를 모두 담음
     findings: list[Finding] = field(default_factory=list, repr=False)
+    # 법령 확인 (SCRUM-235). 법령 검색을 넘기지 않았거나 분석이 실패하면 None
+    law_check: LawCheck | None = field(default=None, repr=False)
 
     @classmethod
     def failed(cls, code: str) -> "ContractAnalysis":
@@ -85,6 +88,7 @@ async def analyze_contract(
     on_result_id: FileNotify,
     on_deleted: FileNotify,
     on_step: StepNotify,
+    laws: LawServices | None = None,
 ) -> ContractAnalysis:
     """계약서 파일 (media_type, 내용) 목록을 OCR → 마스킹 → 조건 추출·위험 특약 순으로 분석한다.
 
@@ -101,6 +105,10 @@ async def analyze_contract(
     한 파일이 실패하면 남은 파일은 시작하지 않는다. 시작된 파일의 보관분은 성공·실패·취소 모두
     `run_ocr` 가 지운다. 마스킹에 실패하면 LLM 에 보내지 않는다 (스펙 R6). 실패는 error_code 로
     돌려주고, 취소는 그대로 전달한다. 결과와 오류에는 계약서 원문을 로그로 남기지 않는다.
+
+    laws 를 넘기면 R01–R08 밖 조항의 법령 확인을 조건 추출·특약 분석과 동시에 실행한다.
+    법령 확인이 실패해도 분석은 성공이고 `law_check.status` 가 failed 다. R01–R08 이 찾은 줄은
+    추가 확인 항목에서 뺀다. 넘기지 않으면 `law_check` 는 None 이다.
     """
     documents: list[OcrDocument] = []
     for index, (media_type, data) in enumerate(files):
@@ -132,8 +140,21 @@ async def analyze_contract(
         async with asyncio.TaskGroup() as group:
             terms = group.create_task(extract_terms(masked, llm))
             findings = group.create_task(analyze_risks(masked, llm))
+            law_task = None if laws is None else group.create_task(check_laws(masked, laws))
     except ExceptionGroup as group_error:
         if group_error.subgroup((ExtractionError, RiskAnalysisError)) is None:
             raise
         return ContractAnalysis.failed(ERROR_ANALYSIS_FAILED)
-    return ContractAnalysis(error_code=None, terms=terms.result(), findings=findings.result())
+    law_check = None if law_task is None else _without(law_task.result(), findings.result())
+    return ContractAnalysis(
+        error_code=None, terms=terms.result(), findings=findings.result(), law_check=law_check
+    )
+
+
+def _without(check: LawCheck, findings: Sequence[Finding]) -> LawCheck:
+    """R01–R08 이 찾은 줄의 추가 확인 항목을 뺀다. 같은 줄의 다른 문제도 함께 빠진다."""
+    covered = {(finding.page_no, finding.line_no) for finding in findings}
+    items: tuple[AdditionalCheck, ...] = tuple(
+        item for item in check.items if (item.page_no, item.line_no) not in covered
+    )
+    return replace(check, items=items)

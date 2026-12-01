@@ -12,19 +12,25 @@
 - 오류·로그·repr 에는 계약서 내용을 넣지 않는다 (R10).
 """
 
+import asyncio
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from ai_core.contract.masking import MaskedContract
 
 logger = logging.getLogger(__name__)
 
-# 측정으로 정한 값이 아닌 임시값
+# 측정으로 확정한 값이 아닌 임시값
 TOP_K = 5
 EMBED_BATCH = 16
+# 동시에 보내는 요청 수. 크게 하면 빨라지지만 서비스의 요청 제한에 걸릴 수 있다.
+# 조항 120개 검색(Free 등급, 3회)이 1개씩은 24~25초, 5개는 6.4~8.1초, 10개는 3.5~4.0초,
+# 16개는 2.9~4.0초였다. 임베딩 동시 수는 따로 재지 않았다
+EMBED_CONCURRENCY = 4
+SEARCH_CONCURRENCY = 10
 MAX_CLAUSE_CHARS = 2000  # 이보다 길어지면 줄 경계에서 나눈다. 한 줄은 나누지 않는다
 
 ERROR_EMBEDDING = "embedding_failed"
@@ -131,6 +137,32 @@ def split_clauses(contract: MaskedContract) -> list[Clause]:
     return clauses
 
 
+async def _gather_limited[T](calls: Sequence[Coroutine[Any, Any, T]], limit: int) -> list[T]:
+    """최대 limit 개씩 동시에 실행하고 입력 순서대로 돌려준다.
+
+    하나가 LawSearchError 를 내면 나머지는 취소하고 그 오류를 낸다. 시작하지 않은 호출은
+    보내지 않는다.
+    """
+    slots = asyncio.Semaphore(limit)
+    started = [False] * len(calls)
+
+    async def run(index: int) -> T:
+        async with slots:
+            started[index] = True
+            return await calls[index]
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(run(index)) for index in range(len(calls))]
+    except* LawSearchError as failed:
+        raise failed.exceptions[0] from None
+    finally:
+        for call, was_started in zip(calls, started, strict=True):
+            if not was_started:
+                call.close()  # 실행하지 않은 코루틴의 경고를 막는다
+    return [task.result() for task in tasks]
+
+
 async def search_laws(
     contract: MaskedContract,
     embedder: Embedder,
@@ -146,9 +178,8 @@ async def search_laws(
     if not isinstance(contract, MaskedContract):
         raise TypeError("법령 검색은 MaskedContract 만 받습니다")
     clauses = split_clauses(contract)
-    vectors: list[list[float]] = []
-    for start in range(0, len(clauses), EMBED_BATCH):
-        batch = [clause.text for clause in clauses[start : start + EMBED_BATCH]]
+
+    async def embed(batch: list[str]) -> list[list[float]]:
         try:
             embedded = await embedder.embed(batch)
             if len(embedded) != len(batch):
@@ -156,15 +187,24 @@ async def search_laws(
         except Exception as error:  # 원인 메시지에 글이 섞일 수 있어 종류만 남기고 끊는다
             logger.error("조항 임베딩 실패 error=%s", type(error).__name__)
             raise LawSearchError(ERROR_EMBEDDING) from None
-        vectors.extend(embedded)
-    results = []
-    for clause, vector in zip(clauses, vectors, strict=True):
+        return embedded
+
+    async def search(clause: Clause, vector: list[float]) -> ClauseLaws:
         try:
             hits = await searcher.search(clause.text, vector, top)
         except Exception as error:
             logger.error("법령 검색 실패 error=%s", type(error).__name__)
             raise LawSearchError(ERROR_SEARCH) from None
-        results.append(ClauseLaws(clause, tuple(hits[:top])))
+        return ClauseLaws(clause, tuple(hits[:top]))
+
+    texts = [clause.text for clause in clauses]
+    batches = [texts[start : start + EMBED_BATCH] for start in range(0, len(texts), EMBED_BATCH)]
+    embedded = await _gather_limited([embed(batch) for batch in batches], EMBED_CONCURRENCY)
+    vectors = [vector for batch in embedded for vector in batch]
+    results = await _gather_limited(
+        [search(clause, vector) for clause, vector in zip(clauses, vectors, strict=True)],
+        SEARCH_CONCURRENCY,
+    )
     logger.info(
         "법령 검색 완료 clauses=%d with_hits=%d",
         len(results),
