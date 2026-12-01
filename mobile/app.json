@@ -7,23 +7,29 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#f8f7fc",
+    "backgroundColor": "#f3f5f8",
     "ios": {
       "bundleIdentifier": "com.axteam.service",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSCameraUsageDescription": "계약서를 촬영해 조건과 특약을 정리하는 데 카메라를 써요.",
+        "NSPhotoLibraryUsageDescription": "앨범에 있는 계약서 사진을 골라 올리는 데 사진 보관함을 써요.",
+        "NSLocationWhenInUseUsageDescription": "상권 지도에서 지금 있는 곳 주변 상권을 보여 주는 데 위치를 써요."
       }
     },
     "android": {
       "package": "com.axteam.service",
       "adaptiveIcon": {
-        "backgroundColor": "#f8f7fc",
+        "backgroundColor": "#f3f5f8",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": ["CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
     },
     "plugins": [
       [
@@ -32,7 +38,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#f8f7fc"
+          "backgroundColor": "#f3f5f8"
         }
       ],
       "expo-web-browser"

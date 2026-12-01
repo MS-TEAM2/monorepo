@@ -86,8 +86,10 @@ export function DiagnosisReportView({
             <dt className="text-sm text-ink-500">1년 생존추정</dt>
             {year1 ? (
               <>
-                <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">
-                  <CountUp value={year1.prob} />%
+                <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
+                  <span className="marker">
+                    <CountUp value={year1.prob} />%
+                  </span>
                 </dd>
                 <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(year1)}</dd>
               </>
@@ -102,7 +104,9 @@ export function DiagnosisReportView({
           </div>
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">손익분기 매출</dt>
-            <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">{formatMan(profit.bepSalesKrw)}</dd>
+            <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
+              <span className="marker">{formatMan(profit.bepSalesKrw)}</span>
+            </dd>
             <dd className="text-xs text-ink-400 tabular-nums">월세 {formatManAmount(sliderRentMan)} 기준</dd>
           </div>
         </dl>

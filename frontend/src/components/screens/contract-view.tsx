@@ -192,7 +192,7 @@ export function ContractView({
       <PageIntro
         eyebrow="계약서 검토"
         title={title}
-        description={contractStage === "upload" ? "사진이나 PDF로 올려 주세요" : headline}
+        description={contractStage === "upload" ? "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요." : headline}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
           <button
@@ -204,8 +204,6 @@ export function ContractView({
           </button>
         }
       />
-
-      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
 
       <StepProgress labels={CONTRACT_STAGE_LABELS} step={stageIndex} />
 
@@ -236,6 +234,9 @@ export function ContractView({
           />
         </section>
       )}
+
+      {/* 올리기가 이 화면의 주 행동이라 먼저 두고, 지난 기록은 그 아래에 둔다 */}
+      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
 
       {contractStage === "review" && (
         <>

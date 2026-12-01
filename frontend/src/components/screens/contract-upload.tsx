@@ -2,10 +2,9 @@
 
 import { Camera, Upload, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
-import { MascotTip } from "@/components/mascot";
 import { CheckCircle } from "@/components/screens/check-circle";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { createContract } from "@/lib/api/contracts";
@@ -96,11 +95,13 @@ export function ContractUpload({
   }, [linkId, attempt]);
 
   const allConsented = consents.every(Boolean);
-  const canPick = allConsented && !submitting;
+  const consentRef = useRef<HTMLDivElement>(null);
+  const [consentHint, setConsentHint] = useState(false);
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
     setConsents(next);
+    if (next.every(Boolean)) setConsentHint(false);
     setFailure(null);
   };
 
@@ -111,13 +112,20 @@ export function ContractUpload({
     setAcceptedId(null);
   };
 
+  const askConsent = () => {
+    setConsentHint(true);
+    consentRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    consentRef.current?.focus({ preventScroll: true });
+  };
+
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
   const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
-    if (picked.length === 0) return;
+    // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
+    if (picked.length === 0 || !allConsented) return;
     const result = addContractFiles(files, picked);
     changeFiles(result.files, result.error ?? "");
   };
@@ -158,33 +166,44 @@ export function ContractUpload({
         onUnlink={() => setUnlinkedId(linkId)}
       />
 
-      <MascotTip>서비스에 올린 원본은 분석이 끝나면 지워요. 아래 내용에 동의해야 올릴 수 있어요.</MascotTip>
-
-      <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
+      {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
+      <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+        <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
+        {consentHint && !allConsented && (
+          <p role="alert" className="mt-2 text-sm font-bold text-destructive-700">
+            필수 항목에 동의하면 바로 찍거나 고를 수 있어요.
+          </p>
+        )}
+      </div>
 
       <div className="space-y-2">
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-[1.4fr_1fr] gap-2">
           <FilePicker
-            icon={<Upload className="size-7" aria-hidden="true" />}
-            label="사진이나 PDF 고르기"
-            accept={ACCEPTED_TYPES}
-            multiple
-            disabled={!canPick}
+            primary
+            icon={<Camera className="size-6" aria-hidden="true" />}
+            label="카메라로 찍기"
+            hint="종이 계약서"
+            accept={CAMERA_TYPES}
+            capture
+            locked={!allConsented}
+            disabled={submitting}
+            onLocked={askConsent}
             onChange={pickFiles}
           />
           <FilePicker
-            icon={<Camera className="size-7" aria-hidden="true" />}
-            label="카메라로 찍기"
-            accept={CAMERA_TYPES}
-            capture
-            disabled={!canPick}
+            icon={<Upload className="size-6" aria-hidden="true" />}
+            label="파일 고르기"
+            hint="사진·PDF"
+            accept={ACCEPTED_TYPES}
+            multiple
+            locked={!allConsented}
+            disabled={submitting}
+            onLocked={askConsent}
             onChange={pickFiles}
           />
         </div>
-        <p className="text-right text-xs text-ink-500">
-          {allConsented ? "여러 장은 고른 순서가 쪽 순서예요." : "위 내용에 모두 동의하면 고를 수 있어요."}
-          <br />
-          JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
+        <p className="text-xs text-ink-500">
+          여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
         </p>
       </div>
 
@@ -251,9 +270,9 @@ export function ContractUpload({
         type="button"
         disabled={submitting}
         onClick={showExample}
-        className="min-h-12 w-full rounded-2xl border border-input bg-card font-bold text-ink-700 transition-colors hover:border-brand-light hover:text-brand disabled:cursor-not-allowed disabled:text-ink-300"
+        className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
       >
-        계약서가 없어요 · 예시 계약서로 해 보기
+        계약서가 없어요 · 예시 계약서로 둘러보기
       </button>
     </div>
   );
@@ -272,31 +291,40 @@ export function ContractConsentList({
   const all = checked.every(Boolean);
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold text-foreground">계약서 개인정보 처리 동의</h2>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(CONTRACT_CONSENTS.map(() => !all))}
-          className="min-h-11 px-1 text-sm font-bold text-primary hover:underline"
-        >
-          {all ? "모두 해제" : "모두 동의"}
-        </button>
+      <h2 className="text-base font-extrabold text-foreground">계약서 개인정보 처리 동의</h2>
+      <p className="text-sm text-ink-500">올린 원본은 분석이 끝나면 지워요.</p>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={all}
+        disabled={disabled}
+        onClick={() => onChange(CONTRACT_CONSENTS.map(() => !all))}
+        className={cn(
+          "flex min-h-14 w-full items-center gap-3 rounded-2xl border-2 px-4 text-left text-[15px] font-extrabold transition-colors",
+          all
+            ? "border-primary bg-primary-soft text-primary"
+            : "border-input bg-card text-foreground hover:border-brand-light",
+        )}
+      >
+        <CheckCircle checked={all} />
+        필수 항목 모두 동의하기
+      </button>
+      <div className="divide-y divide-line px-1">
+        {CONTRACT_CONSENTS.map((consent, index) => (
+          <ConsentRow
+            key={consent.id}
+            consent={consent}
+            checked={checked[index] ?? false}
+            disabled={disabled}
+            onChange={(value) =>
+              onChange(CONTRACT_CONSENTS.map((_, i) => (i === index ? value : (checked[i] ?? false))))
+            }
+          />
+        ))}
       </div>
-      {CONTRACT_CONSENTS.map((consent, index) => (
-        <ConsentRow
-          key={consent.id}
-          consent={consent}
-          checked={checked[index] ?? false}
-          disabled={disabled}
-          onChange={(value) => onChange(CONTRACT_CONSENTS.map((_, i) => (i === index ? value : (checked[i] ?? false))))}
-        />
-      ))}
-      <p className="text-sm leading-relaxed text-ink-600">{CONTRACT_CONSENT_REFUSAL}</p>
-      <p className="text-right text-xs text-ink-400">
-        로그인 때 받은 이용약관 동의와는 따로 받아요.
-        <br />
-        초안 · 법률 검토 전 · 버전 {CONTRACT_CONSENT_VERSION}
+      <p className="text-[13px] leading-relaxed text-ink-500">{CONTRACT_CONSENT_REFUSAL}</p>
+      <p className="text-xs text-ink-400">
+        로그인 때 받은 이용약관 동의와는 따로 받아요. 초안 · 법률 검토 전 · 버전 {CONTRACT_CONSENT_VERSION}
       </p>
     </div>
   );
@@ -314,13 +342,8 @@ function ConsentRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-2xl border transition-colors",
-        checked ? "border-brand-light bg-primary-soft" : "border-border bg-card",
-      )}
-    >
-      <label className="flex cursor-pointer items-start gap-3 rounded-2xl p-3.5 pb-1 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+    <div>
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl px-1 pt-3 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
         <input
           type="checkbox"
           checked={checked}
@@ -330,12 +353,14 @@ function ConsentRow({
         />
         <CheckCircle checked={checked} />
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-foreground">(필수) {consent.title}</span>
-          <span className="mt-0.5 block text-sm leading-relaxed text-ink-500">{consent.summary}</span>
+          <span className="block text-sm font-bold text-foreground">
+            <span className="text-primary">필수</span> {consent.title}
+          </span>
+          <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-500">{consent.summary}</span>
         </span>
       </label>
-      <details className="px-3.5 pb-1 pl-[3.25rem]">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-primary">
+      <details className="pb-1 pl-10">
+        <summary className="flex min-h-10 cursor-pointer items-center text-[13px] font-bold text-ink-500 underline underline-offset-2">
           자세히 보기
         </summary>
         <dl className="space-y-2 pb-3 text-sm">
@@ -439,37 +464,60 @@ export function ExampleOffer({ onShowExample }: { onShowExample: () => void }) {
 function FilePicker({
   icon,
   label,
+  hint,
   accept,
   multiple = false,
   capture = false,
+  primary = false,
+  locked,
   disabled,
+  onLocked,
   onChange,
 }: {
   icon: ReactNode;
   label: string;
+  hint: string;
   accept: readonly string[];
   multiple?: boolean;
   capture?: boolean;
+  /** 강조 버튼(카메라). 종이 계약서를 찍는 경우가 가장 많다 */
+  primary?: boolean;
+  /** 동의 전. 눌러도 파일 창을 열지 않고 onLocked 로 동의 칸을 안내한다 */
+  locked: boolean;
   disabled: boolean;
+  onLocked: () => void;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
     <label
+      onClick={(event) => {
+        if (!locked || disabled) return;
+        event.preventDefault();
+        onLocked();
+      }}
       className={cn(
-        "flex flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed p-5 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        disabled
-          ? "cursor-not-allowed border-line-strong bg-muted text-ink-300"
-          : "cursor-pointer border-brand-light bg-primary-soft text-brand hover:bg-brand-100",
+        "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+        disabled && "cursor-not-allowed opacity-60",
+        primary
+          ? locked
+            ? "bg-primary/55 text-primary-foreground"
+            : "bg-primary text-primary-foreground hover:bg-primary-hover"
+          : "border border-input bg-card text-foreground hover:border-brand-light",
+        !disabled && "cursor-pointer",
       )}
     >
       {icon}
-      <span className={cn("font-extrabold", disabled ? "text-ink-400" : "text-foreground")}>{label}</span>
+      <span>
+        <span className="block text-[15px] leading-tight font-extrabold">{label}</span>
+        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500")}>{hint}</span>
+      </span>
       <input
         type="file"
         accept={accept.join(",")}
         multiple={multiple}
         capture={capture ? "environment" : undefined}
-        disabled={disabled}
+        // 동의 전에는 입력을 막는다(R6). 라벨을 누르면 onLocked 가 동의 칸으로 안내한다
+        disabled={disabled || locked}
         onChange={onChange}
         className="sr-only"
       />

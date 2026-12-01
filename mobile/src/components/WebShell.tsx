@@ -97,7 +97,10 @@ export function WebShell({ url }: { url: string }) {
       setBuiltInZoomControls={false}
       overScrollMode="never"
       // <input type="file"> 업로드는 기본으로 된다. 웹 페이지가 기기 파일을 직접 읽는 것은 막는다.
+      // 계약서 촬영(capture)은 iOS 는 app.json 의 NSCameraUsageDescription, 안드로이드는 CAMERA 권한이 있어야 열린다.
       allowFileAccess={false}
+      // 상권 지도 `내 위치` 버튼(navigator.geolocation). 안드로이드 웹뷰는 기본으로 꺼져 있다
+      geolocationEnabled
       // 동영상을 전체 화면으로 강제하지 않고 페이지 안에서 재생
       mediaPlaybackRequiresUserAction={false}
       allowsInlineMediaPlayback

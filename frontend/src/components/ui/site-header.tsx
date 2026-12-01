@@ -21,16 +21,18 @@ type SiteHeaderProps = {
 export function SiteHeader({ navigation = [] }: SiteHeaderProps) {
   return (
     // 앱(웹뷰)에서는 지도를 화면 전체로 보이도록 헤더를 숨긴다. 계정 메뉴는 하단 탭으로 간다 (SCRUM-238)
-    <header className="sticky top-0 z-40 app:hidden border-b border-border bg-card/95 backdrop-blur-md">
-      <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 app:hidden border-b border-line bg-card/95 backdrop-blur-md">
+      <div className="flex h-14 w-full items-center md:h-16 justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-8 lg:gap-14">
           <Link
             href="/"
             aria-label="전지적 창업시점 홈"
             className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl"
           >
-            <Mascot className="size-10" />
-            <span className="text-[22px] font-extrabold tracking-tight text-primary">전지적 창업시점</span>
+            <Mascot className="size-8 md:size-9" />
+            <span className="text-[19px] font-extrabold tracking-[-0.04em] text-foreground md:text-xl">
+              전지적 창업시점
+            </span>
           </Link>
           {navigation.length > 0 && (
             <nav className="hidden items-center gap-2 md:flex lg:gap-6" aria-label="주요 메뉴">

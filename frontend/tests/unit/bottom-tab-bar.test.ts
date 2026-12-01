@@ -27,10 +27,11 @@ describe("BottomTabBar", () => {
     pathname.value = "/";
   });
 
-  it("웹에서는 메뉴 6개를 모두 보여 준다", () => {
+  it("웹 탭은 지도·진단·계약서·체크·MY 다섯 칸이다", () => {
     const markup = renderToStaticMarkup(createElement(BottomTabBar));
+    const hrefs = [...lists(markup).web.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
-    expect(lists(markup).web.match(/<a /g)).toHaveLength(6);
+    expect(hrefs).toEqual(["/explore", "/diagnose", "/contract", "/guide", "/saved"]);
     expect(markup).toContain("하단 메뉴");
   });
 

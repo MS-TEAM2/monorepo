@@ -12,7 +12,9 @@ import { PageShell } from "@/components/screens/page-shell";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useStartup } from "@/components/screens/startup-provider";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
+import { NavIcon } from "@/components/layout/nav-icon";
 import { PRIVACY_NOTES } from "@/lib/data-status";
+import { MORE_NAV_ITEMS } from "@/lib/navigation";
 import { CATEGORIES } from "@/lib/mock/startup/data";
 import {
   clearMyReports,
@@ -261,7 +263,7 @@ export function MyReportScreen() {
   return (
     <PageShell appFooter>
       <div className="mx-auto w-full max-w-4xl space-y-5">
-        <PageIntro title="마이페이지" description="창업 진단과 계약서 검토 결과를 30일 동안 모아 봐요." />
+        <PageIntro title="마이페이지" description="진단과 계약서 검토 결과는 30일 동안 보관돼요." />
 
         <div className="grid gap-4 lg:grid-cols-2">
           <ReportSection
@@ -300,6 +302,27 @@ export function MyReportScreen() {
             </button>
           </ReportSection>
         </div>
+
+        {/* 웹 하단 탭에서 빠진 메뉴. 앱은 ≡ 사이드바에도 있다 */}
+        <nav aria-labelledby="my-more" className="space-y-2">
+          <h2 id="my-more" className="text-base font-extrabold text-ink-600">
+            더 보기
+          </h2>
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-border bg-card">
+            {MORE_NAV_ITEMS.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="flex min-h-14 items-center gap-3 px-4 text-[15px] font-bold text-foreground transition-colors hover:bg-secondary"
+                >
+                  <NavIcon name={item.icon} className="size-5 text-ink-400" />
+                  <span className="flex-1">{item.label}</span>
+                  <ChevronRight className="size-4 text-ink-300" aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
         <div className="space-y-4 border-t border-line pt-6">
           <h2 className="text-base font-extrabold text-ink-600">계정과 개인정보</h2>

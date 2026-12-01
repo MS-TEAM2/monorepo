@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Eye, MapPin, MapPinOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, MapPin } from "lucide-react";
 import { useState } from "react";
 
-import { MascotTip } from "@/components/mascot";
+import { Mascot, MascotTip } from "@/components/mascot";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
@@ -122,20 +122,20 @@ export function DiagnosisInputView({
                   </span>
                 )}
               </h2>
-              <MascotTip mood={page === 0 ? "happy" : "default"}>
-                {needsMap ? "진단하려면 위치와 업종이 필요해요. 상권지도에서 먼저 골라 주세요." : current.tip}
-              </MascotTip>
+              {!needsMap && <MascotTip mood={page === 0 ? "happy" : "default"}>{current.tip}</MascotTip>}
             </div>
 
             {page === 0 && (
               <div className="space-y-5">
                 {needsMap ? (
-                  <div className="space-y-4 rounded-2xl border border-border bg-secondary p-5 text-center">
-                    <MapPinOff className="mx-auto size-8 text-brand" aria-hidden="true" />
-                    <div className="space-y-1">
-                      <p className="font-bold text-foreground">아직 고른 위치와 업종이 없어요</p>
-                      <p className="text-sm text-ink-500">
-                        상권지도에서 동과 업종을 고르면 여기로 돌아와 이어서 진단해요.
+                  <div className="space-y-5 py-4 text-center">
+                    <Mascot mood="thinking" className="mx-auto size-20" />
+                    <div className="space-y-1.5">
+                      <p className="text-lg font-extrabold text-foreground">어느 자리를 진단할까요?</p>
+                      <p className="text-[15px] text-ink-500">
+                        상권지도에서 동과 업종을 고르면
+                        <br />
+                        여기로 돌아와 월 비용부터 이어서 입력해요.
                       </p>
                     </div>
                     <button

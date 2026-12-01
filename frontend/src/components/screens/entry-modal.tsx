@@ -97,7 +97,7 @@ const STEPS: { id: StepId; label: string }[] = [
 const CHIP = "min-h-11 rounded-full border px-4 text-sm font-bold transition-colors";
 const CHIP_ON = "border-primary bg-primary text-primary-foreground";
 const CHIP_OFF =
-  "border-input bg-card text-ink-600 hover:border-brand-light app:border-line-strong app:bg-[#faf5f0] app:text-foreground";
+  "border-input bg-card text-ink-600 hover:border-brand-light app:border-line-strong app:bg-field app:text-foreground";
 /** 추천 상권 칩. 한 줄에 3개씩 두고 구·동을 두 줄로 보여 패널 너비를 채운다 */
 const AREA_CHIP = "min-h-11 min-w-0 rounded-2xl border px-2 py-1.5 text-center transition-colors";
 
@@ -116,7 +116,7 @@ const APP_PILL_TEXT = "app:text-[calc(13px/0.85)]";
  * 글자는 16px 그대로 둔다(그보다 작으면 iOS 가 입력할 때 화면을 확대한다)
  */
 const APP_SEARCH_INPUT =
-  "app:h-[calc(2.5rem/0.85)] app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0] app:text-[calc(16px/0.85)]";
+  "app:h-[calc(2.5rem/0.85)] app:min-h-0 app:rounded-full app:border-line-strong app:bg-field app:text-[calc(16px/0.85)]";
 
 /** SCRUM-191 시안의 단계 전환 움직임 (진단 입력과 같은 모양) */
 const STEP_MOTION =
@@ -638,7 +638,7 @@ function AreaSearchStep({
       </div>
     );
     const remember = (entry: RecentArea) => updateRecent(addRecentArea(loadRecentAreas(), entry));
-    const dialogInput = "app:h-12 app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0]";
+    const dialogInput = "app:h-12 app:min-h-0 app:rounded-full app:border-line-strong app:bg-field";
 
     return (
       <div className="space-y-2">
@@ -648,7 +648,7 @@ function AreaSearchStep({
             onClick={openSearch}
             aria-haspopup="dialog"
             className={cn(
-              "flex h-[calc(2.5rem/0.85)] min-w-0 items-center gap-1.5 rounded-full border border-line-strong bg-[#faf5f0] px-3.5 text-left text-[calc(14px/0.85)] font-bold text-ink-500",
+              "flex h-[calc(2.5rem/0.85)] min-w-0 items-center gap-1.5 rounded-full border border-line-strong bg-field px-3.5 text-left text-[calc(14px/0.85)] font-bold text-ink-500",
             )}
           >
             <Search className="size-[calc(1rem/0.85)] shrink-0 text-ink-400" aria-hidden="true" />
@@ -948,8 +948,8 @@ export function EntryModal({
                         active
                           ? "border-primary bg-primary-soft text-primary"
                           : values[e.id]
-                            ? "border-line-strong bg-[#faf5f0] text-foreground"
-                            : "border-line-strong bg-[#faf5f0] text-ink-500",
+                            ? "border-line-strong bg-field text-foreground"
+                            : "border-line-strong bg-field text-ink-500",
                       )}
                       key={e.id}
                     >
@@ -991,7 +991,7 @@ export function EntryModal({
                         }}
                         aria-label={`${e.label}: ${values[e.id] ?? "선택해 주세요"}`}
                         // 375px 에서 `관심상권: 연남동` 한 줄은 잘리므로 이름과 값을 두 줄로 둔다. 높이 44px(터치 영역)
-                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-[#faf5f0] px-2 transition-colors hover:bg-primary-soft"
+                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-field px-2 transition-colors hover:bg-primary-soft"
                       >
                         <span className="text-[11px] leading-tight text-ink-600">{CHIP_LABEL[e.id]}</span>
                         <span
@@ -1221,7 +1221,7 @@ export function EntryModal({
                         onClick={onReset}
                         aria-label="초기화"
                         title="초기화"
-                        className="inline-flex size-[calc(2rem/0.85)] shrink-0 items-center justify-center rounded-full border border-border bg-card text-ink-500 transition-colors app:border-line-strong app:bg-[#faf5f0] hover:border-brand-300 hover:text-primary"
+                        className="inline-flex size-[calc(2rem/0.85)] shrink-0 items-center justify-center rounded-full border border-border bg-card text-ink-500 transition-colors app:border-line-strong app:bg-field hover:border-brand-300 hover:text-primary"
                       >
                         <RotateCcw className="size-5" aria-hidden="true" />
                       </button>

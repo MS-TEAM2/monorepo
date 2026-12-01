@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
-import { isNavActive, NAV_ITEMS, type NavItem } from "@/lib/navigation";
+import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
@@ -18,7 +18,7 @@ const TAB_ACTIVE = "font-bold text-primary";
 
 /**
  * 모바일 하단 탭바 (768px 미만). 엄지가 닿는 아래쪽에 주요 이동을 둔다.
- * 탭 높이 56px(h-14), 375px에서 탭 폭 약 62px이라 터치 영역 44×44px 이상이다.
+ * 웹 탭은 지도·진단·계약서·체크·MY 다섯 칸이다. 375px에서 한 칸 75px, 높이 56px(h-14)라 터치 영역 44×44px 이상이다.
  * 현재 탭은 색뿐 아니라 굵기와 위쪽 막대로도 구분한다.
  * 앱(웹뷰)에서는 본문이 가려지지 않도록 PageShell 이 탭바만큼 아래 여백을 둔다.
  *
@@ -27,7 +27,7 @@ const TAB_ACTIVE = "font-bold text-primary";
  * 지도 화면의 하단 분석창은 이 탭바 뒤에 겹쳐 깔린다.
  * 앱인지는 `<html data-app>`(app: 변형)로 가려 첫 화면부터 앱 모양으로 그린다.
  */
-export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[] }) {
+export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavItem[] }) {
   const pathname = usePathname() ?? "/";
   const { prompt } = useRequireLogin();
 
@@ -37,7 +37,7 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
-        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
+        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(20_27_45/0.04),0_-2px_12px_rgb(20_27_45/0.06),0_2px_6px_rgb(20_27_45/0.09),0_10px_28px_rgb(20_27_45/0.16)] app:backdrop-blur-none",
         // 앱: 지도 위에 뜬 탭바를 자기 층에 따로 둔다 (지도가 움직일 때 아래 분석창과 함께 다시 그려지며 깜빡이지 않게)
         "app:will-change-transform",
       )}
@@ -68,6 +68,23 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
             </li>
           );
         })}
+        <li>
+          <Link
+            href={MY_REPORT_PATHS.home}
+            aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
+            aria-label="MY: 마이페이지"
+            onClick={(event) => {
+              if (prompt(MY_REPORT_PATHS.home)) event.preventDefault();
+            }}
+            className={cn(TAB, isNavActive(pathname, MY_REPORT_PATHS.home) ? TAB_ACTIVE : TAB_IDLE)}
+          >
+            {isNavActive(pathname, MY_REPORT_PATHS.home) && (
+              <span aria-hidden="true" className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary" />
+            )}
+            <UserRound className="size-5" aria-hidden="true" />
+            MY
+          </Link>
+        </li>
       </ul>
       <AppTabs pathname={pathname} />
     </nav>

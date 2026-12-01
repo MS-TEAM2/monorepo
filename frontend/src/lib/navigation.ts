@@ -26,6 +26,19 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /**
+ * 웹 모바일 하단 탭에 두는 메뉴: 지도·진단·계약서·체크리스트. 끝에 MY 탭이 붙는다(bottom-tab-bar).
+ * 6칸이면 375px에서 한 칸이 62px로 좁고 이름이 잘려, 자주 쓰지 않는 지원정책·데이터·한계는 MY 화면의 `더 보기`로 옮겼다.
+ */
+export const WEB_TAB_ITEMS: readonly NavItem[] = NAV_ITEMS.filter(
+  (item) => item.href !== "/policy" && item.href !== "/about-data",
+);
+
+/** 하단 탭에서 빠져 MY 화면 `더 보기`와 체크리스트 화면에서 들어가는 메뉴 */
+export const MORE_NAV_ITEMS: readonly NavItem[] = NAV_ITEMS.filter(
+  (item) => item.href === "/policy" || item.href === "/about-data",
+);
+
+/**
  * 상단 헤더 메뉴. 데이터·한계(S11)는 헤더에서 빼고 하단 탭과 `내 계정` 메뉴로 들어간다 (SCRUM-193).
  * 그 자리에는 로그인·계정 메뉴가 온다.
  */

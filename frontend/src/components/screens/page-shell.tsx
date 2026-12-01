@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { META } from "@/lib/mock/startup/data";
@@ -14,14 +15,19 @@ export function PageShell({ children, appFooter = false }: { children: ReactNode
       {children}
       <footer
         className={cn(
-          "mt-8 space-y-1 border-t border-line pt-4 text-center text-[13px] text-ink-400",
+          "mt-10 space-y-1 border-t border-line pt-4 text-[12px] leading-relaxed text-ink-400",
           !appFooter && "app:hidden",
         )}
       >
         <p>
-          전지적 창업시점 · 서울시 인허가({META.licenseDate}) 및 서울시 상권분석({META.commercialQuarter}) 참고 도구
+          서울시 인허가({META.licenseDate})와 서울시 상권분석({META.commercialQuarter}) 자료를 참고해 계산해요. 진단과
+          계약서 특약 분석은 투자 권유나 법률 자문이 아니에요.
         </p>
-        <p>화면의 상권·진단 수치는 예시 데이터예요. 결과와 계약서 특약 분석은 투자 권유나 법률 자문이 아닙니다.</p>
+        <p>
+          <Link href="/about-data" className="font-semibold text-ink-500 underline underline-offset-2">
+            자료 기준과 한계 보기
+          </Link>
+        </p>
       </footer>
     </main>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HEADER_NAV_ITEMS, isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
+import { HEADER_NAV_ITEMS, isAppTab, isNavActive, MORE_NAV_ITEMS, NAV_ITEMS, WEB_TAB_ITEMS } from "@/lib/navigation";
 
 describe("NAV_ITEMS", () => {
   it("Notion 화면 목록 경로와 팀 회의로 추가한 지원정책 경로를 순서대로 가진다", () => {
@@ -63,5 +63,12 @@ describe("isAppTab", () => {
       "체크",
       "지원정책",
     ]);
+  });
+});
+
+describe("WEB_TAB_ITEMS · MORE_NAV_ITEMS", () => {
+  it("웹 하단 탭은 네 메뉴만 두고, 지원정책·데이터·한계는 더 보기로 옮긴다", () => {
+    expect(WEB_TAB_ITEMS.map((item) => item.href)).toEqual(["/explore", "/diagnose", "/contract", "/guide"]);
+    expect(MORE_NAV_ITEMS.map((item) => item.href)).toEqual(["/policy", "/about-data"]);
   });
 });
