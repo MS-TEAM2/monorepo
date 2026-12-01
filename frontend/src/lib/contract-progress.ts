@@ -118,6 +118,10 @@ type PageVisibility = Pick<Document, "hidden" | "addEventListener" | "removeEven
 export type ContractPoller = {
   /** 사용자가 누른 `다시 확인`. 바로 조회하고 자동 조회를 다시 시작한다 */
   checkNow: () => void;
+  /** 계약을 삭제하는 동안 조회를 멈춘다. 보낸 조회는 취소하고 그 결과는 버린다 */
+  pause: () => void;
+  /** `pause` 를 푼다. 자동 조회를 멈춘 상태가 아니면 바로 한 번 조회한다 */
+  resume: () => void;
   stop: () => void;
 };
 
@@ -145,6 +149,7 @@ export function startContractPolling({
   let stopped = false;
   /** 자동 조회를 멈추고 사용자를 기다린다 */
   let waiting = false;
+  let paused = false;
   let request: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -155,7 +160,7 @@ export function startContractPolling({
 
   const schedule = (delay: number) => {
     clearTimeout(timer);
-    if (!page?.hidden) timer = setTimeout(poll, delay);
+    if (!paused && !page?.hidden) timer = setTimeout(poll, delay);
   };
 
   const stop = () => {
@@ -167,7 +172,7 @@ export function startContractPolling({
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || request) return;
+    if (stopped || paused || request) return;
     const controller = new AbortController();
     request = controller;
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -178,6 +183,8 @@ export function startContractPolling({
       result = { error };
     }
     clearTimeout(timeout);
+    // 일시 정지로 취소한 조회의 결과는 쓰지 않는다
+    if (request !== controller) return;
     request = null;
     if (stopped) return;
 
@@ -219,11 +226,23 @@ export function startContractPolling({
 
   return {
     checkNow: () => {
-      if (stopped || request) return;
+      if (stopped || paused || request) return;
       errors = 0;
       limitAt = Date.now() + POLL_LIMIT_MS;
       publish(null);
       void poll();
+    },
+    pause: () => {
+      paused = true;
+      clearTimeout(timer);
+      const current = request;
+      request = null;
+      current?.abort();
+    },
+    resume: () => {
+      if (stopped || !paused) return;
+      paused = false;
+      if (!waiting && !page?.hidden) void poll();
     },
     stop,
   };

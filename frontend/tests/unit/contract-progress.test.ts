@@ -50,7 +50,16 @@ const failed = (error_code: ContractErrorCode | null, original_deleted = true): 
   processing({ status: "failed", step: null, error_code, original_deleted });
 
 const view = (detail: ContractDetail, poll: PollState = IDLE_POLL) =>
-  renderToStaticMarkup(createElement(ContractAnalysisStatus, { detail, poll, onCheck: vi.fn(), onReupload: vi.fn() }));
+  renderToStaticMarkup(
+    createElement(ContractAnalysisStatus, {
+      detail,
+      poll,
+      onCheck: vi.fn(),
+      onReupload: vi.fn(),
+      onDeleteBusyChange: vi.fn(),
+      onDeleted: vi.fn(),
+    }),
+  );
 
 /** 글자들이 이 순서로 나오는지 */
 function expectInOrder(html: string, texts: string[]) {

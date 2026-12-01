@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import type { components } from "./schema";
+import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./users";
 
 /**
  * A15 POST /api/v1/contracts (Notion API 명세서 6장). 로그인 필요. 본문은 multipart 다.
@@ -57,3 +58,12 @@ export const linkContractDiagnosis = (contractId: string, body: ContractDiagnosi
     method: "PATCH",
     body,
   });
+
+/**
+ * A19 DELETE /api/v1/contracts/{contract_id}. 204 는 바로 끝남, 202 는 남은 정리를 정리 작업이 이어서 한다.
+ * 요청 뒤 조회(A16)는 404 이고, 이미 삭제 중이거나 만료·다른 사용자의 계약도 404 다. 연결된 진단은 지우지 않는다.
+ */
+export const deleteContract = async (contractId: string): Promise<DeletionOutcome> =>
+  deletionOutcome(
+    await apiRequest<DeletionResponse>(`/api/v1/contracts/${encodeURIComponent(contractId)}`, { method: "DELETE" }),
+  );

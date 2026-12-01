@@ -346,6 +346,8 @@ describe("S08 연결 상태별 화면", () => {
         onReupload: vi.fn(),
         onUploadNew: vi.fn(),
         onStartDiagnosis: vi.fn(),
+        onDeleteBusyChange: vi.fn(),
+        onDeleted: vi.fn(),
       }),
     );
 

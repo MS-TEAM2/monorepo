@@ -1,6 +1,10 @@
+"use client";
+
 import { CircleAlert } from "lucide-react";
+import { useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { ContractDeleteButton } from "@/components/screens/contract-delete";
 import { ContractAction, ContractFrame, ContractNotice } from "@/components/screens/contract-frame";
 import { ProgressSteps } from "@/components/screens/diagnosis-progress";
 import type { ContractDetail } from "@/lib/api/contracts";
@@ -13,12 +17,16 @@ import {
   type PollNotice,
   type PollState,
 } from "@/lib/contract-progress";
+import type { ContractDeleted } from "@/lib/contract-delete";
 
 export type AnalysisActions = {
   /** 자동 조회를 멈춘 뒤 사용자가 누른다 */
   onCheck: () => void;
   /** 같은 진단에 연결해 계약서를 다시 올리러 간다 */
   onReupload: (diagnosisId: string | null) => void;
+  /** 삭제(A19)를 확인하거나 요청하는 동안 상태 조회를 멈추게 한다 */
+  onDeleteBusyChange: (busy: boolean) => void;
+  onDeleted: (result: ContractDeleted) => void;
 };
 
 /** S07·S08 아직 분석 중이거나 분석에 실패한 계약 */
@@ -27,18 +35,33 @@ export function ContractAnalysisStatus({
   poll,
   onCheck,
   onReupload,
+  onDeleteBusyChange,
+  onDeleted,
 }: AnalysisActions & { detail: ContractDetail; poll: PollState }) {
   const failed = detail.status === "failed";
+  const [deleting, setDeleting] = useState(false);
   return (
     <ContractFrame title={failed ? "분석에 실패했어요" : "계약서를 분석하고 있어요"} step={0}>
       {isMockMode() && (
         <SampleDataNotice>예시 응답으로 보여 주는 분석 상태예요. 실제 분석이 아니에요.</SampleDataNotice>
       )}
-      {failed ? (
-        <AnalysisFailure detail={detail} onReupload={onReupload} />
-      ) : (
-        <AnalysisProgress step={detail.step} poll={poll} onCheck={onCheck} />
-      )}
+      {/* 삭제하는 동안 `다시 확인`·`다시 올리기`를 막는다 */}
+      <fieldset disabled={deleting} className="min-w-0 space-y-4 disabled:opacity-60">
+        {failed ? (
+          <AnalysisFailure detail={detail} onReupload={onReupload} />
+        ) : (
+          <AnalysisProgress step={detail.step} poll={poll} onCheck={onCheck} />
+        )}
+      </fieldset>
+      <ContractDeleteButton
+        contractId={detail.id}
+        status={detail.status}
+        onBusyChange={(busy) => {
+          setDeleting(busy);
+          onDeleteBusyChange(busy);
+        }}
+        onDeleted={onDeleted}
+      />
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>
     </ContractFrame>
   );
