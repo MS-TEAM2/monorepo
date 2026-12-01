@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 let appMounted = false;
 
 /**
- * 화면을 옮길 때마다 새로 그려지는 틀(template). 이전 화면은 바로 사라지고 새 화면이 부드럽게 나타난다(globals.css `data-page-enter`).
+ * 화면을 옮길 때마다 새로 그려지는 틀(template). 이전 화면은 바로 사라지고 새 화면이 반쯤 보이는 상태에서 짧게 선명해진다(globals.css `data-page-enter`).
  *
  * 브라우저 화면 전환(View Transitions)은 쓰지 않는다. iOS 웹뷰(WebKit)는 전환 중에도 새 화면을 이전 화면 스냅샷 아래에 그대로 그려
  * 이전 화면이 사라지는 동안 두 화면이 겹쳐 보였다. 이전 화면을 남기지 않으므로 어느 엔진에서도 겹치지 않는다.

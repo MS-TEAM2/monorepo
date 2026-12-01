@@ -6,15 +6,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { useRequireLogin } from "@/components/auth/login-required";
 import { NavIcon } from "@/components/layout/nav-icon";
+import { useInstantTab } from "@/components/layout/use-instant-tab";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
 const TAB =
-  "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs transition-[color,transform] active:scale-95";
+  "relative flex h-14 w-full touch-manipulation flex-col items-center justify-center gap-0.5 text-xs transition-[color,transform] active:scale-95";
 const TAB_IDLE = "font-medium text-muted-foreground";
 const TAB_ACTIVE = "font-bold text-primary";
 
@@ -31,7 +31,9 @@ const TAB_ACTIVE = "font-bold text-primary";
  */
 export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavItem[] }) {
   const pathname = usePathname() ?? "/";
-  const { prompt } = useRequireLogin();
+  // 누르는 순간 이동하고 누른 탭을 먼저 강조한다(로그인 안내가 필요한 탭은 click 에서 안내 창을 띄운다)
+  const tab = useInstantTab();
+  const myActive = tab.isActive(MY_REPORT_PATHS.home, isNavActive(pathname, MY_REPORT_PATHS.home));
 
   return (
     <nav
@@ -47,16 +49,13 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
     >
       <ul className="grid auto-cols-fr grid-flow-col app:hidden">
         {items.map((item) => {
-          const active = isNavActive(pathname, item.href);
+          const active = tab.isActive(item.href, isNavActive(pathname, item.href));
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
-                onClick={(event) => {
-                  if (prompt(item.href)) event.preventDefault();
-                }}
+                {...tab.handlers(item.href)}
                 className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
               >
                 {active && (
@@ -77,14 +76,12 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
         <li>
           <Link
             href={MY_REPORT_PATHS.home}
-            aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
+            aria-current={myActive ? "page" : undefined}
             aria-label="MY: 마이페이지"
-            onClick={(event) => {
-              if (prompt(MY_REPORT_PATHS.home)) event.preventDefault();
-            }}
-            className={cn(TAB, isNavActive(pathname, MY_REPORT_PATHS.home) ? TAB_ACTIVE : TAB_IDLE)}
+            {...tab.handlers(MY_REPORT_PATHS.home)}
+            className={cn(TAB, myActive ? TAB_ACTIVE : TAB_IDLE)}
           >
-            {isNavActive(pathname, MY_REPORT_PATHS.home) && (
+            {myActive && (
               <motion.span
                 layoutId="web-tab-indicator"
                 transition={{ type: "spring", stiffness: 500, damping: 38 }}
@@ -97,7 +94,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
           </Link>
         </li>
       </ul>
-      <AppTabs pathname={pathname} />
+      <AppTabs pathname={pathname} tab={tab} />
     </nav>
   );
 }
@@ -131,21 +128,18 @@ const APP_TAB_ITEMS = {
  * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·체크·MY. 웹에서는 그리지 않는다.
  * - 체크: 체크리스트(/guide). 계약서 오른쪽, MY 왼쪽에 둔다.
  * - 지도: `/`(첫 화면)도 지도라서 함께 강조한다. 홈 탭은 뺐다(지도 탭과 겹친다).
- * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useRequireLogin). 로그아웃은 마이페이지에 있다.
+ * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useInstantTab → useRequireLogin). 로그아웃은 마이페이지에 있다.
  */
-function AppTabs({ pathname }: { pathname: string }) {
-  const { prompt } = useRequireLogin();
-
-  function linkTab(href: string, label: string, icon: ReactNode, active: boolean, ariaLabel?: string) {
+function AppTabs({ pathname, tab }: { pathname: string; tab: ReturnType<typeof useInstantTab> }) {
+  function linkTab(href: string, label: string, icon: ReactNode, current: boolean, ariaLabel?: string) {
+    const active = tab.isActive(href, current);
     return (
       <li key={href}>
         <Link
           href={href}
           aria-current={active ? "page" : undefined}
           aria-label={ariaLabel}
-          onClick={(event) => {
-            if (prompt(href)) event.preventDefault();
-          }}
+          {...tab.handlers(href)}
           className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
         >
           <TabFace active={active} icon={icon} label={label} />

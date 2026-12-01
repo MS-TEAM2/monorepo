@@ -428,14 +428,15 @@ html {
 /*
  * 화면 전환 (app/template.tsx). 이전 화면은 바로 사라지고 새 화면이 투명도만으로 나타난다.
  * 두 화면이 한 순간도 함께 그려지지 않으므로 겹쳐 보이지 않는다.
+ * 누르자마자 새 화면이 보이도록 반쯤 보이는 상태에서 짧게(160ms) 선명해진다. 0 에서 시작하면 그만큼 늦게 바뀐 것처럼 느껴진다.
  * fill-mode 를 backwards 로 두어 끝난 뒤에는 아무 값도 남기지 않는다(쌓임 맥락이 남아 fixed 요소의 층이 바뀌지 않게).
  */
 [data-page-enter] {
-  animation: page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: page-enter 160ms ease-out backwards;
 }
 @keyframes page-enter {
   from {
-    opacity: 0;
+    opacity: 0.5;
   }
 }
 @media (prefers-reduced-motion: reduce) {
