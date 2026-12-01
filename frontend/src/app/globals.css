@@ -243,6 +243,32 @@
     @apply outline-2 outline-offset-2 outline-ring;
   }
 
+  /* Tailwind v4는 버튼 커서를 기본(default)으로 둔다. 누를 수 있는 요소는 모두 손가락 커서로 보인다.
+     base 레이어라서 cursor-default, disabled:cursor-not-allowed 같은 유틸리티 클래스가 항상 이긴다 */
+  :where(
+    button,
+    [role="button"],
+    [role="tab"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="menuitem"],
+    [role="option"],
+    summary,
+    select,
+    input:is(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="file"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"]
+    )
+  ):not(:disabled, [aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
   /* 얇고 둥근 스크롤바 (Safari, 구형 Chrome). 페이지와 안쪽 스크롤 영역 모두에 적용한다 */
   ::-webkit-scrollbar {
     width: 6px;
