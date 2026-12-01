@@ -3,7 +3,8 @@
 import { ChevronLeft, ChevronRight, Eye, MapPin } from "lucide-react";
 import { useState } from "react";
 
-import { Mascot, MascotTip } from "@/components/mascot";
+import { StreetScene } from "@/components/illustrations";
+import { MascotTip } from "@/components/mascot";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
@@ -129,7 +130,7 @@ export function DiagnosisInputView({
               <div className="space-y-5">
                 {needsMap ? (
                   <div className="space-y-5 py-4 text-center">
-                    <Mascot mood="thinking" className="mx-auto size-20" />
+                    <StreetScene className="mx-auto max-w-xs" />
                     <div className="space-y-1.5">
                       <p className="text-lg font-extrabold text-foreground">어느 자리를 진단할까요?</p>
                       <p className="text-[15px] text-ink-500">

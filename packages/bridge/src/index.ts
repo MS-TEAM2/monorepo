@@ -10,7 +10,10 @@
  */
 
 /** 앱과 웹이 서로 다른 버전일 때(앱은 스토어 심사로 늦게 배포된다) 기능 지원 여부를 판단하는 번호. */
-export const BRIDGE_VERSION = 2;
+export const BRIDGE_VERSION = 3;
+
+/** 이 번호부터 scanDocument·haptic 을 지원한다 */
+export const NATIVE_SCAN_BRIDGE_VERSION = 3;
 
 /** 앱이 웹뷰 User-Agent 끝에 붙이는 이름. 예: "... AXApp/0.1.0" */
 export const APP_USER_AGENT_NAME = "AXApp";
@@ -46,7 +49,26 @@ export type BridgeRequests = {
     payload: { url: string; returnUrl: string; timeoutMs: number };
     result: { type: "success"; url: string } | { type: "cancel" | "dismiss" | "timeout" };
   };
+  /**
+   * 문서 스캐너(iOS VisionKit · 안드로이드 ML Kit)로 계약서를 찍는다. 테두리를 찾아 반듯하게 펴 준다.
+   * 이미지는 JPEG base64 로 돌려준다. 취소하면 images 가 빈 배열이다. (bridgeVersion 3+)
+   */
+  scanDocument: {
+    payload: { maxPages: number; quality: number };
+    result: { images: string[] };
+  };
+  /** 짧은 진동. 단계 완료·오류 같은 순간에만 쓴다. (bridgeVersion 3+) */
+  haptic: {
+    payload: { style: HapticStyle };
+    result: { done: boolean };
+  };
 };
+
+export const HAPTIC_STYLES = ["light", "medium", "success", "warning", "error"] as const;
+export type HapticStyle = (typeof HAPTIC_STYLES)[number];
+
+/** 스캔 한 번에 받을 수 있는 최대 쪽수. 계약서 업로드 최대 쪽수(10)와 같다 */
+export const SCAN_MAX_PAGES = 10;
 
 export type BridgeRequestType = keyof BridgeRequests;
 
@@ -56,7 +78,13 @@ export type WebToAppMessage = {
 
 export type AppToWebMessage = { id: string; ok: true; result: unknown } | { id: string; ok: false; error: string };
 
-const REQUEST_TYPES: readonly BridgeRequestType[] = ["share", "openExternal", "openAuthSession"];
+const REQUEST_TYPES: readonly BridgeRequestType[] = [
+  "share",
+  "openExternal",
+  "openAuthSession",
+  "scanDocument",
+  "haptic",
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -82,6 +110,17 @@ function isValidPayload(type: BridgeRequestType, payload: unknown): boolean {
         payload.timeoutMs > 0 &&
         payload.timeoutMs <= 5 * 60_000
       );
+    case "scanDocument":
+      return (
+        Number.isSafeInteger(payload.maxPages) &&
+        (payload.maxPages as number) >= 1 &&
+        (payload.maxPages as number) <= SCAN_MAX_PAGES &&
+        typeof payload.quality === "number" &&
+        payload.quality >= 10 &&
+        payload.quality <= 100
+      );
+    case "haptic":
+      return typeof payload.style === "string" && (HAPTIC_STYLES as readonly string[]).includes(payload.style);
   }
 }
 

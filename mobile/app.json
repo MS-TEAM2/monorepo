@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#f3f5f8",
+    "backgroundColor": "#fbf9f7",
     "ios": {
       "bundleIdentifier": "com.axteam.service",
       "supportsTablet": false,
@@ -23,7 +23,7 @@
     "android": {
       "package": "com.axteam.service",
       "adaptiveIcon": {
-        "backgroundColor": "#f3f5f8",
+        "backgroundColor": "#fbf9f7",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -38,7 +38,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#f3f5f8"
+          "backgroundColor": "#fbf9f7"
         }
       ],
       "expo-web-browser"

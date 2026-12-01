@@ -1,11 +1,14 @@
 "use client";
 
-import { Camera, Upload, X } from "lucide-react";
+import { Camera, FileText, ScanLine, Upload, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
+import { ContractScan } from "@/components/illustrations";
 import { CheckCircle } from "@/components/screens/check-circle";
+import { useAppInfo } from "@/hooks/use-app-info";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
@@ -32,6 +35,7 @@ import {
   type UploadFailure,
 } from "@/lib/contract-upload";
 import { formatMan } from "@/lib/mock/startup/calc";
+import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { contractReviewHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -97,11 +101,16 @@ export function ContractUpload({
   const allConsented = consents.every(Boolean);
   const consentRef = useRef<HTMLDivElement>(null);
   const [consentHint, setConsentHint] = useState(false);
+  const canScan = supportsNativeScan(useAppInfo());
+  const [scanning, setScanning] = useState(false);
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
     setConsents(next);
-    if (next.every(Boolean)) setConsentHint(false);
+    if (next.every(Boolean)) {
+      setConsentHint(false);
+      if (!allConsented) haptic("light");
+    }
     setFailure(null);
   };
 
@@ -114,6 +123,7 @@ export function ContractUpload({
 
   const askConsent = () => {
     setConsentHint(true);
+    haptic("warning");
     consentRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     consentRef.current?.focus({ preventScroll: true });
   };
@@ -126,8 +136,27 @@ export function ContractUpload({
     event.target.value = "";
     // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
     if (picked.length === 0 || !allConsented) return;
+    addPicked(picked);
+  };
+
+  const addPicked = (picked: File[]) => {
     const result = addContractFiles(files, picked);
     changeFiles(result.files, result.error ?? "");
+    haptic(result.error ? "error" : "light");
+  };
+
+  /** 앱 문서 스캐너. 테두리를 찾아 반듯하게 펴 주므로 글자 인식이 더 잘 된다 */
+  const scan = async () => {
+    if (!allConsented) return askConsent();
+    setScanning(true);
+    try {
+      const scanned = await scanContractPages(10 - files.length);
+      if (scanned.length > 0) addPicked(scanned);
+    } catch {
+      setFileError("스캐너를 열지 못했어요. 아래 `파일 고르기`로 사진을 골라 주세요.");
+    } finally {
+      setScanning(false);
+    }
   };
 
   const submit = async () => {
@@ -139,6 +168,7 @@ export function ContractUpload({
         buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: linkId }),
       );
       onAccepted?.({ files, diagnosisId: linkId, contractId: id });
+      haptic("success");
       setFiles([]);
       setAcceptedId(id);
     } catch (error) {
@@ -166,6 +196,21 @@ export function ContractUpload({
         onUnlink={() => setUnlinkedId(linkId)}
       />
 
+      {/* 올리면 무엇이 되는지 먼저 보여 준다. 실제 순서라 번호를 붙인다 */}
+      <div className="flex items-center gap-4 rounded-2xl bg-brand-50 p-4">
+        <ContractScan className="w-24 shrink-0" />
+        <ol className="space-y-1.5 text-sm text-ink-700">
+          {["계약서를 찍거나 골라요", "보증금·월세·특약을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
+            <li key={text} className="flex items-center gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-extrabold text-primary-foreground">
+                {i + 1}
+              </span>
+              {text}
+            </li>
+          ))}
+        </ol>
+      </div>
+
       {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
       <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
         <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
@@ -178,18 +223,39 @@ export function ContractUpload({
 
       <div className="space-y-2">
         <div className="grid grid-cols-[1.4fr_1fr] gap-2">
-          <FilePicker
-            primary
-            icon={<Camera className="size-6" aria-hidden="true" />}
-            label="카메라로 찍기"
-            hint="종이 계약서"
-            accept={CAMERA_TYPES}
-            capture
-            locked={!allConsented}
-            disabled={submitting}
-            onLocked={askConsent}
-            onChange={pickFiles}
-          />
+          {canScan ? (
+            <button
+              type="button"
+              onClick={scan}
+              disabled={submitting || scanning}
+              aria-disabled={!allConsented || undefined}
+              className={cn(
+                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                allConsented ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
+              )}
+            >
+              <ScanLine className="size-6" aria-hidden="true" />
+              <span>
+                <span className="block text-[15px] leading-tight font-extrabold">
+                  {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
+                </span>
+                <span className="block text-xs opacity-80">테두리를 찾아 반듯하게</span>
+              </span>
+            </button>
+          ) : (
+            <FilePicker
+              primary
+              icon={<Camera className="size-6" aria-hidden="true" />}
+              label="카메라로 찍기"
+              hint="종이 계약서"
+              accept={CAMERA_TYPES}
+              capture
+              locked={!allConsented}
+              disabled={submitting}
+              onLocked={askConsent}
+              onChange={pickFiles}
+            />
+          )}
           <FilePicker
             icon={<Upload className="size-6" aria-hidden="true" />}
             label="파일 고르기"
@@ -211,27 +277,36 @@ export function ContractUpload({
 
       {files.length > 0 && (
         <ol aria-label="올릴 파일" className="space-y-2">
-          {files.map((file, index) => (
-            <li
-              key={`${index}-${file.name}`}
-              className="flex items-center gap-3 rounded-2xl border border-border py-1.5 pr-1.5 pl-3.5"
-            >
-              <span className="shrink-0 text-sm font-bold text-primary tabular-nums">{index + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
-                <span className="block text-xs text-ink-500">{formatFileSize(file.size)}</span>
-              </span>
-              <button
-                type="button"
-                disabled={submitting}
-                aria-label={`${file.name} 빼기`}
-                onClick={() => changeFiles(files.filter((_, i) => i !== index))}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+          <AnimatePresence initial={false}>
+            {files.map((file, index) => (
+              <motion.li
+                key={`${file.name}-${file.size}-${file.lastModified}`}
+                layout
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -24, transition: { duration: 0.15 } }}
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="flex items-center gap-3 rounded-2xl border border-border bg-card py-1.5 pr-1.5 pl-1.5"
               >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+                <FileThumb file={file} page={index + 1} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
+                  <span className="block text-xs text-ink-500">
+                    {index + 1}쪽 · {formatFileSize(file.size)}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  aria-label={`${file.name} 빼기`}
+                  onClick={() => changeFiles(files.filter((_, i) => i !== index))}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ol>
       )}
 
@@ -522,6 +597,29 @@ function FilePicker({
         className="sr-only"
       />
     </label>
+  );
+}
+
+/** 올릴 파일 미리보기. 이미지는 작은 썸네일, PDF 는 문서 아이콘. 주소는 화면을 떠나면 해제한다 */
+function FileThumb({ file, page }: { file: File; page: number }) {
+  const url = useMemo(
+    () =>
+      file.type.startsWith("image/") && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null,
+    [file],
+  );
+  useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  return (
+    <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-field">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- 로컬 파일 미리보기(blob:)라 next/image 를 쓸 수 없다
+        <img src={url} alt="" className="size-full object-cover" />
+      ) : (
+        <FileText className="size-5 text-brand" aria-hidden="true" />
+      )}
+      <span className="absolute right-0.5 bottom-0.5 rounded-md bg-foreground/80 px-1 text-[10px] font-bold text-card tabular-nums">
+        {page}
+      </span>
+    </span>
   );
 }
 

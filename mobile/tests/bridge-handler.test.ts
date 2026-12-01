@@ -6,7 +6,24 @@ const browserMocks = vi.hoisted(() => ({
   dismissAuthSession: vi.fn(),
 }));
 
+const nativeMocks = vi.hoisted(() => ({
+  scanDocument: vi.fn(),
+  impactAsync: vi.fn(),
+  notificationAsync: vi.fn(),
+}));
+
 vi.mock("expo-web-browser", () => browserMocks);
+vi.mock("expo-haptics", () => ({
+  impactAsync: nativeMocks.impactAsync,
+  notificationAsync: nativeMocks.notificationAsync,
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+  NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+}));
+vi.mock("react-native-document-scanner-plugin", () => ({
+  default: { scanDocument: nativeMocks.scanDocument },
+  ResponseType: { Base64: "base64" },
+  ScanDocumentResponseStatus: { Success: "success", Cancel: "cancel" },
+}));
 vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
   Share: { share: vi.fn(), sharedAction: "shared" },
@@ -82,5 +99,46 @@ describe("로그인 브리지 처리", () => {
       ok: false,
     });
     expect(browserMocks.openAuthSessionAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("문서 스캔·진동 브리지 처리 (bridgeVersion 3)", () => {
+  afterEach(() => vi.clearAllMocks());
+
+  it("스캔한 이미지를 base64 로 돌려주고 요청 쪽수를 넘으면 자른다", async () => {
+    nativeMocks.scanDocument.mockResolvedValue({ status: "success", scannedImages: ["a", "b", "c"] });
+
+    const response = await handleBridgeMessage({
+      id: "s1",
+      type: "scanDocument",
+      payload: { maxPages: 2, quality: 70 },
+    });
+
+    expect(nativeMocks.scanDocument).toHaveBeenCalledWith({
+      maxNumDocuments: 2,
+      croppedImageQuality: 70,
+      responseType: "base64",
+    });
+    expect(response).toEqual({ id: "s1", ok: true, result: { images: ["a", "b"] } });
+  });
+
+  it("스캔을 취소하면 빈 목록", async () => {
+    nativeMocks.scanDocument.mockResolvedValue({ status: "cancel" });
+
+    const response = await handleBridgeMessage({
+      id: "s2",
+      type: "scanDocument",
+      payload: { maxPages: 3, quality: 70 },
+    });
+
+    expect(response).toEqual({ id: "s2", ok: true, result: { images: [] } });
+  });
+
+  it("진동 종류에 맞는 햅틱을 부른다", async () => {
+    await handleBridgeMessage({ id: "h1", type: "haptic", payload: { style: "success" } });
+    await handleBridgeMessage({ id: "h2", type: "haptic", payload: { style: "light" } });
+
+    expect(nativeMocks.notificationAsync).toHaveBeenCalledWith("success");
+    expect(nativeMocks.impactAsync).toHaveBeenCalledWith("light");
   });
 });

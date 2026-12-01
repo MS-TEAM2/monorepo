@@ -1,12 +1,12 @@
 "use client";
 
+import { AnimatedMan, AnimatedPercent } from "@/components/animated-number";
 import type { ReactNode } from "react";
 
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
-import { useCountUp } from "@/components/motion";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
@@ -88,7 +88,7 @@ export function DiagnosisReportView({
               <>
                 <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
                   <span className="marker">
-                    <CountUp value={year1.prob} />%
+                    <AnimatedPercent value={year1.prob} />
                   </span>
                 </dd>
                 <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(year1)}</dd>
@@ -105,7 +105,9 @@ export function DiagnosisReportView({
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">손익분기 매출</dt>
             <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
-              <span className="marker">{formatMan(profit.bepSalesKrw)}</span>
+              <span className="marker">
+                <AnimatedMan krw={profit.bepSalesKrw} />
+              </span>
             </dd>
             <dd className="text-xs text-ink-400 tabular-nums">월세 {formatManAmount(sliderRentMan)} 기준</dd>
           </div>
@@ -381,16 +383,16 @@ function ProfitPanel({
         </div>
         <p className="-mt-2 text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
         <dl className="grid grid-cols-2 gap-2.5">
-          <ProfitStat label="월 고정비 합계" value={formatMan(profit.monthlyFixedCostKrw)} />
-          <ProfitStat label="손익분기 매출" value={formatMan(profit.bepSalesKrw)} tone="brand" />
+          <ProfitStat label="월 고정비 합계" value={<AnimatedMan krw={profit.monthlyFixedCostKrw} />} />
+          <ProfitStat label="손익분기 매출" value={<AnimatedMan krw={profit.bepSalesKrw} />} tone="brand" />
           <ProfitStat
             label="예상 월손익"
-            value={profit.hasExpectedSales ? formatMan(monthly, { showSign: true }) : "매출 미입력"}
+            value={profit.hasExpectedSales ? <AnimatedMan krw={monthly} signed /> : "매출 미입력"}
             tone={monthly === null ? "muted" : monthly >= 0 ? "good" : "bad"}
           />
           <ProfitStat
             label="감당 가능한 월세"
-            value={profit.hasExpectedSales ? formatMan(profit.affordableRentKrw) : "매출 미입력"}
+            value={profit.hasExpectedSales ? <AnimatedMan krw={profit.affordableRentKrw} /> : "매출 미입력"}
             tone={!profit.hasExpectedSales ? "muted" : profit.isDeficitWithoutRent ? "bad" : "good"}
             note={
               !profit.hasExpectedSales
@@ -594,7 +596,7 @@ function ProfitStat({
   note,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   tone?: "default" | "brand" | "good" | "bad" | "muted";
   note?: string;
 }) {
@@ -639,11 +641,6 @@ function LossRow({ label, value }: { label: string; value: string }) {
 }
 
 /** 숫자가 0부터 올라가며 나타난다 */
-function CountUp({ value }: { value: number }) {
-  const shown = useCountUp(value, { delay: 200 });
-  return <span aria-label={`${value}`}>{shown.toFixed(1)}</span>;
-}
-
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
     <h2 className="flex items-center gap-2 px-1 text-sm font-extrabold text-ink-500">

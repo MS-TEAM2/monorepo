@@ -1,6 +1,7 @@
 "use client";
 
 import { UserRound } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -12,7 +13,8 @@ import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navig
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
-const TAB = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs transition-colors";
+const TAB =
+  "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs transition-[color,transform] active:scale-95";
 const TAB_IDLE = "font-medium text-muted-foreground";
 const TAB_ACTIVE = "font-bold text-primary";
 
@@ -37,7 +39,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
-        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(20_27_45/0.04),0_-2px_12px_rgb(20_27_45/0.06),0_2px_6px_rgb(20_27_45/0.09),0_10px_28px_rgb(20_27_45/0.16)] app:backdrop-blur-none",
+        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
         // 앱: 지도 위에 뜬 탭바를 자기 층에 따로 둔다 (지도가 움직일 때 아래 분석창과 함께 다시 그려지며 깜빡이지 않게)
         "app:will-change-transform",
       )}
@@ -57,7 +59,10 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
                 className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
               >
                 {active && (
-                  <span
+                  // 탭을 옮기면 막대가 다음 탭으로 미끄러진다
+                  <motion.span
+                    layoutId="web-tab-indicator"
+                    transition={{ type: "spring", stiffness: 500, damping: 38 }}
                     aria-hidden="true"
                     className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary app:inset-x-6 app:top-1"
                   />
@@ -79,7 +84,12 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
             className={cn(TAB, isNavActive(pathname, MY_REPORT_PATHS.home) ? TAB_ACTIVE : TAB_IDLE)}
           >
             {isNavActive(pathname, MY_REPORT_PATHS.home) && (
-              <span aria-hidden="true" className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary" />
+              <motion.span
+                layoutId="web-tab-indicator"
+                transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                aria-hidden="true"
+                className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary"
+              />
             )}
             <UserRound className="size-5" aria-hidden="true" />
             MY
@@ -95,7 +105,14 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
 function TabFace({ active, icon, label }: { active: boolean; icon: ReactNode; label: string }) {
   return (
     <>
-      {active && <span aria-hidden="true" className="absolute inset-x-6 top-1 h-0.5 rounded-full bg-primary" />}
+      {active && (
+        <motion.span
+          layoutId="app-tab-indicator"
+          transition={{ type: "spring", stiffness: 500, damping: 38 }}
+          aria-hidden="true"
+          className="absolute inset-x-6 top-1 h-0.5 rounded-full bg-primary"
+        />
+      )}
       {icon}
       {label}
     </>

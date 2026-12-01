@@ -1,5 +1,13 @@
-import type { AppToWebMessage, BridgeRequests, WebToAppMessage } from "@ax/bridge";
+import {
+  type AppToWebMessage,
+  type BridgeRequests,
+  type HapticStyle,
+  SCAN_MAX_PAGES,
+  type WebToAppMessage,
+} from "@ax/bridge";
+import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
+import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from "react-native-document-scanner-plugin";
 import { Linking, Share } from "react-native";
 
 import { AUTH_RETURN_URL, isAllowedAuthCallback, isAllowedAuthStart } from "./auth-url-policy";
@@ -10,7 +18,29 @@ type Handlers = {
 
 const SAFE_EXTERNAL_SCHEMES = /^(https?:|tel:|mailto:|sms:)/;
 /** 웹이 요청할 수 있는 네이티브 기능. 요청을 추가하면 packages/bridge 의 BridgeRequests 와 함께 고친다. */
+const HAPTICS: Record<HapticStyle, () => Promise<void>> = {
+  light: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
+  medium: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+  success: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+  warning: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
+  error: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
+};
+
 const handlers: Handlers = {
+  async scanDocument({ maxPages, quality }) {
+    const result = await DocumentScanner.scanDocument({
+      // 안드로이드만 쪽수 제한을 받는다. iOS 는 아래에서 잘라 낸다
+      maxNumDocuments: maxPages,
+      croppedImageQuality: quality,
+      responseType: ResponseType.Base64,
+    });
+    if (result.status !== ScanDocumentResponseStatus.Success) return { images: [] };
+    return { images: (result.scannedImages ?? []).slice(0, Math.min(maxPages, SCAN_MAX_PAGES)) };
+  },
+  async haptic({ style }) {
+    await HAPTICS[style]();
+    return { done: true };
+  },
   async share({ message, url, title }) {
     const result = await Share.share({ message: url ? `${message}\n${url}` : message, url, title });
     return { shared: result.action === Share.sharedAction };

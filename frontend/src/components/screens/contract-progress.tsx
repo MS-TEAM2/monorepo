@@ -1,5 +1,6 @@
 "use client";
 
+import { ContractScan } from "@/components/illustrations";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 
@@ -105,6 +106,8 @@ function AnalysisProgress({
         </ContractNotice>
       )}
       <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+        {/* 자동 확인이 멈추면 훑는 그림도 멈춘 것처럼 보이도록 반복을 끈다 */}
+        <ContractScan loop={!notice?.manual} className="mx-auto max-w-40" />
         <div role="status">
           <h2 className="font-extrabold text-foreground">{ANALYSIS_STEP_LABELS[done]} 단계예요</h2>
         </div>
