@@ -8,7 +8,14 @@
 - API로 받지 않은 자료(PDF·판례)는 `manual.jsonl`에서 `대조 완료`인 것만 들어간다.
 - 인증값 OC는 요청 주소에만 쓴다. 예외·로그·결과 파일에 주소를 남기지 않는다.
 - `LAW_OPEN_API_REFERER`를 지정하면 Referer 헤더로 보낸다. 값은 활용신청에 등록한 도메인만 쓴다.
-- 응답의 JSON 구조는 안내 페이지에 없어 실제 호출로 확인해야 한다.
+- 목록은 `target=eflaw`의 현행(`nw=3`)으로 찾고 본문은 `target=law`로 받는다. 2026-12-01 실제
+  호출에서 `target=eflaw`의 JSON 본문은 미신청 접근 안내가 왔고 `target=law`는 JSON이 왔다.
+- 두 조회의 기준이 다를 수 있어, 본문의 공포번호·시행일이 목록의 현행본과 다르면
+  `target=eflaw`의 XML로 다시 받는다. 그 본문도 다르면 그 법령을 실패로 처리한다.
+  (2026-12-01 실제 호출에서 28개 중 3개의 `target=law` 본문이 목록과 시행일이 달랐다.)
+- 응답의 JSON 구조는 안내 페이지에 없다. 2026-12-01 전체 수집(법령 28개, 조문 156개)의 본문을
+  PDF에서 뽑은 조문과 비교했다. 공백·줄바꿈, 큰따옴표 모양, 가운뎃점, 날짜 뒤 마침표를 맞추면
+  156개가 모두 같았다. 띄어쓰기는 비교하지 않았다.
 """
 
 import argparse
@@ -20,6 +27,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -114,11 +122,11 @@ class LawClient:
         self._timeout = timeout
         self._called = False
 
-    def get(self, endpoint: str, **params: str) -> dict:
+    def _fetch(self, endpoint: str, output: str, params: dict[str, str]) -> bytes:
         if self._called:
             self._sleep(INTERVAL_SECONDS)
         self._called = True
-        query = urllib.parse.urlencode({"OC": self._oc, "type": "JSON", **params})
+        query = urllib.parse.urlencode({"OC": self._oc, "type": output, **params})
         try:
             request = urllib.request.Request(f"{BASE_URL}{endpoint}?{query}", headers=self._headers)
             raw = self._opener(request, self._timeout)
@@ -127,16 +135,58 @@ class LawClient:
             detail = f"HTTP {status}" if status else type(exc).__name__
             # 원래 예외에는 요청 주소가 남을 수 있어 연결하지 않는다.
             raise LawApiError(f"{endpoint} 호출 실패: {detail}") from None
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            raise LawApiError(f"{endpoint} 응답이 JSON이 아닙니다") from None
-        if not isinstance(body, dict):
-            raise LawApiError(f"{endpoint} 응답 형식이 다릅니다")
+        return raw
+
+    def _unreadable(self, endpoint: str, raw: bytes, output: str) -> LawApiError:
+        """HTTP 200으로 오류 안내 HTML이 온다. 본문은 메시지에 넣지 않는다."""
+        if "미신청된" in raw.decode("utf-8", "replace"):
+            return LawApiError(
+                f"{endpoint} 거절: 신청하지 않은 목록/본문입니다. "
+                "OPEN API 신청에서 법령종류와 출력 형태를 확인하세요"
+            )
+        return LawApiError(f"{endpoint} 응답이 {output}이 아닙니다")
+
+    def _check_refusal(self, endpoint: str, body: dict) -> None:
         if "result" in body and "msg" in body:  # 인증 실패 등
             message = f"{body['result']} {body['msg']}".replace(self._oc, "***")
             raise LawApiError(f"{endpoint} 거절: {message}")
+
+    def get(self, endpoint: str, **params: str) -> dict:
+        raw = self._fetch(endpoint, "JSON", params)
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            raise self._unreadable(endpoint, raw, "JSON") from None
+        if not isinstance(body, dict):
+            raise LawApiError(f"{endpoint} 응답 형식이 다릅니다")
+        self._check_refusal(endpoint, body)
         return body
+
+    def get_xml(self, endpoint: str, **params: str) -> dict:
+        """XML 응답을 JSON 응답과 같은 모양의 dict로 돌려준다. `{최상위 이름: 내용}`."""
+        raw = self._fetch(endpoint, "XML", params)
+        # 법령 응답에는 DTD가 없다. 엔티티 정의가 있는 문서는 해석하지 않는다.
+        if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+            raise self._unreadable(endpoint, raw, "XML")
+        try:
+            root = ET.fromstring(raw)
+        except ET.ParseError:
+            raise self._unreadable(endpoint, raw, "XML") from None
+        value = _element_value(root)
+        if isinstance(value, dict):
+            self._check_refusal(endpoint, value)
+        return {root.tag: value}
+
+
+def _element_value(element: ET.Element):
+    """자식이 없으면 글, 있으면 dict. 같은 이름이 여러 번 나오면 목록으로 모은다."""
+    if not len(element):
+        lines = (element.text or "").split("\n")
+        return "\n".join(line.strip() for line in lines if line.strip())
+    grouped: dict[str, list] = {}
+    for child in element:
+        grouped.setdefault(child.tag, []).append(_element_value(child))
+    return {tag: values[0] if len(values) == 1 else values for tag, values in grouped.items()}
 
 
 def _as_list(value) -> list:
@@ -149,22 +199,44 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def find_law_id(client: LawClient, law_name: str) -> str | None:
-    """현행 목록에서 법령명이 똑같은 법령이 하나일 때만 법령ID를 돌려준다."""
+def find_current(client: LawClient, law_name: str) -> dict | None:
+    """현행 목록에서 법령명이 똑같은 법령의 판이 하나일 때만 그 목록 항목을 돌려준다."""
     body = client.get("lawSearch.do", target="eflaw", query=law_name, nw="3", display="100")
     search = body.get("LawSearch")
     if not isinstance(search, dict):
         raise LawApiError("lawSearch.do 응답 형식이 다릅니다")
-    ids = {
-        str(item["법령ID"])
+    matches = {
+        (str(item["법령ID"]), *_version(item)): item
         for item in _as_list(search.get("law"))
         if _squash(str(item.get("법령명한글", ""))) == _squash(law_name)
     }
-    return ids.pop() if len(ids) == 1 else None
+    return matches.popitem()[1] if len(matches) == 1 else None
+
+
+def _version(info: dict) -> tuple[str, str]:
+    """(공포번호, 시행일자). 목록과 본문의 앞자리 0 차이는 무시한다."""
+    return (
+        str(info.get("공포번호") or "").strip().lstrip("0"),
+        str(info.get("시행일자") or "").strip(),
+    )
+
+
+def same_version(item: dict, law: dict) -> bool:
+    """본문이 목록의 현행본과 같은 판인지 본다. 값이 없으면 같다고 보지 않는다."""
+    listed = _version(item)
+    return all(listed) and listed == _version(law.get("기본정보") or {})
 
 
 def fetch_law(client: LawClient, law_id: str) -> dict:
-    body = client.get("lawService.do", target="eflaw", ID=law_id)
+    return _law_body(client.get("lawService.do", target="law", ID=law_id))
+
+
+def fetch_law_in_force(client: LawClient, law_id: str) -> dict:
+    """시행일 기준 현행 본문. JSON은 미신청이라 XML로 받는다."""
+    return _law_body(client.get_xml("lawService.do", target="eflaw", ID=law_id))
+
+
+def _law_body(body: dict) -> dict:
     law = body.get("법령")
     if not isinstance(law, dict):
         raise LawApiError("lawService.do 응답 형식이 다릅니다")
@@ -344,16 +416,37 @@ def collect(
     *,
     manual: list[dict],
     table: list[dict],
+    progress: Callable[[str], None] = lambda message: None,
 ) -> tuple[list[dict], list[dict], dict]:
     articles: list[dict] = []
     rejected: list[dict] = []
     failed_laws = []
-    for target in targets:
-        law_id = find_law_id(client, target.law_name)
-        if law_id is None:
+    version_mismatches = []
+    xml_laws = []
+    for index, target in enumerate(targets, 1):
+        progress(f"[{index}/{len(targets)}] {target.law_name}")
+        item = find_current(client, target.law_name)
+        if item is None:
             failed_laws.append(target.law_name)
             continue
-        passed, dropped = check_law(target, fetch_law(client, law_id), checked_on)
+        law = fetch_law(client, str(item["법령ID"]))
+        if not same_version(item, law):
+            first = _version(law.get("기본정보") or {})
+            progress("  현행본과 달라 eflaw XML로 다시 받습니다")
+            law = fetch_law_in_force(client, str(item["법령ID"]))
+            if not same_version(item, law):
+                failed_laws.append(target.law_name)
+                version_mismatches.append(
+                    {
+                        "law_name": target.law_name,
+                        "listed": _version(item),
+                        "received": first,
+                        "received_xml": _version(law.get("기본정보") or {}),
+                    }
+                )
+                continue
+            xml_laws.append(target.law_name)
+        passed, dropped = check_law(target, law, checked_on)
         if not passed:
             failed_laws.append(target.law_name)
         articles += passed
@@ -365,6 +458,8 @@ def collect(
         "target_laws": len(targets),
         "collected_laws": len({a["law_name"] for a in articles}),
         "failed_laws": failed_laws,
+        "version_mismatches": version_mismatches,
+        "xml_laws": xml_laws,
         "articles": len(articles),
         "articles_by_law": dict(Counter(a["law_name"] for a in articles)),
         "rejected_articles": len(rejected),
@@ -401,7 +496,12 @@ def main(argv: list[str] | None = None) -> int:
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
     try:
         articles, rejected, report = collect(
-            LawClient(oc, referer=referer), load_targets(), today, manual=manual, table=table
+            LawClient(oc, referer=referer),
+            load_targets(),
+            today,
+            manual=manual,
+            table=table,
+            progress=lambda message: print(message, file=sys.stderr, flush=True),
         )
     except LawApiError as exc:
         # 일부만 받은 결과로 이전 파일을 덮지 않는다.
