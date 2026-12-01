@@ -60,13 +60,15 @@ type GuideViewProps = {
   onGoPolicy: () => void;
 };
 
-const STEP_LABELS = ["업종", "해당 조건", "체크리스트"] as const;
+/** 고르는 단계. 체크리스트는 고른 뒤 도착하는 화면이라 단계 표시에 넣지 않는다 (SCRUM-246) */
+const SETUP_LABELS = ["업종", "해당 조건"] as const;
 const STEP_TIPS = [
   "업종과 영업신고 종류에 따라 해야 할 일이 달라져요.",
   "해당하는 조건을 고르면 그 조건 때문에 필요한 일이 체크리스트에 더해져요.",
   "법적 의무부터 챙기세요. 출처를 누르면 공식 원문으로 연결돼요.",
 ] as const;
-const LAST_STEP = STEP_LABELS.length - 1;
+/** 체크리스트 화면. 고르는 단계 다음이다 */
+const LAST_STEP = SETUP_LABELS.length;
 
 const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
 
@@ -185,7 +187,7 @@ export function GuideView({
       <PageIntro eyebrow="체크리스트" title="외식업 창업 체크리스트" mood={allDone ? "happy" : "default"} />
 
       {/* 업종·조건은 처음 한 번만 고르므로 단계 표시는 고르는 동안만 보여 준다. 체크리스트에서는 숨긴다 */}
-      {step < LAST_STEP && <StepProgress labels={STEP_LABELS} step={step} />}
+      {step < LAST_STEP && <StepProgress labels={SETUP_LABELS} step={step} />}
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div
