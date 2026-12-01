@@ -70,7 +70,10 @@ export function DiagnosisReportView({
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <section className="rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500">
+      <section
+        data-coach="report-summary"
+        className="rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500"
+      >
         <div className="flex items-start gap-3">
           <Mascot mood="default" className="size-16" />
           <div className="min-w-0 flex-1">
@@ -258,7 +261,10 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
     .join(" ");
   return (
     <>
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <section
+        data-coach="report-survival"
+        className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm"
+      >
         <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
         <SurvivalChart rows={rows} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500" aria-label="막대 읽는 법">
@@ -373,7 +379,7 @@ function ProfitPanel({
 
   return (
     <>
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <section data-coach="report-profit" className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-extrabold text-foreground">월세에 따른 손익</h3>
           {isSliderSyncing && <RefreshCw className="size-4 animate-spin text-brand" aria-label="다시 계산 중" />}

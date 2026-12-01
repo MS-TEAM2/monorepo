@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { CoachIntro } from "@/components/coach/coach-intro";
-import { isCoachEvent, COACH_EVENT } from "@/components/coach/coach-events";
+import { isCoachEvent, COACH_EVENT, startCoachDemo } from "@/components/coach/coach-events";
 import { CoachTour } from "@/components/coach/coach-tour";
 import { useAppMode } from "@/hooks/use-app-mode";
 import {
@@ -21,6 +21,8 @@ import {
 function blocked(): boolean {
   if (document.visibilityState !== "visible") return true;
   if (document.documentElement.hasAttribute("data-navigating")) return true;
+  // 예시로 따라 해보기가 진행 중이면 다른 화면의 첫 방문 안내가 끼어들지 않는다
+  if (document.documentElement.hasAttribute("data-coach-demo")) return true;
   return document.querySelector('[role="dialog"]:not([data-coach]), [role="alertdialog"]') !== null;
 }
 
@@ -123,6 +125,20 @@ export function CoachMarks({ page }: { page: CoachPage }) {
           setPhase("gap");
           startTimer.current = window.setTimeout(() => setPhase("tour"), 260);
         }}
+        // 예시로 따라 해보기는 지도 화면에만 있다. 시작은 레이아웃의 CoachDemo 가 맡고, 이 화면의 안내는 닫는다
+        onStartDemo={
+          page === "explore"
+            ? (neverAgain) => {
+                if (neverAgain) hideCoach(page, local());
+                else unhideCoach(page, local());
+                setPhase("gap");
+                startTimer.current = window.setTimeout(() => {
+                  startCoachDemo();
+                  setPhase("idle");
+                }, 260);
+              }
+            : undefined
+        }
       />
     );
   }

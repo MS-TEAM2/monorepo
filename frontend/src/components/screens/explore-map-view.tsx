@@ -366,7 +366,10 @@ export function ExploreMapView({
     </div>
   );
   const summaryBody = (
-    <div className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 app:max-h-none app:space-y-3 app:overflow-visible app:p-4">
+    <div
+      data-coach="explore-summary"
+      className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 app:max-h-none app:space-y-3 app:overflow-visible app:p-4"
+    >
       {areaTabs}
       {/* 두 탭 내용은 모두 그려 두고 지금 탭만 보인다(hidden). 탭을 바꾸면 다시 나타나며 미끄러져 들어온다 */}
       <div
@@ -496,6 +499,7 @@ export function ExploreMapView({
         <button
           type="button"
           onClick={() => onGoDiagnose(summaryCategory)}
+          data-coach="explore-go-diagnose"
           className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
         >
           <Calculator className="size-4" aria-hidden="true" />이 자리 진단하기

@@ -20,11 +20,15 @@ export function CoachIntro({
   guide,
   initialChecked,
   onStart,
+  onStartDemo,
   onClose,
 }: {
   guide: CoachGuide;
   initialChecked: boolean;
+  /** 이 화면의 핵심만 30초 동안 짚는다 */
   onStart: (neverAgain: boolean) => void;
+  /** 있으면 `예시로 따라 해보기`를 함께 보인다. 예시 상권으로 화면을 오가며 결과 화면까지 설명한다 */
+  onStartDemo?: (neverAgain: boolean) => void;
   onClose: (neverAgain: boolean) => void;
 }) {
   const reduce = useReducedMotion();
@@ -94,22 +98,52 @@ export function CoachIntro({
             </Label>
           </motion.div>
 
-          <motion.div {...rise(4)} className="flex gap-2.5">
-            <button
-              type="button"
-              onClick={() => onClose(never)}
-              className="min-h-12 shrink-0 rounded-2xl border border-input bg-card px-5 font-bold text-ink-600 transition-colors hover:bg-secondary active:scale-[0.97]"
-            >
-              나중에
-            </button>
-            <button
-              type="button"
-              onClick={() => onStart(never)}
-              className="min-h-12 flex-1 rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-[background-color,scale] hover:bg-primary-hover active:scale-[0.98]"
-            >
-              둘러보기
-            </button>
-          </motion.div>
+          {onStartDemo ? (
+            // 두 가지를 고르게 한다: 예시로 따라 하기(추천)와 핵심만 빠르게
+            <motion.div {...rise(4)} className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => onStartDemo(never)}
+                className="flex min-h-14 flex-col items-center justify-center rounded-2xl bg-primary px-4 py-2 text-primary-foreground shadow-float transition-[background-color,scale] hover:bg-primary-hover active:scale-[0.98]"
+              >
+                <span className="font-extrabold">예시로 따라 해보기</span>
+                <span className="text-xs font-semibold opacity-85">약 2분 · 결과 화면까지 직접 눌러 봐요</span>
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onStart(never)}
+                  className="min-h-12 flex-1 rounded-2xl border border-input bg-card px-3 font-bold text-ink-700 transition-colors hover:bg-secondary active:scale-[0.98]"
+                >
+                  핵심만 빠르게 (30초)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onClose(never)}
+                  className="min-h-12 shrink-0 rounded-2xl px-4 font-bold text-ink-500 transition-colors hover:bg-secondary active:scale-[0.97]"
+                >
+                  나중에
+                </button>
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div {...rise(4)} className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => onClose(never)}
+                className="min-h-12 shrink-0 rounded-2xl border border-input bg-card px-5 font-bold text-ink-600 transition-colors hover:bg-secondary active:scale-[0.97]"
+              >
+                나중에
+              </button>
+              <button
+                type="button"
+                onClick={() => onStart(never)}
+                className="min-h-12 flex-1 rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-[background-color,scale] hover:bg-primary-hover active:scale-[0.98]"
+              >
+                둘러보기
+              </button>
+            </motion.div>
+          )}
         </div>
       </SheetContent>
     </Sheet>

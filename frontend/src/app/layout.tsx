@@ -6,6 +6,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { ConsentGate } from "@/components/auth/consent-gate";
 import { LoginRequiredProvider } from "@/components/auth/login-required";
+import { CoachDemo } from "@/components/coach/coach-demo";
 import { BottomTabBar } from "@/components/layout/bottom-tab-bar";
 import { StartupProvider } from "@/components/screens/startup-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 </AuthGuard>
               </div>
               <BottomTabBar />
+              <CoachDemo />
             </LoginRequiredProvider>
           </StartupProvider>
         </TooltipProvider>

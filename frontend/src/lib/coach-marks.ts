@@ -17,11 +17,17 @@ export type CoachPlacement = "top" | "bottom" | "auto";
 
 export type CoachStep = {
   id: string;
-  /** 짚을 요소의 `data-coach` 값. 화면에 없거나 보이지 않으면 그 단계는 건너뛴다 */
-  target: string;
+  /** 짚을 요소의 `data-coach` 값. 화면에 없거나 보이지 않으면 그 단계는 건너뛴다. null 이면 화면 가운데 카드만 보인다 */
+  target: string | null;
   title: string;
   body: string;
   placement?: CoachPlacement;
+  /** `click`: 밝게 비춘 요소를 사용자가 직접 눌러야 다음으로 간다(다음 버튼 없음). 기본은 `next` */
+  advance?: "next" | "click";
+  /** 요소가 나타나길 기다리는 시간(ms). 지나도 없으면 그 단계는 건너뛴다. 예시로 따라 하기에서만 쓴다 */
+  waitMs?: number;
+  /** 이 단계의 주 버튼 글자. 기본은 `다음`(마지막은 `시작하기`) */
+  cta?: string;
 };
 
 export type CoachGuide = {
