@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import { ZOOM_FOR_RADIUS } from "@/components/explore/naver-explore-map";
+import { APP_MODE_ATTRIBUTE } from "@/lib/app-mode";
 import { PIN_PATH } from "@/lib/pin-cursor";
 import { cn } from "@/lib/utils";
 import { latLngToMapPoint, mapPointToLatLng, type LatLng } from "@/lib/mock/startup/geo";
@@ -180,6 +181,7 @@ export function NaverMapLayer({
           zoom,
           (p) => p.store.name,
           (p) => p.store.id === selectedId,
+          document.documentElement.hasAttribute(APP_MODE_ATTRIBUTE),
         );
 
         for (const plan of plans) {
@@ -245,6 +247,10 @@ export function NaverMapLayer({
             zoomControl: false,
             scaleControl: false,
             mapDataControl: false,
+            // 앱(웹뷰)에서는 지도 아래에 하단 탭바가 떠 있어 NAVER 로고를 가리므로 오른쪽 가운데로 옮긴다 (SCRUM-238)
+            ...(document.documentElement.hasAttribute(APP_MODE_ATTRIBUTE) && {
+              logoControlOptions: { position: maps.Position.RIGHT_CENTER },
+            }),
           });
           const brand = cssToken("--brand");
           const circle = new maps.Circle({

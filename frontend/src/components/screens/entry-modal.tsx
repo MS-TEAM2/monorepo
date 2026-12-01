@@ -1,18 +1,21 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Crosshair, LocateFixed, MapPin, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, Crosshair, LocateFixed, MapPin, RotateCcw, Search } from "lucide-react";
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { AddressCandidates, candidateId } from "@/components/address-candidates";
+import { useSheetDrag } from "@/hooks/use-sheet-drag";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Mascot } from "@/components/mascot";
 import { Input } from "@/components/ui/input";
+import { useAppMode } from "@/hooks/use-app-mode";
 import {
   getGeocoder,
   isSeoulAddress,
@@ -28,6 +31,7 @@ import type { Category, Neighborhood, Point, RadiusM } from "@/lib/mock/startup/
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { areaLabel, candidateLabel, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { locateInSample } from "@/lib/sample-location";
+import { APP_OVERLAY_ZOOM } from "@/lib/app-mode";
 import { cn } from "@/lib/utils";
 
 export type StepId = "neighborhood" | "category" | "radius";
@@ -50,7 +54,18 @@ type EntryModalProps = {
   collapseKey: number;
   /** 사용자가 접힌 패널을 펼쳤다. 화면은 분석 창을 접어 서로 겹치지 않게 한다 (SCRUM-219) */
   onExpand?: () => void;
+  /** 조건을 처음 상태로 되돌린다. 앱에서는 분석하기 왼쪽에 되돌리기 아이콘으로 보인다 (SCRUM-238) */
+  onReset?: () => void;
+  /** 앱: 바뀌면(분석하기) 창을 펼치고 분석 결과 화면으로 넘어간다 (SCRUM-238 비교안) */
+  resultsKey?: number;
+  /** 앱: 보여 줄 분석 결과가 있는지. 없으면 결과 화면으로 넘어가지 않는다 */
+  hasResults?: boolean;
+  /** 앱: 분석 결과를 그릴 자리. 지도 화면이 이 자리에 상권 요약·매장 목록을 그린다 */
+  resultSlotRef?: (element: HTMLElement | null) => void;
 };
+
+/** 앱 접힌 창의 조건 칩 이름 */
+const CHIP_LABEL: Record<StepId, string> = { neighborhood: "관심상권", category: "업종", radius: "분석반경" };
 
 const STEPS: { id: StepId; label: string }[] = [
   { id: "neighborhood", label: "관심 상권" },
@@ -61,9 +76,27 @@ const STEPS: { id: StepId; label: string }[] = [
 /** SCRUM-191 시안의 선택 칩 (지원정책 분야 칩과 같은 모양) */
 const CHIP = "min-h-11 rounded-full border px-4 text-sm font-bold transition-colors";
 const CHIP_ON = "border-primary bg-primary text-primary-foreground";
-const CHIP_OFF = "border-input bg-card text-ink-600 hover:border-brand-light";
+const CHIP_OFF =
+  "border-input bg-card text-ink-600 hover:border-brand-light app:border-line-strong app:bg-[#faf5f0] app:text-foreground";
 /** 추천 상권 칩. 한 줄에 3개씩 두고 구·동을 두 줄로 보여 패널 너비를 채운다 */
 const AREA_CHIP = "min-h-11 min-w-0 rounded-2xl border px-2 py-1.5 text-center transition-colors";
+
+/** 앱: 업종 칩 10개가 지도를 덜 가리도록 낮게 그린다 (SCRUM-238) */
+/** 앱: 업종 칩은 격자 칸을 채운다 (높이는 줄 높이에 맞춘다) */
+const CATEGORY_CHIP_FILL = "app:h-auto app:min-h-11 app:rounded-2xl app:px-1 app:text-[calc(13px/0.85)]";
+
+/**
+ * 앱: 펼친 카드 안의 칩·입력칸·버튼을 단계 탭(높이 32px, 글자 13px, 알약형)과 같은 굵기로 맞춘다 (SCRUM-238).
+ * 카드 내용은 APP_OVERLAY_ZOOM(0.85)으로 줄어들므로 그만큼 나눠 둔다.
+ */
+const APP_PILL_H = "app:h-[calc(2rem/0.85)] app:min-h-0 app:py-0 app:rounded-full";
+const APP_PILL_TEXT = "app:text-[calc(13px/0.85)]";
+/**
+ * 앱: 상권 검색창. 다른 칸과 같은 높이의 알약형, 옅은 베이지 바탕으로 둔다.
+ * 글자는 16px 그대로 둔다(그보다 작으면 iOS 가 입력할 때 화면을 확대한다)
+ */
+const APP_SEARCH_INPUT =
+  "app:h-[calc(2.5rem/0.85)] app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0] app:text-[calc(16px/0.85)]";
 
 /** SCRUM-191 시안의 단계 전환 움직임 (진단 입력과 같은 모양) */
 const STEP_MOTION =
@@ -163,7 +196,7 @@ function SampleAreaSearch({
   }, [trimmed, searcher]);
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5 app:space-y-2">
       <form role="search" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={inputId} className="sr-only">
           관심 상권 검색
@@ -184,7 +217,7 @@ function SampleAreaSearch({
             placeholder="동 이름으로 검색 (예: 공덕동)"
             autoComplete="off"
             enterKeyHint="search"
-            className="min-h-11 rounded-xl pl-9 text-base"
+            className={cn("min-h-11 rounded-xl pl-9 text-base", APP_SEARCH_INPUT)}
           />
         </div>
       </form>
@@ -288,7 +321,7 @@ function KakaoAreaSearch({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5 app:space-y-2">
       <form role="search" onSubmit={(e) => void submit(e)}>
         <label htmlFor={inputId} className="sr-only">
           관심 상권 주소·상호 검색
@@ -316,7 +349,7 @@ function KakaoAreaSearch({
             placeholder="주소나 상호로 검색 (예: 공덕역)"
             autoComplete="off"
             enterKeyHint="search"
-            className="min-h-11 rounded-xl pl-9 text-base"
+            className={cn("min-h-11 rounded-xl pl-9 text-base", APP_SEARCH_INPUT)}
           />
         </div>
       </form>
@@ -396,13 +429,13 @@ function AreaSearchStep({
         aria-pressed={s}
         aria-label={area.name}
         onClick={() => onSelect(area)}
-        className={cn(AREA_CHIP, s ? CHIP_ON : CHIP_OFF)}
+        className={cn(AREA_CHIP, APP_PILL_H, s ? CHIP_ON : CHIP_OFF)}
         key={area.dongCode}
       >
-        <span className={cn("block text-xs", s ? "text-primary-foreground/80" : "text-ink-400")}>
+        <span className={cn("block text-xs app:hidden", s ? "text-primary-foreground/80" : "text-ink-400")}>
           {area.gu.replace(/구$/, "")}
         </span>
-        <span className="block truncate text-sm font-bold">{area.shortName}</span>
+        <span className={cn("block truncate text-sm font-bold", APP_PILL_TEXT)}>{area.shortName}</span>
       </button>
     );
   };
@@ -429,6 +462,12 @@ function AreaSearchStep({
     );
   }
 
+  const error = locateError && (
+    <p role="alert" className="text-sm text-destructive">
+      {locateError}
+    </p>
+  );
+
   const between = (
     <>
       <div className="grid grid-cols-2 gap-2">
@@ -450,30 +489,33 @@ function AreaSearchStep({
           지도에서 선택
         </button>
       </div>
-      {locateError && (
-        <p role="alert" className="text-sm text-destructive">
-          {locateError}
-        </p>
-      )}
+      {error}
       <p className="text-xs text-ink-400">지도를 길게 눌러도 그 자리를 관심 상권으로 골라요.</p>
     </>
   );
 
   const idle = (
-    <div className="space-y-2">
+    <div className="space-y-2 app:space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-ink-500">추천 상권</span>
-        <SampleDataBadge />
+        <SampleDataBadge className="app:py-0" />
       </div>
-      <div className="grid grid-cols-3 gap-2">{NEIGHBORHOODS.map(chip)}</div>
+      <div className="grid grid-cols-3 gap-2 app:gap-1.5">{NEIGHBORHOODS.map(chip)}</div>
     </div>
   );
 
+  // 앱도 웹과 같은 순서로 둔다: 상권 검색 → 현재 위치·지도에서 선택 → 추천 상권 (SCRUM-238 비교안).
+  // 사이드바 돋보기는 분석기록 검색이라, 관심 상권은 여기서 찾는다
   return geocoder.isSample ? (
     <SampleAreaSearch selected={selected} onSelect={onSelect} between={between} idle={idle} />
   ) : (
     <KakaoAreaSearch geocoder={geocoder} onLocate={onLocate} between={between} idle={idle} />
   );
+}
+
+/** 걷는 속도 1분에 80m(일반적인 보행 속도 시속 약 4.8km)로 잡은 반경까지의 걷는 시간 (분, 반올림) */
+export function walkMinutes(radiusM: number): number {
+  return Math.max(1, Math.round(radiusM / 80));
 }
 
 /**
@@ -492,10 +534,24 @@ export function EntryModal({
   onLocate,
   collapseKey,
   onExpand,
+  onReset,
+  resultsKey = 0,
+  hasResults = false,
+  resultSlotRef,
 }: EntryModalProps) {
   const [step, setStep] = useState<StepId | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  // 마지막으로 연 단계. 앱에서 분석 결과 → `조건`으로 돌아오거나 접힌 창을 다시 펼칠 때 그 단계 옵션을 그대로 보여 준다
+  const lastStepRef = useRef<StepId>("neighborhood");
+  useEffect(() => {
+    if (step !== null) lastStepRef.current = step;
+  }, [step]);
+  const inApp = useAppMode();
+  // null 이면 아직 사용자가 접거나 펼치지 않은 상태. 앱에서는 지도가 먼저 보이도록 접어서 시작한다 (SCRUM-238)
+  const [collapsedState, setCollapsed] = useState<boolean | null>(null);
+  const collapsed = collapsedState ?? inApp;
   const complete = isCompleteDraft(draft);
+  // 웹: 다 고른 뒤 접으면 제목 자리에 고른 조건을 보여 준다 (앱은 접힌 창에 조건 칩을 따로 둔다)
+  const showSummary = collapsed && complete;
 
   // 처음 세 항목을 다 골랐을 때·분석하기·분석 창을 펼칠 때 화면이 접는다
   const [seenCollapseKey, setSeenCollapseKey] = useState(collapseKey);
@@ -504,6 +560,33 @@ export function EntryModal({
     setStep(null);
     setCollapsed(true);
   }
+
+  // 앱: 같은 창 안에서 조건 ↔ 분석 결과를 옆으로 넘긴다. back 은 결과에서 조건으로 돌아왔는지(왼쪽에서 들어온다)
+  const [pane, setPane] = useState<"conditions" | "results">("conditions");
+  const [back, setBack] = useState(false);
+  const [seenResultsKey, setSeenResultsKey] = useState(resultsKey);
+  if (seenResultsKey !== resultsKey) {
+    setSeenResultsKey(resultsKey);
+    if (inApp) {
+      setPane("results");
+      setBack(false);
+      setCollapsed(false);
+    }
+  }
+  const showResults = inApp && hasResults && pane === "results";
+
+  /** 앱: 접힌 창을 펼친다. 조건 화면으로 펼칠 때는 마지막으로 연 단계(처음이면 관심 상권)의 옵션을 바로 보여 준다 */
+  function expandSheet() {
+    onExpand?.();
+    if (pane === "conditions" && step === null) setStep(lastStepRef.current);
+    setCollapsed(false);
+  }
+  const { sheetRef, sheetHandleProps, takeSheetClick } = useSheetDrag({
+    enabled: inApp,
+    collapsed,
+    onExpand: expandSheet,
+    onCollapse: () => setCollapsed(true),
+  });
 
   // 조건을 다 고른 뒤에만 Esc 로 접는다. 지도에서 고르는 중이면 고르기를 취소한다
   useEffect(() => {
@@ -527,165 +610,441 @@ export function EntryModal({
     onChange(patch, current);
   }
 
+  /**
+   * 앱: 세 단계를 한 칸에 겹친다. 지금 단계가 아니면 보이지 않고 누르거나 읽히지 않는다.
+   * 웹은 지금 단계만 그리므로 아무것도 붙이지 않는다.
+   */
+  function stepLayer(id: StepId): { className?: string; inert?: boolean; "aria-hidden"?: boolean } {
+    if (!inApp) return {};
+    const hidden = step !== id;
+    return {
+      // 안 보이는 단계는 투명도까지 0 으로 둔다. 안드로이드 웹뷰가 visibility 만 바뀐 층을 늦게 다시 그려 이전 단계가 잠깐 겹쳐 보이는 일을 막는다
+      className: cn("[grid-area:1/1]", hidden && "invisible opacity-0 motion-safe:animate-none"),
+      inert: hidden || undefined,
+      "aria-hidden": hidden || undefined,
+    };
+  }
+
+  function toggleStep(id: StepId) {
+    if (picking) onPickingChange(false);
+    setStep(step === id ? null : id);
+  }
+
   function analyze() {
     onPickingChange(false);
     onAnalyze();
   }
 
+  // 앱에서 펼친 동안: 현위치 버튼을 숨긴다. 지도는 가리지 않아 고르면서 움직이고 길게 눌러 고를 수 있다 (SCRUM-238)
+  const appOpen = inApp && !collapsed;
+  // 앱은 창이 아래에 있어 위로 펼친다. 화살표도 웹과 반대로 둔다
+  const ExpandIcon = inApp ? ChevronUp : ChevronDown;
+  const FoldIcon = inApp ? ChevronDown : ChevronUp;
+
   return (
-    <section
-      aria-label="상권 · 업종 · 반경 선택"
-      className="absolute top-3 right-3 left-3 z-30 flex max-h-[calc(100%-24px)] flex-col overflow-hidden rounded-[22px] border border-line-warm bg-white/95 shadow-lifted backdrop-blur-md md:right-auto md:w-[340px]"
-    >
-      <h2>
-        <button
-          type="button"
-          onClick={() => {
-            if (collapsed) onExpand?.();
-            setCollapsed(!collapsed);
-          }}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "조건 선택 펼치기" : "조건 선택 접기"}
-          className={cn(
-            "flex w-full min-h-11 items-center justify-between gap-2 px-4 text-left",
-            collapsed ? "py-3" : "pt-4 pb-3",
-          )}
-        >
-          {collapsed && complete ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <MapPin className="size-4 shrink-0 text-brand" aria-hidden="true" />
-              <span className="truncate text-base font-extrabold text-foreground">
-                {values.neighborhood} · {values.category} · {values.radius}
-              </span>
-            </span>
-          ) : (
-            <span className="flex min-w-0 items-center gap-2.5">
-              <Mascot mood="thinking" className="size-9" />
-              <span className="min-w-0">
-                <span className="block text-xs text-ink-500">상권 · 업종 · 반경</span>
-                <span className="block text-base leading-snug font-extrabold text-foreground">어디서 시작할까요?</span>
-              </span>
-            </span>
-          )}
-          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-ink-500">
-            {collapsed && complete && <span className="text-primary">조건 변경</span>}
-            {collapsed ? (
-              <ChevronDown className="size-5" aria-hidden="true" />
-            ) : (
-              <ChevronUp className="size-5" aria-hidden="true" />
-            )}
-          </span>
-        </button>
-      </h2>
-
-      {!collapsed && (
-        <div className="flex flex-col min-h-0">
-          <div className="grid grid-cols-3 gap-2 px-4">
-            {STEPS.map((e, i) => {
-              const active = step === e.id;
-              return (
-                <button
-                  type="button"
-                  aria-expanded={active}
-                  aria-controls={`entry-options-${e.id}`}
-                  onClick={() => {
-                    if (picking) onPickingChange(false);
-                    setStep(active ? null : e.id);
-                  }}
-                  className={cn(
-                    "min-h-14 rounded-2xl border px-1.5 py-2 text-center transition-colors",
-                    active ? "border-brand-light bg-primary-soft" : "border-border bg-card hover:border-brand-300",
-                  )}
-                  key={e.id}
-                >
-                  <span className={cn("block text-sm font-extrabold", active ? "text-primary" : "text-foreground")}>
-                    <span className="tabular-nums">{i + 1}.</span> {e.label}
-                  </span>
-                  <span
-                    className={cn(
-                      "mt-0.5 block truncate text-xs",
-                      values[e.id] ? "font-bold text-ink-600" : "text-ink-400",
-                    )}
-                  >
-                    {values[e.id] ?? "선택해 주세요"}
-                  </span>
-                </button>
-              );
-            })}
+    <>
+      <section
+        ref={sheetRef}
+        aria-label="상권 · 업종 · 반경 선택"
+        data-entry-open={appOpen || undefined}
+        // 앱: 분석 결과가 화면 위쪽까지 펼쳐졌다. 현위치 버튼을 숨기는 데 쓴다
+        data-entry-full={(showResults && appOpen) || undefined}
+        className={cn(
+          "absolute top-3 right-3 left-3 z-30 flex max-h-[calc(100%-24px)] flex-col overflow-hidden rounded-[22px] border border-line-warm bg-white/95 shadow-lifted backdrop-blur-md md:right-auto md:w-[340px]",
+          // 앱: 네이버 지도처럼 화면 아래 좌우·바닥에 꽉 붙은 창 (SCRUM-238 비교안). 떠 있는 하단 탭바가 이 창 위에 겹쳐 뜬다.
+          // 탭바가 가리는 만큼(탭바 높이 + 바닥 여백) 안쪽 아래를 비우고, 펼치면 같은 자리에서 위로만 늘어난다.
+          // 펼친 창은 탭바 위로 화면의 60%까지만 차지해 지도가 보이게 하고, 넘치는 내용은 창 안에서 스크롤한다
+          // 앱: 창은 안쪽 조건 칩·분석 결과 카드와 같은 흰 바탕(불투명)으로 두어 색이 어긋나지 않게 한다.
+          // 위에 뜬 탭바와는 테두리·진한 그림자로 구분한다. 흐림(backdrop-blur)은 안드로이드 웹뷰를 느리게 해 쓰지 않는다
+          "app:border-border app:bg-white app:backdrop-blur-none",
+          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--edge)+env(safe-area-inset-bottom)+0.25rem)] app:shadow-float",
+          // 분석 결과는 한 화면에 다 보이도록 위쪽 메뉴·홈 버튼 아래까지 늘린다
+          showResults && !collapsed
+            ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h))]"
+            : "app:max-h-[calc(60%+var(--tabbar-space))]",
+          "app:rounded-t-card app:rounded-b-none",
+        )}
+      >
+        {inApp && (
+          // 앱: 창 위 가운데 손잡이(─). 위아래로 끌어 펼치거나 접는다(useSheetDrag).
+          // 끌지 않고 누르거나 키보드로 눌러도 펼치고 접을 수 있게 버튼으로 둔다 (WCAG 2.5.7)
+          <button
+            type="button"
+            {...sheetHandleProps}
+            onClick={() => {
+              if (!takeSheetClick()) return;
+              if (collapsed) expandSheet();
+              else setCollapsed(true);
+            }}
+            aria-expanded={!collapsed}
+            aria-label={
+              collapsed
+                ? hasResults && pane === "results"
+                  ? "분석 결과 펼치기"
+                  : "조건 선택 펼치기"
+                : showResults
+                  ? "분석 결과 접기"
+                  : "조건 선택 접기"
+            }
+            // 손잡이 막대는 작아도 끄는 영역은 창 폭 전체·높이 32px 로 둔다(창이 바깥을 잘라 위로는 넓힐 수 없다).
+            // 끄는 동안 지도·화면이 같이 움직이지 않게 touch-none
+            className="flex h-8 w-full shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+          >
+            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-line-strong" />
+          </button>
+        )}
+        {showResults && appOpen ? (
+          // 앱: 분석하기를 누르면 조건 화면이 왼쪽으로 넘어가고 분석 결과가 오른쪽에서 들어온다 (SCRUM-238 비교안)
+          <div className="flex min-h-0 flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-1/2 motion-safe:duration-300 motion-safe:ease-out">
+            <div className="flex h-11 shrink-0 items-center gap-1 pr-1 pl-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPane("conditions");
+                  setBack(true);
+                  // 분석하기를 누르면 단계가 닫히므로, 마지막으로 고르던 단계의 옵션을 다시 열어 둔다
+                  if (step === null) setStep(lastStepRef.current);
+                }}
+                aria-label="조건으로 돌아가기"
+                className="inline-flex h-10 shrink-0 items-center gap-0.5 rounded-full pr-2.5 pl-1.5 text-[13px] font-bold text-ink-600 transition-colors hover:bg-secondary"
+              >
+                <ChevronLeft className="size-5" aria-hidden="true" />
+                조건
+              </button>
+              <h2 className="min-w-0 flex-1 truncate pr-3 text-center text-sm font-extrabold text-foreground">
+                {values.neighborhood ?? "관심 상권"} · {values.category} · {values.radius}
+              </h2>
+            </div>
+            <div ref={resultSlotRef} className="min-h-0 flex-1 overflow-y-auto border-t border-border" />
           </div>
-
-          <div className="min-h-0 overflow-y-auto px-4 pt-3">
-            {step === "neighborhood" && (
-              <div id="entry-options-neighborhood" className={STEP_MOTION}>
-                <AreaSearchStep
-                  selected={draft.neighborhood}
-                  onSelect={(area) => pick({ neighborhood: area, pin: INITIAL_PIN }, "neighborhood")}
-                  onLocate={onLocate}
-                  picking={picking}
-                  onPickingChange={onPickingChange}
-                />
-              </div>
+        ) : (
+          <div
+            key={back ? "back" : "first"}
+            className={cn(
+              "contents",
+              // 앱: 결과에서 돌아오면 조건 화면이 왼쪽에서 들어온다
+              appOpen &&
+                back &&
+                "flex min-h-0 flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-1/2 motion-safe:duration-300 motion-safe:ease-out",
             )}
-            {step === "category" && (
-              <div id="entry-options-category" className={cn("space-y-2", STEP_MOTION)}>
-                <p className="text-xs text-ink-500">여러 개 고를 수 있어요. 고르지 않으면 외식 9종 전체를 봐요.</p>
-                <div className="flex flex-wrap gap-2">
+          >
+            {appOpen ? (
+              // 앱: 펼치면 제목 줄 대신 단계 탭을 알약 모양 한 줄로 두어 옵션이 들어갈 자리를 넓힌다 (SCRUM-238)
+              <div className="flex h-11 shrink-0 items-center gap-2 px-3">
+                <h2 className="sr-only">상권 · 업종 · 반경 선택</h2>
+                {STEPS.map((e) => {
+                  const active = step === e.id;
+                  return (
+                    <button
+                      type="button"
+                      aria-expanded={active}
+                      aria-controls={`entry-options-${e.id}`}
+                      aria-label={`${e.label}: ${values[e.id] ?? "선택해 주세요"}`}
+                      onClick={() => toggleStep(e.id)}
+                      className={cn(
+                        "h-8 min-w-0 flex-1 truncate rounded-full border px-2 text-[13px] font-bold transition-colors",
+                        // 흰 창 위에서도 칸이 보이도록 고르지 않은 칸은 옅은 베이지 바탕 + 진한 테두리로 둔다
+                        active
+                          ? "border-primary bg-primary-soft text-primary"
+                          : values[e.id]
+                            ? "border-line-strong bg-[#faf5f0] text-foreground"
+                            : "border-line-strong bg-[#faf5f0] text-ink-500",
+                      )}
+                      key={e.id}
+                    >
+                      {values[e.id] ?? e.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : inApp && collapsed ? (
+              // 앱: 접힌 창은 제목 줄 + 조건 칩 3개(같은 크기) + 분석하기 한 줄 (SCRUM-238 비교안)
+              <div className="space-y-2 px-3.5 pb-2">
+                <h2>
                   <button
                     type="button"
-                    aria-pressed={draft.categories.length === 0}
-                    onClick={() => pick({ categories: [] }, "category")}
-                    className={cn(CHIP, draft.categories.length === 0 ? CHIP_ON : CHIP_OFF)}
+                    onClick={expandSheet}
+                    aria-expanded={false}
+                    aria-label={hasResults && pane === "results" ? "분석 결과 펼치기" : "조건 선택 펼치기"}
+                    className="flex h-8 w-full items-center gap-2 text-left"
                   >
-                    전체
+                    <Mascot mood="thinking" className="size-7 shrink-0" />
+                    <span className="truncate text-base font-extrabold text-foreground">
+                      {hasResults && pane === "results" ? "분석 결과 보기" : "어디서 시작할까요?"}
+                    </span>
                   </button>
-                  {CATEGORIES.map((e) => {
-                    const s = draft.categories.some((c) => c.id === e.id);
+                </h2>
+                {/* 칩 3개는 같은 너비·높이로 둔다. 값이 길면 줄임표로 줄이고, 누르면 그 단계를 펼친다 */}
+                <div className="flex items-center gap-1.5">
+                  <div className="grid min-w-0 flex-1 grid-cols-3 gap-1.5">
+                    {STEPS.map((e) => (
+                      <button
+                        type="button"
+                        key={e.id}
+                        onClick={() => {
+                          onExpand?.();
+                          setPane("conditions");
+                          setBack(false);
+                          setStep(e.id);
+                          setCollapsed(false);
+                        }}
+                        aria-label={`${e.label}: ${values[e.id] ?? "선택해 주세요"}`}
+                        // 375px 에서 `관심상권: 연남동` 한 줄은 잘리므로 이름과 값을 두 줄로 둔다. 높이 44px(터치 영역)
+                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-[#faf5f0] px-2 transition-colors hover:bg-primary-soft"
+                      >
+                        <span className="text-[11px] leading-tight text-ink-600">{CHIP_LABEL[e.id]}</span>
+                        <span
+                          className={cn(
+                            "w-full truncate text-center text-[13px] leading-tight font-bold",
+                            values[e.id] ? "text-foreground" : "text-ink-500",
+                          )}
+                        >
+                          {values[e.id] ?? "선택"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={analyze}
+                    disabled={!complete}
+                    className="h-11 shrink-0 rounded-2xl bg-primary px-3.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+                  >
+                    분석하기
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <h2 className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (collapsed) onExpand?.();
+                    setCollapsed(!collapsed);
+                  }}
+                  aria-expanded={!collapsed}
+                  aria-label={collapsed ? "조건 선택 펼치기" : "조건 선택 접기"}
+                  className={cn(
+                    "flex w-full min-h-11 items-center justify-between gap-2 px-4 text-left",
+                    collapsed ? "py-3" : "pt-4 pb-3",
+                    // 앱: 접혀도 펼쳐도 제목 줄은 계정 버튼과 같은 높이로 두어 접기 화살표가 같은 자리에 있게 한다
+                    "app:h-ctrl app:min-h-0 app:py-0",
+                  )}
+                >
+                  {showSummary ? (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <MapPin className="size-4 shrink-0 text-brand" aria-hidden="true" />
+                      <span className="truncate text-base font-extrabold text-foreground app:text-sm">
+                        {values.neighborhood ?? "관심 상권 선택"} · {values.category} · {values.radius}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Mascot mood="thinking" className="size-9 app:size-7" />
+                      <span className="min-w-0">
+                        <span className="block text-xs text-ink-500 app:hidden">상권 · 업종 · 반경</span>
+                        <span className="block text-base leading-snug font-extrabold text-foreground app:text-sm">
+                          어디서 시작할까요?
+                        </span>
+                      </span>
+                    </span>
+                  )}
+                  <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-ink-500 app:text-[13px]">
+                    {showSummary && <span className="text-primary">조건 변경</span>}
+                    {collapsed ? (
+                      <ExpandIcon className="size-5" aria-hidden="true" />
+                    ) : (
+                      <FoldIcon className="size-5" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              </h2>
+            )}
+
+            {!collapsed && (
+              <div
+                className={cn(
+                  "flex flex-col min-h-0",
+                  // 앱: 펼친 내용은 같은 비율로 줄이고, 제목 줄 아래로 늘어나듯 보여 준다
+                  APP_OVERLAY_ZOOM,
+                  "app:motion-safe:animate-in app:motion-safe:fade-in app:motion-safe:slide-in-from-bottom-2 app:motion-safe:duration-200",
+                )}
+              >
+                <div className="grid grid-cols-3 gap-2 px-4 app:hidden">
+                  {STEPS.map((e, i) => {
+                    const active = step === e.id;
                     return (
                       <button
                         type="button"
-                        aria-pressed={s}
-                        onClick={() => pick({ categories: toggleCategory(draft.categories, e) }, "category")}
-                        className={cn(CHIP, s ? CHIP_ON : CHIP_OFF)}
+                        aria-expanded={active}
+                        aria-controls={`entry-options-${e.id}`}
+                        onClick={() => toggleStep(e.id)}
+                        className={cn(
+                          "min-h-14 rounded-2xl border px-1.5 py-2 text-center transition-colors",
+                          active
+                            ? "border-brand-light bg-primary-soft"
+                            : "border-border bg-card hover:border-brand-300",
+                        )}
                         key={e.id}
                       >
-                        {e.label}
+                        <span
+                          className={cn("block text-sm font-extrabold", active ? "text-primary" : "text-foreground")}
+                        >
+                          <span className="tabular-nums">{i + 1}.</span> {e.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "mt-0.5 block truncate text-xs",
+                            values[e.id] ? "font-bold text-ink-600" : "text-ink-400",
+                          )}
+                        >
+                          {values[e.id] ?? "선택해 주세요"}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
-            )}
-            {step === "radius" && (
-              <div id="entry-options-radius" className={cn("grid grid-cols-4 gap-2", STEP_MOTION)}>
-                {RADIUS_OPTIONS.map((e) => (
-                  <button
-                    type="button"
-                    aria-pressed={draft.radiusM === e.value}
-                    onClick={() => pick({ radiusM: e.value }, "radius")}
-                    className={cn(CHIP, "px-0 tabular-nums", draft.radiusM === e.value ? CHIP_ON : CHIP_OFF)}
-                    key={e.value}
-                  >
-                    {e.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {step === null && <p className="text-sm text-ink-500">항목을 누르면 고를 수 있는 옵션이 나와요.</p>}
-          </div>
 
-          <div className="p-4 space-y-2">
-            <button
-              type="button"
-              onClick={analyze}
-              disabled={!complete}
-              className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
-            >
-              분석하기
-            </button>
-            {!applied && <p className="text-center text-xs text-ink-400">관심 상권을 고르면 바로 지도에 보여 드려요</p>}
+                {/* 앱: 세 단계를 같은 칸에 겹쳐 두고 지금 단계만 보인다. 창 높이는 가장 긴 단계(관심 상권)에 맞춰 바뀌지 않고,
+                업종·반경은 그 높이를 채우도록 늘린다. 넘치면 안에서 스크롤 */}
+                <div className="min-h-0 overflow-y-auto px-4 pt-3 app:grid app:pt-1.5">
+                  {(step === "neighborhood" || inApp) && (
+                    <div
+                      id="entry-options-neighborhood"
+                      {...stepLayer("neighborhood")}
+                      className={cn(STEP_MOTION, stepLayer("neighborhood").className)}
+                    >
+                      <AreaSearchStep
+                        selected={draft.neighborhood}
+                        onSelect={(area) => pick({ neighborhood: area, pin: INITIAL_PIN }, "neighborhood")}
+                        onLocate={onLocate}
+                        picking={picking}
+                        onPickingChange={onPickingChange}
+                      />
+                    </div>
+                  )}
+                  {(step === "category" || inApp) && (
+                    <div
+                      id="entry-options-category"
+                      {...stepLayer("category")}
+                      className={cn(
+                        "space-y-2 app:flex app:flex-col app:gap-2 app:space-y-0",
+                        STEP_MOTION,
+                        stepLayer("category").className,
+                      )}
+                    >
+                      <p className="text-xs text-ink-500">
+                        여러 개 고를 수 있어요. 고르지 않으면 외식 9종 전체를 봐요.
+                      </p>
+                      {/* 앱: 4칸 격자로 두고 남는 높이를 줄마다 나눠 채운다 */}
+                      <div className="flex flex-wrap gap-2 app:grid app:flex-1 app:auto-rows-fr app:grid-cols-4 app:gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={draft.categories.length === 0}
+                          onClick={() => pick({ categories: [] }, "category")}
+                          className={cn(CHIP, CATEGORY_CHIP_FILL, draft.categories.length === 0 ? CHIP_ON : CHIP_OFF)}
+                        >
+                          전체
+                        </button>
+                        {CATEGORIES.map((e) => {
+                          const s = draft.categories.some((c) => c.id === e.id);
+                          return (
+                            <button
+                              type="button"
+                              aria-pressed={s}
+                              onClick={() => pick({ categories: toggleCategory(draft.categories, e) }, "category")}
+                              className={cn(CHIP, CATEGORY_CHIP_FILL, s ? CHIP_ON : CHIP_OFF)}
+                              key={e.id}
+                            >
+                              {e.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {(step === "radius" || inApp) && (
+                    <div
+                      id="entry-options-radius"
+                      {...stepLayer("radius")}
+                      className={cn("app:flex app:flex-col app:gap-2", STEP_MOTION, stepLayer("radius").className)}
+                    >
+                      <p className="hidden text-xs text-ink-500 app:block">
+                        관심 상권 핀을 중심으로 이 거리 안의 매장을 봐요. 걷는 시간은 1분에 80m 기준이에요.
+                      </p>
+                      {/* 웹: 한 줄 4칸. 앱: 걷는 시간을 붙인 목록으로 두고 상권 단계 높이를 줄마다 나눠 채운다 */}
+                      <div className="grid grid-cols-4 gap-2 app:flex-1 app:auto-rows-fr app:grid-cols-1 app:gap-1.5">
+                        {RADIUS_OPTIONS.map((e) => {
+                          const on = draft.radiusM === e.value;
+                          return (
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => pick({ radiusM: e.value }, "radius")}
+                              className={cn(
+                                CHIP,
+                                "px-0 tabular-nums",
+                                "app:flex app:h-auto app:min-h-0 app:items-center app:justify-between app:rounded-2xl app:px-4",
+                                on ? CHIP_ON : CHIP_OFF,
+                              )}
+                              key={e.value}
+                            >
+                              <span className="app:text-[calc(14px/0.85)]">{e.label}</span>
+                              <span
+                                className={cn(
+                                  "hidden text-[calc(12px/0.85)] font-medium app:inline",
+                                  on ? "text-primary-foreground/85" : "text-ink-500",
+                                )}
+                              >
+                                걸어서 약 {walkMinutes(e.value)}분
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {step === null && (
+                    <p className="text-sm text-ink-500 app:[grid-area:1/1]">
+                      항목을 누르면 고를 수 있는 옵션이 나와요.
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 space-y-2 app:pt-2 app:pb-2.5">
+                  <div className="flex gap-2">
+                    {/* 앱: 초기화는 분석하기 왼쪽에 같은 굵기의 아이콘 버튼으로 둔다 */}
+                    {appOpen && onReset && (
+                      <button
+                        type="button"
+                        onClick={onReset}
+                        aria-label="초기화"
+                        title="초기화"
+                        className="inline-flex size-[calc(2rem/0.85)] shrink-0 items-center justify-center rounded-full border border-border bg-card text-ink-500 transition-colors app:border-line-strong app:bg-[#faf5f0] hover:border-brand-300 hover:text-primary"
+                      >
+                        <RotateCcw className="size-5" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={analyze}
+                      disabled={!complete}
+                      className="flex min-h-12 w-full min-w-0 flex-1 app:h-[calc(2rem/0.85)] app:min-h-0 app:rounded-full app:text-[calc(14px/0.85)] items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+                    >
+                      분석하기
+                    </button>
+                  </div>
+                  {!applied && (
+                    <p className="text-center text-xs text-ink-400 app:hidden">
+                      관심 상권을 고르면 바로 지도에 보여 드려요
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
-    </section>
+        )}
+      </section>
+    </>
   );
 }
