@@ -345,7 +345,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 계약 목록 (A32)
+         * @description 내 계약을 진단 연결 여부와 관계없이 준다. 취소 중이거나 만료된 계약은 뺀다. `created_at` 내림차순, 같으면 `id` 내림차순. 잘못된 커서는 422다.
+         */
+        get: operations["list_contracts_api_v1_contracts_get"];
         put?: never;
         /**
          * 계약서 업로드 (A15)
@@ -400,6 +404,26 @@ export interface paths {
          * @description 조건 키에 맞지 않는 값은 422 `invalid_term`이다. `start_date`는 `end_date`보다 빨라야 하고 월세는 1 이상이다. `complete`가 true면 `monthly_rent`, `start_date`, `end_date` 확인이 필수이며 빠지면 422 `terms_incomplete`다. 오류가 있으면 아무것도 저장하지 않는다. true면 confirmed, false면 needs_review가 된다. confirmed 상태에서 부르면 그 계약으로 만든 계산을 지우고 `application`은 null이 된다. 처리 중이면 409 `contract_processing`, 실패한 계약이면 409 `contract_failed`다.
          */
         patch: operations["update_terms_api_v1_contracts__contract_id__terms_patch"];
+        trace?: never;
+    };
+    "/api/v1/contracts/{contract_id}/diagnosis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 계약 진단 연결·변경·해제 (A33)
+         * @description 진단을 연결하거나 바꾼다. `diagnosis_id`가 null이면 연결을 풀고 `same_place_confirmed`는 보지 않는다. 연결할 때 `same_place_confirmed`가 true가 아니면 422 `same_place_unconfirmed`다. 계약서 주소는 마스킹으로 지워지므로 서버는 같은 자리인지 확인하지 않는다. 다른 사용자의 계약과 취소 중인 계약, 다른 사용자의 진단, 만료·삭제 요청한 진단은 404다. 처리 중이면 409 `contract_processing`, 실패한 계약이면 409 `contract_failed`다. 업종이 달라도 연결한다. 연결·변경·해제하면 이 계약으로 만든 계산을 지우고 `application`은 null이 된다. 지금과 같은 진단을 보내면 아무것도 바꾸지 않는다.
+         */
+        patch: operations["link_diagnosis_api_v1_contracts__contract_id__diagnosis_patch"];
         trace?: never;
     };
     "/api/v1/contracts/{contract_id}/apply": {
@@ -659,6 +683,26 @@ export interface components {
              */
             notice: string;
         };
+        /**
+         * ContractDiagnosisLinkRequest
+         * @description A33 진단 연결·변경·해제.
+         * @example {
+         *       "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+         *       "same_place_confirmed": true
+         *     }
+         */
+        ContractDiagnosisLinkRequest: {
+            /**
+             * Diagnosis Id
+             * @description 연결하거나 바꿀 진단. null이면 연결을 푼다
+             */
+            diagnosis_id: string | null;
+            /**
+             * Same Place Confirmed
+             * @description 같은 자리의 진단인지 확인했는지 여부. 연결할 때는 true여야 하고, 해제할 때는 보지 않는다
+             */
+            same_place_confirmed?: boolean | null;
+        };
         /** ContractExit */
         ContractExit: {
             /** Month */
@@ -733,6 +777,68 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+        };
+        /**
+         * ContractListDiagnosis
+         * @description A32 항목에 담는 연결한 진단.
+         */
+        ContractListDiagnosis: {
+            /**
+             * Id
+             * Format: uuid
+             * @example 00000000-0000-4000-8000-000000000001
+             */
+            id: string;
+            /**
+             * Address
+             * @example 예시 주소
+             */
+            address: string;
+            /**
+             * Category Id
+             * @example cafe
+             */
+            category_id: string;
+        };
+        /** ContractListItem */
+        ContractListItem: {
+            /**
+             * Id
+             * Format: uuid
+             * @example 00000000-0000-4000-8000-000000000004
+             */
+            id: string;
+            /**
+             * Status
+             * @example needs_review
+             * @enum {string}
+             */
+            status: "processing" | "needs_review" | "confirmed" | "failed";
+            /** @description 연결 전이거나 연결이 풀리면 null */
+            diagnosis: components["schemas"]["ContractListDiagnosis"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @example 2026-11-25T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             * @description 계약 생성 후 30일. 진단 만료와 따로 계산한다
+             * @example 2026-12-25T00:00:00Z
+             */
+            expires_at: string;
+        };
+        /** ContractListResponse */
+        ContractListResponse: {
+            /** Items */
+            items: components["schemas"]["ContractListItem"][];
+            /**
+             * Next Cursor
+             * @description 마지막 쪽은 null
+             */
+            next_cursor: string | null;
         };
         /** ContractProfitSnapshot */
         ContractProfitSnapshot: {
@@ -2857,6 +2963,75 @@ export interface operations {
             };
         };
     };
+    list_contracts_api_v1_contracts_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description 이전 응답의 `next_cursor` */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     create_contract_api_v1_contracts_post: {
         parameters: {
             query?: never;
@@ -3145,6 +3320,95 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ContractTermsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    link_diagnosis_api_v1_contracts__contract_id__diagnosis_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractDiagnosisLinkRequest"];
             };
         };
         responses: {

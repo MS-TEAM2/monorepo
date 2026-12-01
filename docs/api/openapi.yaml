@@ -1097,17 +1097,86 @@ paths:
         보내면 만든 계약을 그 진단에 연결한다. 다른 사용자의 진단, 만료·삭제 요청한 진단이면 404다. 사용자당 처리 중인 계약은 1개이며,
         이미 있으면 409 `contract_processing`이다. 실패·확인한 계약이 있어도 새로 올릴 수 있다.
       operationId: create_contract_api_v1_contracts_post
+      security:
+      - HTTPBearer: []
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractAcceptedResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Content Too Large
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unsupported Media Type
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Content
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
       requestBody:
+        required: true
         content:
           multipart/form-data:
             schema:
+              type: object
+              required:
+              - files
+              - consent_version
+              - consented
               properties:
                 files:
+                  type: array
+                  minItems: 1
                   items:
                     type: string
                     format: binary
-                  type: array
-                  minItems: 1
                   description: JPG·PNG·PDF, 파일당 10MB, 합계 20MB, 최대 10쪽. 여러 번 보내며 보낸
                     순서가 쪽 순서다
                 consent_version:
@@ -1120,75 +1189,72 @@ paths:
                   type: string
                   format: uuid
                   description: 선택. 진단 결과에서 올리면 그 진단 ID. 없으면 진단 연결 없이 만든다
-              type: object
-              required:
-              - files
-              - consent_version
-              - consented
-        required: true
+    get:
+      tags:
+      - contracts
+      summary: 계약 목록 (A32)
+      description: 내 계약을 진단 연결 여부와 관계없이 준다. 취소 중이거나 만료된 계약은 뺀다. `created_at` 내림차순,
+        같으면 `id` 내림차순. 잘못된 커서는 422다.
+      operationId: list_contracts_api_v1_contracts_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 이전 응답의 `next_cursor`
+          title: Cursor
+        description: 이전 응답의 `next_cursor`
       responses:
-        '202':
+        '200':
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ContractAcceptedResponse'
+                $ref: '#/components/schemas/ContractListResponse'
         '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '413':
-          description: Content Too Large
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '415':
-          description: Unsupported Media Type
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
           description: Unprocessable Content
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
           description: Too Many Requests
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: Service Unavailable
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-      security:
-      - HTTPBearer: []
+          description: Service Unavailable
   /api/v1/contracts/{contract_id}:
     get:
       tags:
@@ -1339,6 +1405,83 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ContractTermsUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDetailResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Content
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+  /api/v1/contracts/{contract_id}/diagnosis:
+    patch:
+      tags:
+      - contracts
+      summary: 계약 진단 연결·변경·해제 (A33)
+      description: 진단을 연결하거나 바꾼다. `diagnosis_id`가 null이면 연결을 풀고 `same_place_confirmed`는
+        보지 않는다. 연결할 때 `same_place_confirmed`가 true가 아니면 422 `same_place_unconfirmed`다.
+        계약서 주소는 마스킹으로 지워지므로 서버는 같은 자리인지 확인하지 않는다. 다른 사용자의 계약과 취소 중인 계약, 다른 사용자의 진단,
+        만료·삭제 요청한 진단은 404다. 처리 중이면 409 `contract_processing`, 실패한 계약이면 409 `contract_failed`다.
+        업종이 달라도 연결한다. 연결·변경·해제하면 이 계약으로 만든 계산을 지우고 `application`은 null이 된다. 지금과 같은
+        진단을 보내면 아무것도 바꾸지 않는다.
+      operationId: link_diagnosis_api_v1_contracts__contract_id__diagnosis_patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: contract_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Contract Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractDiagnosisLinkRequest'
       responses:
         '200':
           description: Successful Response
@@ -1829,6 +1972,30 @@ components:
       - notice
       title: ContractDetailResponse
       description: 처리 중과 실패에는 terms, findings가 빈 배열이다. 처리가 끝나면 terms는 9개다.
+    ContractDiagnosisLinkRequest:
+      properties:
+        diagnosis_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Diagnosis Id
+          description: 연결하거나 바꿀 진단. null이면 연결을 푼다
+        same_place_confirmed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Same Place Confirmed
+          description: 같은 자리의 진단인지 확인했는지 여부. 연결할 때는 true여야 하고, 해제할 때는 보지 않는다
+      additionalProperties: false
+      type: object
+      required:
+      - diagnosis_id
+      title: ContractDiagnosisLinkRequest
+      description: A33 진단 연결·변경·해제.
+      examples:
+      - diagnosis_id: 00000000-0000-4000-8000-000000000001
+        same_place_confirmed: true
     ContractExit:
       properties:
         month:
@@ -1967,6 +2134,93 @@ components:
       - effective_on
       - checked_at
       title: ContractLaw
+    ContractListDiagnosis:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+          examples:
+          - 00000000-0000-4000-8000-000000000001
+        address:
+          type: string
+          title: Address
+          examples:
+          - 예시 주소
+        category_id:
+          type: string
+          title: Category Id
+          examples:
+          - cafe
+      type: object
+      required:
+      - id
+      - address
+      - category_id
+      title: ContractListDiagnosis
+      description: A32 항목에 담는 연결한 진단.
+    ContractListItem:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+          examples:
+          - 00000000-0000-4000-8000-000000000004
+        status:
+          type: string
+          enum:
+          - processing
+          - needs_review
+          - confirmed
+          - failed
+          title: Status
+          examples:
+          - needs_review
+        diagnosis:
+          anyOf:
+          - $ref: '#/components/schemas/ContractListDiagnosis'
+          - type: 'null'
+          description: 연결 전이거나 연결이 풀리면 null
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+          examples:
+          - '2026-11-25T00:00:00Z'
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+          description: 계약 생성 후 30일. 진단 만료와 따로 계산한다
+          examples:
+          - '2026-12-25T00:00:00Z'
+      type: object
+      required:
+      - id
+      - status
+      - diagnosis
+      - created_at
+      - expires_at
+      title: ContractListItem
+    ContractListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ContractListItem'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: 마지막 쪽은 null
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ContractListResponse
     ContractProfitSnapshot:
       properties:
         monthly_rent:

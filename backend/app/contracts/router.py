@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile
@@ -13,6 +14,8 @@ from app.contracts.schemas import (
     ContractApplication,
     ContractApplyRequest,
     ContractDetailResponse,
+    ContractDiagnosisLinkRequest,
+    ContractListResponse,
     ContractTermsUpdateRequest,
     ContractUploadForm,
 )
@@ -117,6 +120,24 @@ async def create_contract(
 
 
 @router.get(
+    "",
+    response_model=ContractListResponse,
+    responses=error_responses(401, 403, 422, 429, 503),
+    summary="계약 목록 (A32)",
+    description=(
+        "내 계약을 진단 연결 여부와 관계없이 준다. 취소 중이거나 만료된 계약은 뺀다. "
+        "`created_at` 내림차순, 같으면 `id` 내림차순. 잘못된 커서는 422다."
+    ),
+)
+async def list_contracts(
+    token: BearerToken,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[str | None, Query(description="이전 응답의 `next_cursor`")] = None,
+) -> ContractListResponse:
+    return await service.list_contracts()
+
+
+@router.get(
     "/{contract_id}",
     response_model=ContractDetailResponse,
     responses=error_responses(401, 403, 404, 422, 429, 503),
@@ -150,6 +171,28 @@ async def update_terms(
     user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractTermsUpdateRequest
 ) -> ContractDetailResponse:
     return await service.update_terms(db, user.user_id, contract_id, body)
+
+
+@router.patch(
+    "/{contract_id}/diagnosis",
+    response_model=ContractDetailResponse,
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
+    summary="계약 진단 연결·변경·해제 (A33)",
+    description=(
+        "진단을 연결하거나 바꾼다. `diagnosis_id`가 null이면 연결을 풀고 "
+        "`same_place_confirmed`는 보지 않는다. 연결할 때 `same_place_confirmed`가 true가 "
+        "아니면 422 `same_place_unconfirmed`다. 계약서 주소는 마스킹으로 지워지므로 서버는 "
+        "같은 자리인지 확인하지 않는다. 다른 사용자의 계약과 취소 중인 계약, 다른 사용자의 "
+        "진단, 만료·삭제 요청한 진단은 404다. 처리 중이면 409 `contract_processing`, 실패한 "
+        "계약이면 409 `contract_failed`다. 업종이 달라도 연결한다. 연결·변경·해제하면 이 "
+        "계약으로 만든 계산을 지우고 `application`은 null이 된다. 지금과 같은 진단을 보내면 "
+        "아무것도 바꾸지 않는다."
+    ),
+)
+async def link_diagnosis(
+    token: BearerToken, contract_id: UUID, body: ContractDiagnosisLinkRequest
+) -> ContractDetailResponse:
+    return await service.link_diagnosis()
 
 
 @router.post(

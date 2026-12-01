@@ -1,4 +1,4 @@
-"""계약서 API 명세(A15–A19)와 라우트의 입력·인증. A15·A18·A19는 빈 라우트다."""
+"""계약서 API 명세(A15–A19·A32·A33)와 라우트의 입력·인증. A19·A32·A33은 빈 라우트다."""
 
 import uuid
 
@@ -16,10 +16,12 @@ UPLOAD_PATH = "/api/v1/contracts"
 DETAIL_PATH = "/api/v1/contracts/{contract_id}"
 TERMS_PATH = "/api/v1/contracts/{contract_id}/terms"
 APPLY_PATH = "/api/v1/contracts/{contract_id}/apply"
+LINK_PATH = "/api/v1/contracts/{contract_id}/diagnosis"
 UPLOAD = UPLOAD_PATH
 DETAIL = DETAIL_PATH.format(contract_id=ID)
 TERMS = TERMS_PATH.format(contract_id=ID)
 APPLY = APPLY_PATH.format(contract_id=ID)
+LINK = LINK_PATH.format(contract_id=ID)
 AUTH = {"Authorization": "Bearer any"}
 REQUESTS = [
     ("POST", UPLOAD),
@@ -27,6 +29,8 @@ REQUESTS = [
     ("PATCH", TERMS),
     ("POST", APPLY),
     ("DELETE", DETAIL),
+    ("GET", UPLOAD),
+    ("PATCH", LINK),
 ]
 
 TERM_KEYS = [
@@ -137,6 +141,30 @@ APPLICATION_EXAMPLE = {
     "created_at": "2026-11-25T00:00:00Z",
 }
 
+# API 명세서 A32 응답 예시
+LIST_EXAMPLE = {
+    "items": [
+        {
+            "id": ID,
+            "status": "needs_review",
+            "diagnosis": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "address": "예시 주소",
+                "category_id": "cafe",
+            },
+            "created_at": "2026-11-25T00:00:00Z",
+            "expires_at": "2026-12-25T00:00:00Z",
+        }
+    ],
+    "next_cursor": None,
+}
+
+# API 명세서 A33 요청 예시
+LINK_BODY = {
+    "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+    "same_place_confirmed": True,
+}
+
 
 @pytest.fixture
 def client():
@@ -190,6 +218,8 @@ def contract_model(name: str):
         (TERMS_PATH, "patch", {"200", "401", "403", "404", "409", "422", "429", "503"}),
         (APPLY_PATH, "post", {"201", "401", "403", "404", "409", "422", "429", "503"}),
         (DETAIL_PATH, "delete", {"202", "204", "401", "403", "404", "422", "429", "503"}),
+        (UPLOAD_PATH, "get", {"200", "401", "403", "422", "429", "503"}),
+        (LINK_PATH, "patch", {"200", "401", "403", "404", "409", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_and_bearer_auth(path, method, statuses):
@@ -205,6 +235,9 @@ def test_spec_lists_status_codes_and_bearer_auth(path, method, statuses):
         (TERMS_PATH, "patch", "200", "ContractDetailResponse"),
         # A16의 application과 같은 형식이다.
         (APPLY_PATH, "post", "201", "ContractApplication"),
+        (UPLOAD_PATH, "get", "200", "ContractListResponse"),
+        # A16 응답과 같은 형식이다.
+        (LINK_PATH, "patch", "200", "ContractDetailResponse"),
     ],
 )
 def test_success_response_models(path, method, status, model):
@@ -237,6 +270,11 @@ def test_success_response_models(path, method, status, model):
             APPLY_PATH,
             "post",
             ["contract_not_confirmed", "contract_failed", "contract_not_linked"],
+        ),
+        (
+            LINK_PATH,
+            "patch",
+            ["same_place_unconfirmed", "contract_processing", "contract_failed"],
         ),
     ],
 )
@@ -368,6 +406,13 @@ def test_upload_is_documented_as_multipart():
         ("RestorationValue", set(RESTORATION), set(RESTORATION)),
         ("ContractTermUpdate", {"term_key", "confirmed_value"}, {"confirmed_value"}),
         ("ContractTermsUpdateRequest", {"terms", "complete"}, set()),
+        ("ContractListResponse", {"items", "next_cursor"}, {"next_cursor"}),
+        (
+            "ContractListItem",
+            {"id", "status", "diagnosis", "created_at", "expires_at"},
+            {"diagnosis"},
+        ),
+        ("ContractListDiagnosis", {"id", "address", "category_id"}, set()),
     ],
 )
 def test_schema_fields_are_always_present(model, fields, nullable):
@@ -404,6 +449,8 @@ def test_schema_fields_are_always_present(model, fields, nullable):
         ("ContractTermChange", "term_key", TERM_KEYS),
         ("ContractFinding", "rule_id", [f"R0{n}" for n in range(1, 9)]),
         ("ContractFinding", "severity", ["high", "medium", "low"]),
+        # A32도 canceling 계약은 뺀다.
+        ("ContractListItem", "status", ["processing", "needs_review", "confirmed", "failed"]),
     ],
 )
 def test_enums(model, field, values):
@@ -794,3 +841,99 @@ def test_apply_validation_error_does_not_echo_input(client, signed_in):
 
 def test_delete_contract_is_not_implemented_yet(client):
     assert_stub(client.delete(DETAIL, headers=AUTH))
+
+
+# A32 계약 목록
+
+
+@pytest.mark.parametrize("diagnosis", [LIST_EXAMPLE["items"][0]["diagnosis"], None])
+def test_spec_example_fits_list_response(diagnosis):
+    example = {**LIST_EXAMPLE, "items": [{**LIST_EXAMPLE["items"][0], "diagnosis": diagnosis}]}
+
+    model = contract_model("ContractListResponse").model_validate(example)
+
+    assert model.model_dump(mode="json") == example
+
+
+@pytest.mark.parametrize(
+    ("model", "example"),
+    [
+        ("ContractListItem", LIST_EXAMPLE["items"][0]),
+        ("ContractListDiagnosis", LIST_EXAMPLE["items"][0]["diagnosis"]),
+    ],
+)
+def test_list_field_examples_match_the_spec(model, example):
+    # FastAPI는 명세의 예시에서 null 값을 지우므로 객체 예시 대신 필드 예시를 둔다.
+    properties = component(model)["properties"]
+    examples = {name: prop["examples"] for name, prop in properties.items() if "examples" in prop}
+
+    assert examples == {name: [value] for name, value in example.items() if name != "diagnosis"}
+
+
+def test_list_query_matches_diagnosis_list():
+    # 목록 규칙은 공통이라 A10과 A32의 쿼리가 같다.
+    contracts = operation(UPLOAD_PATH, "get")["parameters"]
+    diagnoses = operation("/api/v1/diagnoses", "get")["parameters"]
+
+    assert contracts == diagnoses
+
+
+@pytest.mark.parametrize("query", ["", "?limit=1", "?limit=100&cursor=abc"])
+def test_list_contracts_is_not_implemented_yet(client, query):
+    assert_stub(client.get(UPLOAD + query, headers=AUTH))
+
+
+@pytest.mark.parametrize("query", ["?limit=0", "?limit=101", "?limit=abc"])
+def test_invalid_list_query_is_rejected(client, query):
+    assert_invalid(client.get(UPLOAD + query, headers=AUTH))
+
+
+# A33 계약 진단 연결
+
+
+def test_link_request_schema():
+    request = component("ContractDiagnosisLinkRequest")
+
+    assert set(request["properties"]) == {"diagnosis_id", "same_place_confirmed"}
+    # diagnosis_id를 빠뜨린 요청이 연결 해제가 되지 않게 필수다.
+    assert request["required"] == ["diagnosis_id"]
+    assert is_nullable(request["properties"]["diagnosis_id"])
+    assert request["additionalProperties"] is False
+    assert request["examples"] == [LINK_BODY]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        LINK_BODY,
+        {"diagnosis_id": None},
+        {"diagnosis_id": None, "same_place_confirmed": False},
+        # 같은 자리 미확인은 service가 422 same_place_unconfirmed로 막는다(SCRUM-195).
+        {"diagnosis_id": ID},
+        {"diagnosis_id": ID, "same_place_confirmed": False},
+        {"diagnosis_id": ID, "same_place_confirmed": None},
+    ],
+)
+def test_link_diagnosis_is_not_implemented_yet(client, payload):
+    assert_stub(client.patch(LINK, json=payload, headers=AUTH))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"same_place_confirmed": True},
+        {"diagnosis_id": "abc", "same_place_confirmed": True},
+        {"diagnosis_id": ID, "same_place_confirmed": "true"},
+        {"diagnosis_id": ID, "same_place_confirmed": 1},
+        {**LINK_BODY, "unknown": 1},
+    ],
+)
+def test_invalid_link_is_rejected(client, payload):
+    assert_invalid(client.patch(LINK, json=payload, headers=AUTH))
+
+
+def test_link_rejects_invalid_contract_id(client):
+    url = LINK_PATH.format(contract_id="abc")
+
+    assert_invalid(client.patch(url, json=LINK_BODY, headers=AUTH))
