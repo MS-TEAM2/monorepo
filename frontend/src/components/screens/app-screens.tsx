@@ -412,8 +412,13 @@ export function DiagnosisReportScreen() {
     () => "",
   );
   const requestedId = parseReportQuery(new URLSearchParams(search))?.id ?? null;
-  // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다
-  const idToOpen = requestedId !== null && requestedId !== matchedDiagnosisId ? requestedId : null;
+  // 입력값 고치기: 최신 진단을 불러오는 중(loading)이거나, 불러와서 입력 화면으로 떠나는 중(leaving) (SCRUM-247)
+  const [editInputs, setEditInputs] = useState<"idle" | "loading" | "leaving">("idle");
+  const [editError, setEditError] = useState<ApiErrorKind | null>(null);
+  const leaving = editInputs === "leaving";
+  // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다.
+  // 입력값 고치기로 떠나는 중에는 비운 결과를 다시 채우지 않는다
+  const idToOpen = !leaving && requestedId !== null && requestedId !== matchedDiagnosisId ? requestedId : null;
   const [openFailure, setOpenFailure] = useState<{ id: string; kind: ApiErrorKind } | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
   const failureKind = openFailure && openFailure.id === idToOpen ? openFailure.kind : null;
@@ -434,9 +439,25 @@ export function DiagnosisReportScreen() {
   // 진단하기를 거치지 않고 열었으면 손익만 계산해 둔다. 생존은 진단하기 전 상태로 보여 준다.
   // 주소에 진단 ID 가 있으면 그 진단을 연다. 새로고침 직후에는 search 가 아직 비어 있어 주소를 직접 읽는다
   useEffect(() => {
-    if (report || parseReportQuery(new URLSearchParams(window.location.search))) return;
+    if (report || leaving || parseReportQuery(new URLSearchParams(window.location.search))) return;
     prepareReport();
-  }, [report, prepareReport, requestedId]);
+  }, [report, prepareReport, requestedId, leaving]);
+
+  // 메모리의 값을 이어 쓰지 않고 DB 에 저장된 최신 진단을 불러와 고친다. 실패하면 결과 화면 그대로 안내한다
+  const editInputsFromLatest = async () => {
+    if (editInputs !== "idle") return;
+    setEditInputs("loading");
+    try {
+      await s.editLatestDiagnosis();
+    } catch (error) {
+      setEditInputs("idle");
+      setEditError(toErrorKind(error));
+      return;
+    }
+    setEditInputs("leaving");
+    go("diagnose");
+  };
+  const editErrorCopy = editError ? ERROR_COPY[editError] : null;
 
   // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 응답의 값이다
   const rentSimulation = useRentSimulation(s.diagnosisId);
@@ -478,13 +499,48 @@ export function DiagnosisReportScreen() {
           onSliderRentCommit={rentSimulation.commit}
           isSliderSyncing={rentSimulation.syncing}
           apiFallbackMessage={rentSimulation.failed ? "월세를 바꾼 계산은 서버에 저장되지 않았어요." : ""}
-          onEditInputs={() => go("diagnose")}
+          onEditInputs={editInputsFromLatest}
+          isLoadingInputs={editInputs !== "idle"}
           // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
           onGoContract={() => navigate(contractHref(matchedDiagnosisId))}
           // 진단한 업종을 넘긴다. 체크리스트 기록이 있으면 체크리스트 화면이 기록을 먼저 보여 준다 (SCRUM-166)
           onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
       )}
+      <AlertDialog open={editErrorCopy !== null} onOpenChange={(open) => !open && setEditError(null)}>
+        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
+              저장된 입력값을 불러오지 못했어요
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+              {editError === "not_found"
+                ? "저장된 진단을 찾을 수 없어요. 진단하기로 새로 진단해 주세요."
+                : `${editErrorCopy?.title}. ${editErrorCopy?.description}`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row">
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              닫기
+            </AlertDialogCancel>
+            {editErrorCopy?.needsLogin ? (
+              <AlertDialogAction
+                className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
+                onClick={() => openLogin()}
+              >
+                로그인
+              </AlertDialogAction>
+            ) : editErrorCopy?.retryable ? (
+              <AlertDialogAction
+                className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
+                onClick={() => void editInputsFromLatest()}
+              >
+                다시 시도
+              </AlertDialogAction>
+            ) : null}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }

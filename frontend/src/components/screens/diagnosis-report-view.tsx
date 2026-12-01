@@ -31,6 +31,8 @@ type DiagnosisReportViewProps = {
   isSliderSyncing: boolean;
   apiFallbackMessage: string;
   onEditInputs: () => void;
+  /** 입력값 고치기에서 최신 진단을 불러오는 중 (SCRUM-247) */
+  isLoadingInputs?: boolean;
   onGoContract: () => void;
   /** 체크리스트로 간다. 계약서 검토 결과의 체크리스트 버튼과 같은 모양이다 (SCRUM-246) */
   onGoGuide: () => void;
@@ -52,6 +54,7 @@ export function DiagnosisReportView({
   isSliderSyncing,
   apiFallbackMessage,
   onEditInputs,
+  isLoadingInputs = false,
   onGoContract,
   onGoGuide,
 }: DiagnosisReportViewProps) {
@@ -108,9 +111,11 @@ export function DiagnosisReportView({
         <button
           type="button"
           onClick={onEditInputs}
-          className="mt-3 min-h-11 w-full rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+          disabled={isLoadingInputs}
+          aria-busy={isLoadingInputs}
+          className="mt-3 min-h-11 w-full rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand disabled:cursor-wait disabled:opacity-60"
         >
-          입력값 고치기
+          {isLoadingInputs ? "저장된 입력값 불러오는 중…" : "입력값 고치기"}
         </button>
       </section>
 
