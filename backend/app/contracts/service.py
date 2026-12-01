@@ -512,16 +512,18 @@ async def _application(db: AsyncSession, contract_id: uuid.UUID) -> ContractAppl
 
 async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetailResponse:
     analyzed = contract.status in ANALYZED
+    diagnosis_id = await _linked_diagnosis(db, contract)
     return ContractDetailResponse(
         id=contract.id,
-        diagnosis_id=await _linked_diagnosis(db, contract),
+        diagnosis_id=diagnosis_id,
         status=contract.status,
         step=contract.step if contract.status == "processing" else None,
         original_deleted=contract.original_deleted_at is not None,
         # 처리 중과 실패에는 빈 배열이다.
         terms=await _terms(db, contract.id) if analyzed else [],
         findings=await _findings(db, contract.id) if analyzed else [],
-        application=await _application(db, contract.id),
+        # 비교에는 진단 입력이 들어 있어, 진단을 볼 수 없으면 삭제 전이라도 주지 않는다.
+        application=None if diagnosis_id is None else await _application(db, contract.id),
         error_code=contract.error_code,
         created_at=contract.created_at,
         expires_at=contract.expires_at,

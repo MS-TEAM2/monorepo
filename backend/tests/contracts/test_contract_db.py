@@ -281,11 +281,14 @@ def test_unfinished_contract_has_no_terms_or_findings(database_url, status):
         "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
     ],
 )
-def test_diagnosis_id_is_null_when_diagnosis_is_hidden(database_url, change):
+def test_hidden_diagnosis_hides_link_and_application(database_url, change):
     contract_id = add_contract(database_url)
+    add_application(database_url, contract_id)
     execute(database_url, change)
 
-    assert get(database_url, contract_id).diagnosis_id is None
+    # A17도 A16과 같은 응답을 준다.
+    for detail in (get(database_url, contract_id), update(database_url, contract_id, {})):
+        assert (detail.diagnosis_id, detail.application) == (None, None)
 
 
 def test_unlinked_contract(database_url):
