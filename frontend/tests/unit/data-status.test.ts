@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { DataStatusList, ModelStatus } from "@/components/about-data/about-data-view";
 import { DATASETS, type DataStatusItem } from "@/lib/api/data-status";
-import { baseLabel, datasetInfo, missingLocationLabel, statusView } from "@/lib/data-status";
+import { baseLabel, datasetInfo, missingLocationLabel, PRIVACY_NOTES, statusView } from "@/lib/data-status";
 import { SAMPLE_DATA_STATUS } from "@/lib/mock/data-status";
 
 const ITEM: DataStatusItem = {
@@ -64,6 +64,19 @@ describe("S11 화면", () => {
     expect(markup).toContain("수집 전");
     expect(markup).toContain("출처 보기");
     expect(markup).toContain("좌표 없음");
+  });
+
+  it("계약서 삭제를 단정하지 않고 지연 가능성과 결과 보관 기간을 알린다", () => {
+    const markup = renderToStaticMarkup(createElement(DataStatusList, { status: SAMPLE_DATA_STATUS }));
+    expect(markup).toContain("처리 후 삭제 요청(장애 시 지연 가능), 분석 결과는 30일 보관");
+    expect(markup).not.toContain("즉시 삭제");
+  });
+
+  it("개인정보 안내도 계약서 삭제를 단정하지 않는다", () => {
+    const note = PRIVACY_NOTES.find((item) => item.startsWith("계약서 원본"));
+    expect(note).toContain("처리 후 삭제를 요청해요");
+    expect(note).toContain("지연될 수 있어요");
+    expect(note).not.toContain("지워요");
   });
 
   it("모델이 없으면 수치 없이 검증 전이라고 알린다 (스펙 R6)", () => {

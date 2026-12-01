@@ -62,7 +62,9 @@ export function DataStatusList({ status }: { status: DataStatus }) {
           <tr>
             <td className="py-2.5 pr-3 align-top font-bold">임대차 계약서 OCR + AI</td>
             <td className="py-2.5 px-3 align-top">S06~S08 조건 추출 및 특약 점검</td>
-            <td className="py-2.5 pl-3 align-top text-ink-500">법률 자문 아님, 원본은 처리 종료 즉시 삭제</td>
+            <td className="py-2.5 pl-3 align-top text-ink-500">
+              법률 자문 아님. 원본·글자 인식 보관분은 처리 후 삭제 요청(장애 시 지연 가능), 분석 결과는 30일 보관
+            </td>
           </tr>
         </tbody>
       </table>
