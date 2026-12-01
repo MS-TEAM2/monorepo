@@ -1,4 +1,5 @@
-"""실제 PostGIS에서 계약서 업로드(A15)와 분석 작업, 조회(A16), 조건 확인(A17), 반영(A18)을 확인한다.
+"""실제 PostGIS에서 계약서 업로드(A15)와 분석 작업, 조회(A16), 조건 확인(A17), 반영(A18),
+목록(A32), 진단 연결(A33)을 확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -22,7 +23,11 @@ from ai_core.contract.ocr import OcrPage
 from ai_core.contract.ocr_fake import FakeOcrClient
 from ai_core.contract.pii_detect import PiiDetectionError
 from app.contracts import service
-from app.contracts.schemas import ContractApplyRequest, ContractTermsUpdateRequest
+from app.contracts.schemas import (
+    ContractApplyRequest,
+    ContractDiagnosisLinkRequest,
+    ContractTermsUpdateRequest,
+)
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
@@ -276,11 +281,14 @@ def test_unfinished_contract_has_no_terms_or_findings(database_url, status):
         "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
     ],
 )
-def test_diagnosis_id_is_null_when_diagnosis_is_hidden(database_url, change):
+def test_hidden_diagnosis_hides_link_and_application(database_url, change):
     contract_id = add_contract(database_url)
+    add_application(database_url, contract_id)
     execute(database_url, change)
 
-    assert get(database_url, contract_id).diagnosis_id is None
+    # A17도 A16과 같은 응답을 준다.
+    for detail in (get(database_url, contract_id), update(database_url, contract_id, {})):
+        assert (detail.diagnosis_id, detail.application) == (None, None)
 
 
 def test_unlinked_contract(database_url):
@@ -1038,3 +1046,310 @@ def test_canceled_contract_saves_no_result(database_url, tmp_path, when):
     assert contract_state(database_url, contract_id)["status"] == "canceling"
     assert saved_counts(database_url, contract_id) == (0, 0)
     assert list(tmp_path.iterdir()) == []
+
+
+# A32 계약 목록, A33 진단 연결
+
+OTHER_DIAGNOSIS = uuid.UUID("00000000-0000-4000-8000-0000000000b2")
+HIDE_DIAGNOSIS = [
+    "UPDATE diagnoses SET deletion_requested_at = now() WHERE id = :id",
+    "UPDATE diagnoses SET expires_at = now() - interval '1 second' WHERE id = :id",
+]
+
+
+def add_diagnosis(url, diagnosis_id=OTHER_DIAGNOSIS, user_id=OWNER, category="pub_chicken"):
+    execute(
+        url,
+        "INSERT INTO categories (id, name, seoul_codes, sort_order, is_active) "
+        "VALUES ('pub_chicken', '호프·치킨', ARRAY['TEST2'], 2, true) ON CONFLICT (id) DO NOTHING",
+    )
+    execute(
+        url,
+        "INSERT INTO diagnoses (id, user_id, address, location, dong_code, category_id, "
+        "cost_input, survival_result, factors, data_basis, created_at, expires_at) VALUES "
+        "(:id, :user_id, '다른 주소', ST_SetSRID(ST_MakePoint(126.965, 37.585), 4326), "
+        "'11110515', :category, CAST(:costs AS jsonb), CAST(:survival AS jsonb), '[]'::jsonb, "
+        "'{}'::jsonb, now(), now() + interval '30 days')",
+        id=diagnosis_id,
+        user_id=user_id,
+        category=category,
+        costs=json.dumps(COSTS),
+        survival=json.dumps(SURVIVAL),
+    )
+    return diagnosis_id
+
+
+def add_initial_simulation(url):
+    execute(
+        url,
+        "INSERT INTO simulations (id, diagnosis_id, source, inputs, break_even_sales, "
+        "assumptions, created_at) VALUES (gen_random_uuid(), :id, 'initial', '{}'::jsonb, 1, "
+        "'[]'::jsonb, now())",
+        id=DIAGNOSIS,
+    )
+
+
+def link(url, contract_id, diagnosis_id=OTHER_DIAGNOSIS, confirmed=True, user_id=OWNER):
+    body = ContractDiagnosisLinkRequest(diagnosis_id=diagnosis_id, same_place_confirmed=confirmed)
+    return run(url, lambda db: service.link_diagnosis(db, user_id, contract_id, body))
+
+
+def link_state(url, contract_id):
+    """연결한 진단, 변경 시각, 이 계약의 반영 계산."""
+    contract = execute(
+        url, "SELECT diagnosis_id, updated_at FROM contracts WHERE id = :id", id=contract_id
+    )[0]
+    return (
+        contract["diagnosis_id"],
+        contract["updated_at"],
+        [row["id"] for row in contract_simulations(url, contract_id)],
+    )
+
+
+@pytest.mark.parametrize("status", ["needs_review", "confirmed"])
+def test_link_unlinked_contract(database_url, status):
+    contract_id = add_contract(database_url, status=status, diagnosis_id=None)
+
+    result = link(database_url, contract_id, DIAGNOSIS)
+
+    assert (result.diagnosis_id, result.status, result.application) == (DIAGNOSIS, status, None)
+    assert get(database_url, contract_id).diagnosis_id == DIAGNOSIS
+
+
+@pytest.mark.parametrize(
+    ("target", "confirmed"), [(OTHER_DIAGNOSIS, True), (None, None), (None, False)]
+)
+def test_change_or_unlink_deletes_only_this_contracts_calculations(database_url, target, confirmed):
+    # OTHER_DIAGNOSIS는 업종이 다른 진단이다. 업종이 달라도 연결한다.
+    add_diagnosis(database_url)
+    add_initial_simulation(database_url)
+    contract_id = add_contract(database_url, status="confirmed")
+    other_contract = add_contract(database_url, status="confirmed")
+    add_application(database_url, contract_id)
+    add_application(database_url, contract_id)
+    kept = add_application(database_url, other_contract)
+    before = link_state(database_url, contract_id)
+
+    result = link(database_url, contract_id, target, confirmed)
+
+    assert (result.diagnosis_id, result.application, result.status) == (target, None, "confirmed")
+    diagnosis_id, updated_at, simulations = link_state(database_url, contract_id)
+    assert (diagnosis_id, simulations) == (target, [])
+    assert updated_at > before[1]
+    assert get(database_url, contract_id).application is None
+    assert get(database_url, other_contract).application.simulation_id == kept
+    assert len(execute(database_url, "SELECT id FROM simulations WHERE source = 'initial'")) == 1
+
+
+def test_same_diagnosis_keeps_application_and_updated_at(database_url):
+    contract_id = add_contract(database_url, status="confirmed")
+    simulation_id = add_application(database_url, contract_id)
+    before = link_state(database_url, contract_id)
+
+    result = link(database_url, contract_id, DIAGNOSIS)
+
+    assert result.application.simulation_id == simulation_id
+    assert link_state(database_url, contract_id) == before
+
+
+def test_unlinking_unlinked_contract_changes_nothing(database_url):
+    contract_id = add_contract(database_url, diagnosis_id=None)
+    before = link_state(database_url, contract_id)
+
+    assert link(database_url, contract_id, None, None).diagnosis_id is None
+    assert link_state(database_url, contract_id) == before
+
+
+@pytest.mark.parametrize("change", HIDE_DIAGNOSIS)
+def test_unlinking_hidden_diagnosis_clears_link_and_calculations(database_url, change):
+    # 응답에서는 이미 풀린 것처럼 보여도 저장된 연결과 계산은 해제 요청으로 지운다.
+    contract_id = add_contract(database_url, status="confirmed")
+    add_application(database_url, contract_id)
+    execute(database_url, change, id=DIAGNOSIS)
+
+    result = link(database_url, contract_id, None, None)
+
+    assert (result.diagnosis_id, result.application) == (None, None)
+    assert link_state(database_url, contract_id)[::2] == (None, [])
+
+
+def assert_link_rejected(url, contract_id, expected, **kwargs):
+    before = link_state(url, contract_id)
+
+    assert error_of(lambda: link(url, contract_id, **kwargs)) == expected
+    assert link_state(url, contract_id) == before
+
+
+@pytest.mark.parametrize("change", [None, *HIDE_DIAGNOSIS])
+def test_link_to_invisible_diagnosis_is_404(database_url, change):
+    # change가 None이면 다른 사용자의 진단이다.
+    add_diagnosis(database_url, user_id=OTHER if change is None else OWNER)
+    if change is not None:
+        execute(database_url, change, id=OTHER_DIAGNOSIS)
+    contract_id = add_contract(database_url, status="confirmed")
+    add_application(database_url, contract_id)
+
+    assert_link_rejected(database_url, contract_id, (404, "not_found"))
+
+
+def test_link_to_missing_diagnosis_is_404(database_url):
+    contract_id = add_contract(database_url)
+
+    assert_link_rejected(database_url, contract_id, (404, "not_found"))
+
+
+@pytest.mark.parametrize("target", [DIAGNOSIS, OTHER_DIAGNOSIS])
+def test_link_without_confirmation_is_422(database_url, target):
+    add_diagnosis(database_url)
+    contract_id = add_contract(database_url, status="confirmed")
+    add_application(database_url, contract_id)
+
+    assert_link_rejected(
+        database_url,
+        contract_id,
+        (422, "same_place_unconfirmed"),
+        diagnosis_id=target,
+        confirmed=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("processing", "contract_processing"), ("failed", "contract_failed")]
+)
+@pytest.mark.parametrize("target", [OTHER_DIAGNOSIS, None])
+def test_unfinished_contract_link_is_409(database_url, status, code, target):
+    add_diagnosis(database_url)
+    contract_id = add_contract(database_url, status=status)
+
+    assert_link_rejected(database_url, contract_id, (409, code), diagnosis_id=target)
+
+
+@pytest.mark.parametrize(
+    ("status", "user_id", "days"),
+    [("canceling", OWNER, 30), ("needs_review", OTHER, 30), ("needs_review", OWNER, -1)],
+)
+def test_hidden_contract_link_is_404(database_url, status, user_id, days):
+    add_diagnosis(database_url)
+    contract_id = add_contract(database_url, status=status, user_id=user_id, days=days)
+
+    assert_link_rejected(database_url, contract_id, (404, "not_found"))
+
+
+def test_apply_follows_the_linked_diagnosis(database_url):
+    contract_id = confirmed_contract(database_url, FULL)
+    add_diagnosis(database_url)
+    apply(database_url, contract_id)
+
+    link(database_url, contract_id, None, None)
+    assert error_of(lambda: apply(database_url, contract_id)) == (409, "contract_not_linked")
+
+    link(database_url, contract_id, OTHER_DIAGNOSIS)
+    result = apply(database_url, contract_id)
+
+    simulations = contract_simulations(database_url, contract_id)
+    assert [(row["id"], row["diagnosis_id"]) for row in simulations] == [
+        (result.simulation_id, OTHER_DIAGNOSIS)
+    ]
+
+
+def test_concurrent_apply_and_relink_leave_no_old_calculation(database_url):
+    contract_id = confirmed_contract(database_url, FULL)
+    add_diagnosis(database_url)
+    apply_body = ContractApplyRequest.model_validate(
+        {"exit": {"month": 12, "obligation_months": 6}}
+    )
+    link_body = ContractDiagnosisLinkRequest(
+        diagnosis_id=OTHER_DIAGNOSIS, same_place_confirmed=True
+    )
+
+    async def main():
+        engine = create_async_engine(database_url)
+        factory = create_session_factory(engine)
+
+        async def call(function, body):
+            async with factory() as db:
+                return await function(db, OWNER, contract_id, body)
+
+        try:
+            for _ in range(5):
+                await asyncio.gather(
+                    call(service.apply_contract, apply_body),
+                    call(service.link_diagnosis, link_body),
+                )
+                rows = contract_simulations(database_url, contract_id)
+                # 어느 쪽이 먼저여도 남은 계산은 지금 연결한 진단의 것이다.
+                assert {row["diagnosis_id"] for row in rows} <= {OTHER_DIAGNOSIS}
+                await call(
+                    service.link_diagnosis,
+                    ContractDiagnosisLinkRequest(diagnosis_id=DIAGNOSIS, same_place_confirmed=True),
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(main())
+
+
+def list_of(url, user_id=OWNER, limit=20, cursor=None):
+    return run(url, lambda db: service.list_contracts(db, user_id, limit, cursor))
+
+
+def test_list_shows_my_visible_contracts_newest_first(database_url):
+    add_diagnosis(database_url, user_id=OTHER)
+    linked = add_contract(database_url, status="confirmed")
+    unlinked = add_contract(database_url, status="failed", diagnosis_id=None)
+    processing = add_contract(database_url, status="processing", diagnosis_id=None)
+    add_contract(database_url, status="canceling")
+    add_contract(database_url, days=-1)
+    add_contract(database_url, user_id=OTHER, diagnosis_id=OTHER_DIAGNOSIS)
+
+    result = list_of(database_url)
+
+    assert [item.id for item in result.items] == [processing, unlinked, linked]
+    assert [item.status for item in result.items] == ["processing", "failed", "confirmed"]
+    assert [item.diagnosis for item in result.items[:2]] == [None, None]
+    assert result.items[2].diagnosis.model_dump() == {
+        "id": DIAGNOSIS,
+        "address": "예시 주소",
+        "category_id": "cafe",
+    }
+    assert result.next_cursor is None
+
+
+@pytest.mark.parametrize("change", HIDE_DIAGNOSIS)
+def test_list_hides_invisible_diagnosis_but_keeps_contract(database_url, change):
+    contract_id = add_contract(database_url)
+    execute(database_url, change, id=DIAGNOSIS)
+
+    items = list_of(database_url).items
+
+    assert [(item.id, item.diagnosis) for item in items] == [(contract_id, None)]
+
+
+def test_empty_list(database_url):
+    assert list_of(database_url).model_dump() == {"items": [], "next_cursor": None}
+
+
+@pytest.mark.parametrize("limit", [1, 2, 5, 20])
+def test_list_pages_without_gaps_when_created_at_ties(database_url, limit):
+    ids = [add_contract(database_url, diagnosis_id=None) for _ in range(5)]
+    # 3개는 생성 시각이 같다. 같으면 id 내림차순이다.
+    execute(
+        database_url,
+        "UPDATE contracts SET created_at = date_trunc('day', now()) - interval '1 day' "
+        "WHERE id = ANY(:ids)",
+        ids=ids[:3],
+    )
+    expected = [*reversed(ids[3:]), *sorted(ids[:3], reverse=True)]
+
+    seen, cursor, sizes = [], None, []
+    while True:
+        page = list_of(database_url, limit=limit, cursor=cursor)
+        seen += [item.id for item in page.items]
+        sizes.append(len(page.items))
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert seen == expected
+    # 마지막 쪽이 꽉 차도 빈 쪽을 하나 더 만들지 않는다.
+    assert sizes == [min(limit, 5 - start) for start in range(0, 5, limit)]
