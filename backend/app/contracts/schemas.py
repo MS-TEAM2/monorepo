@@ -169,6 +169,56 @@ class ContractDetailResponse(BaseModel):
     notice: str = Field(examples=["법률 자문이 아닌 검토 보조입니다"])
 
 
+class ContractListDiagnosis(BaseModel):
+    """A32 항목에 담는 연결한 진단."""
+
+    id: UUID = Field(examples=["00000000-0000-4000-8000-000000000001"])
+    address: str = Field(examples=["예시 주소"])
+    category_id: str = Field(examples=["cafe"])
+
+
+class ContractListItem(BaseModel):
+    id: UUID = Field(examples=["00000000-0000-4000-8000-000000000004"])
+    status: ContractStatus = Field(examples=["needs_review"])
+    diagnosis: ContractListDiagnosis | None = Field(description="연결 전이거나 연결이 풀리면 null")
+    created_at: datetime = Field(examples=["2026-11-25T00:00:00Z"])
+    expires_at: datetime = Field(
+        description="계약 생성 후 30일. 진단 만료와 따로 계산한다",
+        examples=["2026-12-25T00:00:00Z"],
+    )
+
+
+class ContractListResponse(BaseModel):
+    items: list[ContractListItem]
+    next_cursor: str | None = Field(description="마지막 쪽은 null")
+
+
+class ContractDiagnosisLinkRequest(BaseModel):
+    """A33 진단 연결·변경·해제."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        # API 명세서 A33 요청 예시
+        json_schema_extra={
+            "examples": [
+                {
+                    "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+                    "same_place_confirmed": True,
+                }
+            ]
+        },
+    )
+
+    # 빠뜨린 요청이 연결 해제가 되지 않게 기본값을 두지 않는다.
+    diagnosis_id: UUID | None = Field(description="연결하거나 바꿀 진단. null이면 연결을 푼다")
+    # 미확인은 422 same_place_unconfirmed여야 해서 생략을 받고 service가 검사한다.
+    same_place_confirmed: StrictBool | None = Field(
+        default=None,
+        description="같은 자리의 진단인지 확인했는지 여부. 연결할 때는 true여야 하고, "
+        "해제할 때는 보지 않는다",
+    )
+
+
 class ContractTermUpdate(BaseModel):
     term_key: TermKey
     # 키에 맞지 않는 값은 422 invalid_term이어야 해서 여기서 검증하지 않고 service가 검사한다.
