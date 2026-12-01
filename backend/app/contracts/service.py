@@ -1,6 +1,6 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
-A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226에서 구현했다.
+A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226, A32 목록과 A33 진단 연결은 SCRUM-195에서 구현했다.
 멈춘 작업 처리는 SCRUM-144, A19는 SCRUM-157에서 구현한다.
 """
 
@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, NoReturn, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
-from sqlalchemy import delete, func, null, select, update
+from sqlalchemy import and_, delete, func, null, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -34,9 +34,13 @@ from app.contracts.schemas import (
     ContractApplyExit,
     ContractApplyRequest,
     ContractDetailResponse,
+    ContractDiagnosisLinkRequest,
     ContractExit,
     ContractFinding,
     ContractLaw,
+    ContractListDiagnosis,
+    ContractListItem,
+    ContractListResponse,
     ContractProfitSnapshot,
     ContractTerm,
     ContractTermChange,
@@ -51,6 +55,7 @@ from app.diagnoses.calculations import (
     supply_rent,
 )
 from app.diagnoses.models import Diagnosis, Simulation
+from app.diagnoses.service import decode_cursor, encode_cursor
 from app.errors import AppError
 from app.storage import TempFileStore
 
@@ -301,15 +306,6 @@ async def delete_contract() -> NoReturn:
     _not_implemented()
 
 
-# 계약 목록(A32)과 진단 연결(A33)은 SCRUM-195에서 구현한다.
-async def list_contracts() -> NoReturn:
-    _not_implemented()
-
-
-async def link_diagnosis() -> NoReturn:
-    _not_implemented()
-
-
 # 조건 값 검사 (A17)
 
 
@@ -553,6 +549,126 @@ async def get_contract(
     try:
         return await _detail(db, await _find(db, user_id, contract_id))
     except SQLAlchemyError:
+        raise _database_error() from None
+
+
+# 목록 (A32)
+
+
+async def list_contracts(
+    db: AsyncSession, user_id: uuid.UUID, limit: int, cursor: str | None
+) -> ContractListResponse:
+    """A32. `created_at` 내림차순, 같으면 `id` 내림차순. 마지막 쪽의 `next_cursor`는 null."""
+    contract = models.Contract
+    query = (
+        select(
+            contract.id,
+            contract.status,
+            contract.created_at,
+            contract.expires_at,
+            Diagnosis.id.label("diagnosis_id"),
+            Diagnosis.address,
+            Diagnosis.category_id,
+        )
+        # 볼 수 없는 진단(삭제 요청·만료)은 조인되지 않아 연결이 풀린 것으로 나간다.
+        .outerjoin(
+            Diagnosis,
+            and_(
+                Diagnosis.id == contract.diagnosis_id,
+                Diagnosis.user_id == contract.user_id,
+                Diagnosis.deletion_requested_at.is_(None),
+                Diagnosis.expires_at > func.now(),
+            ),
+        )
+        .where(*_visible_to(user_id))
+        .order_by(contract.created_at.desc(), contract.id.desc())
+        # 다음 쪽이 있는지 알려고 하나 더 읽는다.
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        query = query.where(tuple_(contract.created_at, contract.id) < decode_cursor(cursor))
+    try:
+        rows = (await db.execute(query)).all()
+    except SQLAlchemyError:
+        raise _database_error() from None
+
+    page = rows[:limit]
+    return ContractListResponse(
+        items=[
+            ContractListItem(
+                id=row.id,
+                status=row.status,
+                diagnosis=None
+                if row.diagnosis_id is None
+                else ContractListDiagnosis(
+                    id=row.diagnosis_id, address=row.address, category_id=row.category_id
+                ),
+                created_at=row.created_at,
+                expires_at=row.expires_at,
+            )
+            for row in page
+        ],
+        next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None,
+    )
+
+
+# 진단 연결 (A33)
+
+
+def check_link_request(status: str, body: ContractDiagnosisLinkRequest) -> None:
+    """DB를 쓰지 않고 계약 상태와 같은 자리 확인을 검사한다. 상태를 먼저 본다."""
+    if status == "processing":
+        raise AppError(409, "contract_processing", "계약서를 분석하는 중입니다")
+    if status == "failed":
+        raise AppError(409, "contract_failed", "분석에 실패한 계약서입니다")
+    # 해제할 때는 확인값을 보지 않는다. 지금과 같은 진단이어도 연결 요청이면 확인이 필요하다.
+    if body.diagnosis_id is not None and body.same_place_confirmed is not True:
+        raise AppError(422, "same_place_unconfirmed", "같은 자리의 계약서인지 확인해 주세요")
+
+
+async def link_diagnosis(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    contract_id: uuid.UUID,
+    body: ContractDiagnosisLinkRequest,
+) -> ContractDetailResponse:
+    """A33. 진단을 연결·변경·해제하고 이 계약으로 만든 반영 계산을 지운다.
+
+    지금과 같은 진단이면 아무것도 바꾸지 않는다. 진단 행은 잠그지 않는다. 데이터 삭제(A02)는
+    진단을 먼저, 계약을 나중에 갱신해 계약을 잡은 채 진단까지 잠그면 서로 기다릴 수 있다.
+    """
+    try:
+        # A17·A18과 같은 계약을 동시에 다루면 차례로 처리해, 이전 진단의 계산이 남지 않게 한다.
+        contract = await _find(db, user_id, contract_id, lock=True)
+        try:
+            check_link_request(contract.status, body)
+            if body.diagnosis_id is not None:
+                await _check_diagnosis(db, user_id, body.diagnosis_id)
+        except AppError:
+            await db.rollback()
+            raise
+
+        if contract.diagnosis_id == body.diagnosis_id:
+            # 바꿀 것이 없어 잠금만 푼다. 되돌리면 읽은 계약이 만료돼 다시 읽어야 한다.
+            await db.commit()
+            return await _detail(db, contract)
+
+        now = datetime.now(UTC)
+        await db.execute(
+            delete(Simulation).where(
+                Simulation.contract_id == contract_id, Simulation.source == "contract"
+            )
+        )
+        await db.execute(
+            update(models.Contract)
+            .where(models.Contract.id == contract_id)
+            .values(diagnosis_id=body.diagnosis_id, updated_at=now)
+        )
+        await db.commit()
+        contract.diagnosis_id, contract.updated_at = body.diagnosis_id, now
+        return await _detail(db, contract)
+    except SQLAlchemyError:
+        await db.rollback()
         raise _database_error() from None
 
 

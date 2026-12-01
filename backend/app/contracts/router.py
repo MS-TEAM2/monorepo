@@ -130,11 +130,12 @@ async def create_contract(
     ),
 )
 async def list_contracts(
-    token: BearerToken,
+    user: CurrentUser,
+    db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(description="이전 응답의 `next_cursor`")] = None,
 ) -> ContractListResponse:
-    return await service.list_contracts()
+    return await service.list_contracts(db, user.user_id, limit, cursor)
 
 
 @router.get(
@@ -190,9 +191,9 @@ async def update_terms(
     ),
 )
 async def link_diagnosis(
-    token: BearerToken, contract_id: UUID, body: ContractDiagnosisLinkRequest
+    user: CurrentUser, db: DbSession, contract_id: UUID, body: ContractDiagnosisLinkRequest
 ) -> ContractDetailResponse:
-    return await service.link_diagnosis()
+    return await service.link_diagnosis(db, user.user_id, contract_id, body)
 
 
 @router.post(
