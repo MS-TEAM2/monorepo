@@ -158,6 +158,49 @@ async def _stores_base_date(db: AsyncSession, categories: list[str]):
     return (await db.execute(select(func.min(latest.c.base_date)))).scalar_one()
 
 
+async def all_licenses_base_date(db: AsyncSession, sources: list[str]) -> date | None:
+    """`sources` 원천 전체의 마지막 성공 기준일 중 가장 이른 날.
+
+    `_stores_base_date`와 달리 하나라도 성공한 적이 없으면 None이다. 자리 이력처럼 업종과 상관없이
+    세는 값은 원천이 빠지면 '이력 없음'과 구분할 수 없다.
+    """
+    latest = (
+        await db.execute(
+            select(func.max(IngestRun.base_date))
+            .where(
+                IngestRun.status == "succeeded",
+                IngestRun.base_date.is_not(None),
+                IngestRun.dataset.in_([f"stores_{source}" for source in sources]),
+            )
+            .group_by(IngestRun.dataset)
+        )
+    ).scalars()
+    dates = latest.all()
+    return min(dates) if len(dates) == len(sources) else None
+
+
+async def licenses_near(
+    db: AsyncSession, lat: float, lng: float, radius: float, licensed_before: date
+) -> list[dict]:
+    """반경 안에서 `licensed_before`보다 앞서 인허가된 매장. 상태·업종으로 거르지 않는다."""
+    in_radius, _ = _within_radius(lat, lng, radius)
+    rows = await db.execute(
+        select(
+            Store.source,
+            Store.name,
+            Store.source_type,
+            Store.category_id,
+            Store.licensed_on,
+            Store.closed_on,
+            Store.road_address,
+            Store.lot_address,
+            func.ST_Y(Store.location).label("lat"),
+            func.ST_X(Store.location).label("lon"),
+        ).where(*in_radius, Store.licensed_on < licensed_before)
+    )
+    return [dict(row) for row in rows.mappings().all()]
+
+
 async def list_stores(
     db: AsyncSession,
     lat: float,

@@ -7,7 +7,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, NoReturn
@@ -17,8 +17,15 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ai_core.ingest.licenses import SOURCES
 from ai_core.predict import load_survival_model, predict_survival
-from ai_core.survival.contract import SurvivalModel, SurvivalQuery, SurvivalResult
+from ai_core.survival.contract import (
+    LocationHistory,
+    SurvivalModel,
+    SurvivalQuery,
+    SurvivalResult,
+)
+from ai_core.survival.features import SPOT_CANDIDATE_RADIUS_M, location_history
 from app.contracts.models import Contract
 from app.data_status.service import seoul_today
 from app.diagnoses.calculations import (
@@ -272,6 +279,42 @@ async def _predict(model: SurvivalModel | None, query: SurvivalQuery) -> Surviva
         raise AppError(422, "validation_error", "진단할 수 없는 입력입니다") from None
 
 
+@dataclass(frozen=True)
+class _SpotData:
+    """자리 이력을 세는 데 읽은 자료."""
+
+    base_date: date
+    candidates: list[dict]
+
+
+async def _read_spot_data(
+    db: AsyncSession, lat: float, lng: float, as_of: date
+) -> _SpotData | None:
+    """인허가 원천 중 하나라도 수집에 성공한 적이 없으면 None(이력 0건으로 세지 않는다)."""
+    base_date = await explore_service.all_licenses_base_date(db, list(SOURCES))
+    if base_date is None:
+        return None
+    candidates = await explore_service.licenses_near(
+        db, lat, lng, SPOT_CANDIDATE_RADIUS_M, licensed_before=as_of
+    )
+    return _SpotData(base_date, candidates)
+
+
+async def _location_history(
+    spot: _SpotData | None, lat: float, lng: float, as_of: date
+) -> LocationHistory | None:
+    if spot is None:
+        return None
+    return await asyncio.to_thread(location_history, spot.candidates, lat, lng, as_of)
+
+
+def _stores_basis(result: SurvivalResult, spot: _SpotData | None) -> date | None:
+    """매장 자료가 결과에 쓰였을 때만 기준일을 밝힌다. 업종 기준선은 이 자료를 읽지 않는다."""
+    if spot is None or not result.points or result.points[0].method != "logistic":
+        return None
+    return spot.base_date
+
+
 async def create_diagnosis(
     db: AsyncSession, user_id: UUID, body: DiagnosisCreateRequest, model: SurvivalModel | None
 ) -> DiagnosisDetailResponse:
@@ -279,9 +322,17 @@ async def create_diagnosis(
 
     결과를 저장해 모델이나 자료가 바뀌어도 당시 진단을 다시 볼 수 있게 한다.
     """
+    now = datetime.now(UTC)
+    as_of = seoul_today(now)
+    area = _area(body.area_sqm)
+    area_sqm = None if area is None else float(area)
     try:
         (category_id,) = await explore_service.requested_categories(db, [body.category_id])
         region = await explore_service.find_region(db, body.lat, body.lng)
+        spot = None
+        # 모델이나 면적이 없으면 12개월은 업종 기준선이라 매장을 읽지 않는다.
+        if region is not None and model is not None and area is not None:
+            spot = await _read_spot_data(db, body.lat, body.lng, as_of)
         # 추론하는 동안 트랜잭션과 DB 연결을 잡지 않는다.
         await db.rollback()
     except SQLAlchemyError:
@@ -289,24 +340,25 @@ async def create_diagnosis(
     if region is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
 
-    now = datetime.now(UTC)
-    area = _area(body.area_sqm)
-    area_sqm = None if area is None else float(area)
+    history = await _location_history(spot, body.lat, body.lng, as_of)
     result = await _predict(
         model,
-        # 비용은 넘기지 않는다(월세를 바꿔도 생존확률은 같다). 자리 이력 연결은 SCRUM-215.
+        # 비용은 넘기지 않는다(월세를 바꿔도 생존확률은 같다).
         SurvivalQuery(
             category_id=category_id,
             lat=body.lat,
             lng=body.lng,
-            as_of=seoul_today(now),
+            as_of=as_of,
             dong_code=region.dong_code,
             area_sqm=area_sqm,
+            location_history=history,
         ),
     )
     prediction = result.to_dict()
-    # 지금은 기준일을 밝힐 자료를 읽지 않는다. 쓰지 않은 자료는 null이다.
-    data_basis = DataBasis(stores=None, commercial_quarter=None, population_quarter=None)
+    # 쓰지 않은 자료는 null이다.
+    data_basis = DataBasis(
+        stores=_stores_basis(result, spot), commercial_quarter=None, population_quarter=None
+    )
 
     costs = body.costs.model_dump()
     profit = calculate_profit(_profit_input(costs))

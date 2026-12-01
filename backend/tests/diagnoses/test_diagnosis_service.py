@@ -5,14 +5,14 @@ import logging
 import threading
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
-from ai_core.survival.contract import SurvivalQuery, SurvivalResult
+from ai_core.survival.contract import LocationHistory, SurvivalQuery, SurvivalResult
 from ai_core.survival.examples import EXAMPLE_INSUFFICIENT_DATA, EXAMPLE_SURVIVAL_RESULT
 from app.auth import service as auth_service
 from app.deps import LoginUser, get_db, get_login_user
@@ -163,6 +163,39 @@ def region(monkeypatch):
     return found
 
 
+STORES_BASE_DATE = date(2026, 11, 6)
+SPOT_STORE = {
+    "source": "general",
+    "name": "가상식당",
+    "source_type": "한식",
+    "category_id": "korean",
+    "licensed_on": date(2020, 1, 1),
+    "closed_on": date(2020, 6, 1),
+    "road_address": None,
+    "lot_address": None,
+    "lat": BODY["lat"],
+    "lon": BODY["lng"],
+}
+
+
+@pytest.fixture(autouse=True)
+def licenses(monkeypatch):
+    """자리 이력에 읽는 매장(explore)을 대신한다."""
+    data = {"base_date": STORES_BASE_DATE, "stores": [SPOT_STORE], "calls": []}
+
+    async def all_licenses_base_date(db, sources):
+        data["calls"].append(("base_date", sorted(sources)))
+        return data["base_date"]
+
+    async def licenses_near(db, lat, lng, radius, licensed_before):
+        data["calls"].append(("near", radius, licensed_before))
+        return data["stores"]
+
+    monkeypatch.setattr(service.explore_service, "all_licenses_base_date", all_licenses_base_date)
+    monkeypatch.setattr(service.explore_service, "licenses_near", licenses_near)
+    return data
+
+
 def create(client, **changes):
     return client.post(LIST, json={**BODY, **changes}, headers=AUTH)
 
@@ -216,7 +249,7 @@ def test_baseline_mode_saves_diagnosis_with_initial_simulation(client):
     assert initial.inputs == {"costs": COSTS, "exit": None, "applied_terms": []}
 
 
-def test_model_input_has_no_costs_and_no_location_history(client):
+def test_model_input_has_no_costs_and_has_location_history(client, licenses):
     model = FixedModel(BASELINE_RESULT)
     setup(model, None)
 
@@ -225,8 +258,44 @@ def test_model_input_has_no_costs_and_no_location_history(client):
     [query] = model.queries
     assert (query.category_id, query.dong_code, query.area_sqm) == ("cafe", "11110515", 33.0)
     assert (query.lat, query.lng) == (BODY["lat"], BODY["lng"])
-    # 자리 이력 연결은 SCRUM-215
-    assert query.location_history is None
+    assert query.location_history == LocationHistory(1, 0, 1)
+    assert licenses["calls"] == [
+        ("base_date", ["bakery", "general", "rest"]),
+        ("near", 10.0, query.as_of),
+    ]
+
+
+@pytest.mark.parametrize(("model", "area"), [(None, 33.0), (FixedModel(BASELINE_RESULT), None)])
+def test_stores_are_not_read_without_model_or_area(client, licenses, model, area):
+    setup(model, None)
+
+    assert create(client, area_sqm=area).status_code == 201
+    assert licenses["calls"] == []
+
+
+def test_no_history_when_a_license_source_never_succeeded(client, licenses):
+    licenses["base_date"] = None
+    model = FixedModel(BASELINE_RESULT)
+    setup(model, None)
+
+    response = create(client)
+
+    assert model.queries[0].location_history is None
+    assert [call[0] for call in licenses["calls"]] == ["base_date"]
+    assert response.json()["data_basis"]["stores"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "stores"),
+    [(EXAMPLE_SURVIVAL_RESULT, "2026-11-06"), (BASELINE_RESULT, None)],
+)
+def test_stores_basis_only_when_history_is_used(client, result, stores):
+    db = setup(FixedModel(result), None)
+
+    response = create(client)
+
+    assert response.json()["data_basis"]["stores"] == stores
+    assert db.added[0].data_basis["stores"] == stores
 
 
 def test_inference_runs_outside_event_loop_thread(client):
