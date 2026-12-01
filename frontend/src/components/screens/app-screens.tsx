@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { TriangleAlert } from "lucide-react";
+import { ChevronRight, Eye, TriangleAlert } from "lucide-react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
@@ -30,6 +30,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
+import { buildDiagnosisPreview } from "@/lib/diagnosis-preview";
 import { diagnosisInputSummary } from "@/lib/diagnosis-summary";
 import {
   collapsesPanel,
@@ -319,6 +320,7 @@ export function ExploreScreen() {
 /** S04 진단 입력. 진단하기를 누르면 진행 화면을 보여 준 뒤 결과로 이동한다. */
 export function DiagnosisInputScreen() {
   const go = useGoScreen();
+  const { navigate } = useRequireLogin();
   const s = useStartup();
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<ApiErrorKind | null>(null);
@@ -412,16 +414,11 @@ export function DiagnosisInputScreen() {
         neighborhood={s.neighborhood}
         category={s.category}
         radiusM={s.radiusM}
-        radiusStats={s.radiusStats}
-        dongSummary={s.dongSummary}
         hasSelection={s.hasSelection}
         formState={s.formState}
         onChangeForm={s.setFormState}
-        onFillExample={s.fillExample}
-        usedExample={s.usedExample}
-        exampleConfirmed={s.exampleConfirmed}
-        onToggleExampleConfirm={s.setExampleConfirmed}
         onBackToMap={() => go("map")}
+        onPreviewResult={() => navigate(DIAGNOSIS_PREVIEW_PATH)}
         onRunDiagnosis={() => setConfirmOpen(true)}
         isRunning={isRunning}
       />
@@ -545,7 +542,6 @@ export function DiagnosisReportScreen() {
           onSliderRentChange={s.changeSliderRent}
           onSliderRentCommit={rentSimulation.commit}
           isSliderSyncing={rentSimulation.syncing}
-          apiFallbackMessage={rentSimulation.failed ? "월세를 바꾼 계산은 서버에 저장되지 않았어요." : ""}
           onViewInputs={() => setInputsOpen(true)}
           canViewInputs={s.diagnosedForm !== null}
           // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
@@ -574,10 +570,8 @@ export function DiagnosisReportScreen() {
               })}
             />
           )}
+          {/* 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253) */}
           <AlertDialogFooter className="flex-row">
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              닫기
-            </AlertDialogCancel>
             <AlertDialogAction
               className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
               onClick={() => {
@@ -587,9 +581,69 @@ export function DiagnosisReportScreen() {
             >
               새로 진단하기
             </AlertDialogAction>
+            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+              닫기
+            </AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </PageShell>
+  );
+}
+
+/** 진단 입력의 결과 미리보기 주소 (SCRUM-253) */
+const DIAGNOSIS_PREVIEW_PATH = "/diagnose/preview";
+
+/**
+ * 결과 미리보기. 진단하면 어떤 결과 화면을 받는지 예시 결과(lib/diagnosis-preview)로 보여 준다 (SCRUM-253).
+ * 실제 진단 상태는 읽거나 바꾸지 않는다. 월세 슬라이더와 중도 종료 조건은 이 화면 안에서만 다시 계산한다.
+ */
+export function DiagnosisPreviewScreen() {
+  const go = useGoScreen();
+  const initial = useMemo(() => buildDiagnosisPreview(), []);
+  const initialRentMan = Number(initial.form.rentMan);
+  const [rentMan, setRentMan] = useState(initialRentMan);
+  const [form, setForm] = useState(initial.form);
+  const preview = useMemo(() => buildDiagnosisPreview(form, rentMan), [form, rentMan]);
+  return (
+    <PageShell>
+      <div className="mx-auto max-w-xl space-y-4">
+        <div
+          role="note"
+          className="flex items-start gap-2 rounded-2xl border border-brand-200 bg-primary-soft px-4 py-3 text-sm text-foreground"
+        >
+          <Eye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span>
+            <b>미리보기 · 예시 결과예요.</b> 진단하면 내가 고른 자리와 입력한 비용으로 이런 결과를 받아요.
+          </span>
+        </div>
+        <DiagnosisReportView
+          preview
+          neighborhood={preview.neighborhood}
+          category={preview.category}
+          radiusM={preview.radiusM}
+          report={preview.report}
+          areaProvided
+          formState={form}
+          onChangeForm={setForm}
+          sliderRentMan={rentMan}
+          initialRentMan={initialRentMan}
+          onSliderRentChange={setRentMan}
+          isSliderSyncing={false}
+          onViewInputs={() => {}}
+          canViewInputs={false}
+          onGoContract={() => {}}
+          onGoGuide={() => {}}
+        />
+        <button
+          type="button"
+          onClick={() => go("diagnose")}
+          className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+        >
+          내 자리 진단하러 가기
+          <ChevronRight className="size-5" aria-hidden="true" />
+        </button>
+      </div>
     </PageShell>
   );
 }

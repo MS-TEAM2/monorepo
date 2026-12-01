@@ -22,8 +22,6 @@ type NumberFieldProps = {
   onChange: (value: string) => void;
   required?: boolean;
   optional?: boolean;
-  /** 예시값으로 채운 뒤 고치지 않은 칸이면 `예시값` 표시 */
-  isExample?: boolean;
   /** 라벨 옆에 붙일 표시 (예: 계약서 추출 신뢰도) */
   badge?: ReactNode;
   /** 라벨 줄 오른쪽 끝, 입력 칸 바로 위에 둘 조작 (예: 부가세 별도 체크박스). 라벨 요소 밖에 놓인다. */
@@ -51,7 +49,6 @@ export function NumberField({
   onChange,
   required,
   optional,
-  isExample,
   badge,
   labelAside,
   increments,
@@ -133,11 +130,6 @@ export function NumberField({
           )}
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             {label}
-            {isExample && (
-              <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning-700">
-                예시값
-              </span>
-            )}
             {badge}
           </span>
         </label>

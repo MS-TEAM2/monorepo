@@ -16,7 +16,7 @@ import { ApiError } from "@/lib/api/errors";
 import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
 import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
 import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
-import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
@@ -76,10 +76,6 @@ export type StartupState = {
   dongSummary: DongSummary;
   formState: FormState;
   setFormState: Setter<FormState>;
-  usedExample: boolean;
-  exampleConfirmed: boolean;
-  setExampleConfirmed: (confirmed: boolean) => void;
-  fillExample: () => void;
   buildCostParams: (rentMan?: number | null) => CostParams;
   report: Report | null;
   /** 진단 생성(A09) 응답의 진단 ID. 월세 슬라이더의 A13 호출에 쓴다. 진단하기를 거치지 않았으면 null */
@@ -329,8 +325,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const setPinCenter = useCallback((next: Point) => choose({ pinCenter: next }), [choose]);
   const setCategory = useCallback((next: Category) => choose({ category: next }), [choose]);
   const [formState, setFormState] = useState<FormState>(INITIAL_FORM);
-  const [usedExample, setUsedExample] = useState(false);
-  const [exampleConfirmed, setExampleConfirmed] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [heldDiagnosis, setHeldDiagnosis] = useState<HeldDiagnosis | null>(null);
   // 마지막으로 저장했거나 불러온 진단과 그때의 A09 요청. 같은 값으로 다시 진단하면 새로 저장하지 않는다 (SCRUM-247)
@@ -363,8 +357,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setChosen(restored);
       saveSelection(toSaved(restored));
       setFormState(snapshot.form);
-      setUsedExample(false);
-      setExampleConfirmed(false);
       const id = snapshot.diagnosisId ?? null;
       const request = ++restoreRequest.current;
       setHeldDiagnosis(id ? { id, basis: diagnosisBasis(restored) } : null);
@@ -425,14 +417,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       dongSummary,
       formState,
       setFormState,
-      usedExample,
-      exampleConfirmed,
-      setExampleConfirmed,
-      fillExample: () => {
-        setFormState((previous) => ({ ...previous, ...EXAMPLE_FORM }));
-        setUsedExample(true);
-        setExampleConfirmed(false);
-      },
       buildCostParams,
       report,
       diagnosisId,
@@ -450,8 +434,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setChosen(restored);
         saveSelection(toSaved(restored));
         setFormState(form);
-        setUsedExample(false);
-        setExampleConfirmed(false);
         setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(restored) });
         setSavedRequest({ id: detail.id, request: diagnosisRequest(restored, form) });
         setDiagnosedForm(form);
@@ -532,8 +514,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setContractFields([]);
         setContractDraft(null);
         setAppliedContract(null);
-        setUsedExample(false);
-        setExampleConfirmed(false);
       },
       openDiagnosis: restoreDiagnosis,
       openContract: (snapshot) => {
@@ -550,8 +530,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setHeldDiagnosis(null);
         setSavedRequest(null);
         setDiagnosedForm(null);
-        setUsedExample(false);
-        setExampleConfirmed(false);
         const rent = Number(INITIAL_FORM.rentMan) || 0;
         setInitialRentMan(rent);
         setSliderRentMan(rent);
@@ -578,8 +556,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       radiusStats,
       dongSummary,
       formState,
-      usedExample,
-      exampleConfirmed,
       buildCostParams,
       report,
       diagnosisId,
