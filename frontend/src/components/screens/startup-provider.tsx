@@ -11,13 +11,15 @@ import {
   type ReactNode,
 } from "react";
 
-import { createDiagnosis, getDiagnosis } from "@/lib/api/diagnoses";
-import { toDiagnosisCreateRequest } from "@/lib/diagnosis-costs";
+import { createDiagnosis, getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
+import { ApiError } from "@/lib/api/errors";
+import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
 import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, EXAMPLE_FORM, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
+import { locateInSample } from "@/lib/sample-location";
 import { getSessionStatus } from "@/lib/session";
 import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
@@ -81,6 +83,13 @@ export type StartupState = {
   report: Report | null;
   /** 진단 생성(A09) 응답의 진단 ID. 월세 슬라이더의 A13 호출에 쓴다. 진단하기를 거치지 않았으면 null */
   diagnosisId: string | null;
+  /** 보관한 진단의 위치·업종이 지금 선택값과 같을 때의 진단 ID. 계약 화면에는 이 값만 넘긴다 */
+  matchedDiagnosisId: string | null;
+  /**
+   * 진단 상세(A11)를 불러와 선택값·입력값·결과를 그 진단으로 바꾼다 (SCRUM-223).
+   * 실패하면 아무것도 바꾸지 않고 ApiError 를 던진다. signal 이 취소됐거나 그사이 다른 진단을 열었으면 반영하지 않는다
+   */
+  openDiagnosisById: (diagnosisId: string, signal?: AbortSignal) => Promise<void>;
   /**
    * `진단하기`: 진단 생성(A09)을 부르고 응답의 생존 추정으로 결과를 만든다 (SCRUM-125).
    * 실패하면 결과를 바꾸지 않고 ApiError 를 던진다. 화면은 입력 단계에서 다시 시도를 보여 준다.
@@ -120,7 +129,7 @@ const LOAD_FAILED_REASON = "생존 결과를 불러오지 못했어요. 잠시 �
 const FIRST_NEIGHBORHOOD = NEIGHBORHOODS[0] as Neighborhood;
 const FIRST_CATEGORY = CATEGORIES[0] as Category;
 
-type Selection = {
+export type Selection = {
   neighborhood: Neighborhood;
   category: Category;
   categories: Category[];
@@ -153,6 +162,8 @@ function toSaved(selection: Selection): StartupSelection {
     pin: selection.pinCenter,
     dongName: selection.neighborhood.shortName,
     guName: selection.neighborhood.gu,
+    ...(selection.neighborhood.pinAddress ? { address: selection.neighborhood.pinAddress } : {}),
+    ...(selection.neighborhood.pinLabel ? { label: selection.neighborhood.pinLabel } : {}),
   };
 }
 
@@ -215,16 +226,64 @@ function buildReport(
 function selectionFrom(parsed: StartupSelection): Selection | null {
   const sample = NEIGHBORHOODS.find((n) => n.dongCode === parsed.dongCode);
   // 지도에서 고른 행정동 이름이 있으면 예시 동 데이터에 그 이름을 입힌다 (SCRUM-219)
-  const neighborhood =
+  const named =
     sample && parsed.dongName && parsed.guName
       ? withRegion(sample, { dongName: parsed.dongName, guName: parsed.guName })
       : sample;
+  // 고른 위치의 주소도 되살린다 (SCRUM-94)
+  const neighborhood = named
+    ? {
+        ...named,
+        ...(parsed.address ? { pinAddress: parsed.address } : {}),
+        ...(parsed.label ? { pinLabel: parsed.label } : {}),
+      }
+    : named;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
   if (!neighborhood || !category) return null;
   const categories = (parsed.categoryIds ?? [])
     .map((id) => CATEGORIES.find((c) => c.id === id))
     .filter((c): c is Category => c !== undefined);
   return { neighborhood, category, categories, radiusM: parsed.radiusM, pinCenter: parsed.pin };
+}
+
+/** 보관 중인 진단. basis 는 그 진단의 위치·업종이다 */
+export type HeldDiagnosis = { id: string; basis: string };
+
+/** 진단을 가르는 위치·업종. 반경과 지도 업종 필터는 진단에 보내지 않아 넣지 않는다 */
+export function diagnosisBasis({ neighborhood, category, pinCenter }: Selection): string {
+  return JSON.stringify([
+    neighborhood.dongCode,
+    neighborhood.pinAddress ?? neighborhood.addr,
+    pinCenter.x,
+    pinCenter.y,
+    category.id,
+  ]);
+}
+
+/** 지금 선택값과 위치·업종이 같은 진단의 ID. 다르거나 보관한 진단이 없으면 null */
+export function matchingDiagnosisId(held: HeldDiagnosis | null, selection: Selection): string | null {
+  return held && held.basis === diagnosisBasis(selection) ? held.id : null;
+}
+
+/**
+ * 진단 상세(A11)의 위치·업종을 지도 선택값으로 바꾼다. 반경은 응답에 없어 500m 다.
+ * 예시 지도에 그릴 수 없는 위치나 모르는 업종이면 null
+ */
+export function selectionFromDiagnosis(
+  detail: Pick<DiagnosisDetail, "address" | "lat" | "lng" | "category_id" | "dong_code" | "dong_name" | "gu_name">,
+): Selection | null {
+  const located = locateInSample(detail);
+  const base = located?.neighborhood ?? NEIGHBORHOODS.find((n) => n.dongCode === detail.dong_code);
+  const category = CATEGORIES.find((c) => c.id === detail.category_id);
+  if (!base || !category) return null;
+  const named = withRegion(base, { dongName: detail.dong_name, guName: detail.gu_name });
+  return {
+    neighborhood: { ...named, pinAddress: detail.address },
+    category,
+    categories: [category],
+    radiusM: DEFAULT_SELECTION.radiusM,
+    pinCenter: located?.pin ?? INITIAL_PIN,
+  };
 }
 
 /**
@@ -257,8 +316,10 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [usedExample, setUsedExample] = useState(false);
   const [exampleConfirmed, setExampleConfirmed] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
-  const [diagnosisId, setDiagnosisId] = useState<string | null>(null);
-  // 분석기록에서 여러 기록을 빠르게 열면 마지막으로 연 기록의 A11 응답만 반영한다
+  const [heldDiagnosis, setHeldDiagnosis] = useState<HeldDiagnosis | null>(null);
+  const diagnosisId = heldDiagnosis?.id ?? null;
+  const matchedDiagnosisId = matchingDiagnosisId(heldDiagnosis, selection);
+  // 보관한 진단을 바꿀 때마다 올려, 그 전에 보낸 A11 의 늦은 응답은 반영하지 않는다
   const restoreRequest = useRef(0);
   const [sliderRentMan, setSliderRentMan] = useState(250);
   const [initialRentMan, setInitialRentMan] = useState(250);
@@ -287,7 +348,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setExampleConfirmed(false);
       const id = snapshot.diagnosisId ?? null;
       const request = ++restoreRequest.current;
-      setDiagnosisId(id);
+      setHeldDiagnosis(id ? { id, basis: diagnosisBasis(restored) } : null);
       setInitialRentMan(snapshot.rentMan);
       setSliderRentMan(snapshot.rentMan);
       if (!id) {
@@ -354,18 +415,45 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       buildCostParams,
       report,
       diagnosisId,
+      matchedDiagnosisId,
+      openDiagnosisById: async (id, signal) => {
+        const generation = restoreRequest.current;
+        const detail = await getDiagnosis(id);
+        if (signal?.aborted || generation !== restoreRequest.current) return;
+        const restored = selectionFromDiagnosis(detail);
+        if (!restored) throw new ApiError("not_found", null);
+        restoreRequest.current += 1;
+        const form = toDiagnosisFormState(detail);
+        const rent = Number(form.rentMan);
+        setChosen(restored);
+        saveSelection(toSaved(restored));
+        setFormState(form);
+        setUsedExample(false);
+        setExampleConfirmed(false);
+        setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(restored) });
+        setInitialRentMan(rent);
+        setSliderRentMan(rent);
+        const survival = toSurvivalView(detail.survival, detail.factors);
+        setReport(buildReport(form, rent, survival, detail.data_basis.stores));
+      },
       runDiagnosis: async (options) => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
         const detail = await createDiagnosis(
           toDiagnosisCreateRequest({
-            location: { address: neighborhood.addr, lat: neighborhood.lat, lng: neighborhood.lng },
+            // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
+            location: {
+              address: neighborhood.pinAddress ?? neighborhood.addr,
+              lat: neighborhood.lat,
+              lng: neighborhood.lng,
+            },
             categoryId: category.id,
             form: formState,
           }),
         );
         const survival = toSurvivalView(detail.survival, detail.factors);
+        restoreRequest.current += 1;
         setReport(buildReport(formState, rent, survival, detail.data_basis.stores));
-        setDiagnosisId(detail.id);
+        setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(selection) });
         setInitialRentMan(rent);
         setSliderRentMan(rent);
         // 로그인한 사용자의 진단은 분석기록에 남긴다 (목록 A10 연결 전이라 이 브라우저에만, lib/my-report)
@@ -419,8 +507,9 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         }
       },
       resetAll: () => {
+        restoreRequest.current += 1;
         setReport(null);
-        setDiagnosisId(null);
+        setHeldDiagnosis(null);
         setContractStage("upload");
         setContractFields([]);
         setContractDraft(null);
@@ -437,9 +526,10 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setContractStage("result");
       },
       startNewDiagnosis: () => {
+        restoreRequest.current += 1;
         setFormState(INITIAL_FORM);
         setReport(null);
-        setDiagnosisId(null);
+        setHeldDiagnosis(null);
         setUsedExample(false);
         setExampleConfirmed(false);
         const rent = Number(INITIAL_FORM.rentMan) || 0;
@@ -473,6 +563,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       buildCostParams,
       report,
       diagnosisId,
+      matchedDiagnosisId,
       sliderRentMan,
       initialRentMan,
       contractStage,

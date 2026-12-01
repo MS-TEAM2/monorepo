@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/schema";
+import { INITIAL_FORM } from "@/lib/mock/startup/data";
 import type { FormState } from "@/lib/mock/startup/types";
 
 /**
@@ -60,6 +61,16 @@ export function manToWon(value: string): number {
 /** % 입력을 0–1 소수로 바꾼다. API는 소수 넷째 자리까지 받는다 */
 export function pctToRate(value: string): number {
   return Math.round(Number(value.trim()) * 100) / 10_000;
+}
+
+/** 원 단위 금액을 만원 입력으로 바꾼다 */
+export function wonToMan(won: number): string {
+  return String(won / WON_PER_MAN);
+}
+
+/** 0–1 소수를 % 입력으로 바꾼다. 소수 넷째 자리까지의 값이라 % 는 둘째 자리까지다 */
+export function rateToPct(rate: number): string {
+  return String(Math.round(rate * 10_000) / 100);
 }
 
 function readNumber(value: string): number | null {
@@ -142,5 +153,29 @@ export function toDiagnosisCreateRequest(input: {
     category_id: input.categoryId,
     area_sqm: area === null || Number.isNaN(area) || area <= 0 ? null : area,
     costs: toDiagnosisCostsInput(input.form),
+  };
+}
+
+/**
+ * A11 응답의 면적·비용(저장한 원래 입력)을 화면 입력값으로 바꾼다 (SCRUM-223). `toDiagnosisCostsInput` 의 반대다.
+ * 중도 종료 조건(인상률·종료 시점·위약금 등)은 응답에 없어 기본값을 쓴다.
+ */
+export function toDiagnosisFormState(
+  detail: Pick<components["schemas"]["DiagnosisDetailResponse"], "area_sqm" | "costs">,
+): FormState {
+  const { costs } = detail;
+  return {
+    ...INITIAL_FORM,
+    areaM2: detail.area_sqm === null ? "" : String(detail.area_sqm),
+    depositMan: wonToMan(costs.deposit),
+    rentMan: wonToMan(costs.monthly_rent),
+    maintenanceMan: wonToMan(costs.management_fee),
+    rentVatSeparate: !costs.rent_vat_included,
+    laborMan: wonToMan(costs.labor_cost),
+    otherFixedMan: wonToMan(costs.other_fixed_cost),
+    variableCostRate: rateToPct(costs.variable_cost_rate),
+    expectedSalesMan: costs.expected_monthly_sales === null ? "" : wonToMan(costs.expected_monthly_sales),
+    keyMoneyMan: wonToMan(costs.key_money),
+    facilityCostMan: wonToMan(costs.facility_cost),
   };
 }

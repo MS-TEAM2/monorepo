@@ -54,6 +54,21 @@ describe("지도에서 고른 행정동 이름 보관 (SCRUM-219)", () => {
   it("동·구 이름 중 하나만 있으면 쓰지 않는다", () => {
     expect(parseSelection(JSON.stringify({ ...selection, dongName: "효창동" }))?.dongName).toBeUndefined();
   });
+
+  it("고른 위치의 주소도 저장하고 되살린다. 빈 값이나 예전 저장값은 없는 것으로 본다 (SCRUM-94)", () => {
+    const storage = memoryStorage();
+    saveSelection({ ...selection, address: "서울 마포구 마포대로 92" }, { storage });
+    expect(loadSelection({ storage })?.address).toBe("서울 마포구 마포대로 92");
+    expect(parseSelection(JSON.stringify({ ...selection, address: "" }))?.address).toBeUndefined();
+    expect(parseSelection(JSON.stringify(selection))?.address).toBeUndefined();
+  });
+
+  it("검색으로 고른 관심 상권 이름도 저장하고 되살린다 (SCRUM-94)", () => {
+    const storage = memoryStorage();
+    saveSelection({ ...selection, label: "하루필름 연남점" }, { storage });
+    expect(loadSelection({ storage })?.label).toBe("하루필름 연남점");
+    expect(parseSelection(JSON.stringify({ ...selection, label: "" }))?.label).toBeUndefined();
+  });
 });
 
 describe("시안 화면 선택값 보관 (Notion 기획서 2장: 로그인 후 위치·반경·업종 복귀)", () => {

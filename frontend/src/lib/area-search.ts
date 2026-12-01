@@ -2,9 +2,8 @@ import { NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { Neighborhood } from "@/lib/mock/startup/types";
 
 /**
- * 시작 선택 패널의 관심 상권 검색기.
- * 지금은 화면 시안의 예시 동네만 찾는다. 카카오 장소·주소 검색 API가 연결되면
- * 그 결과를 Neighborhood(행정동 코드 포함)로 바꾸는 검색기를 만들어 getAreaSearcher 에서 돌려준다.
+ * 시작 선택 패널의 예시 관심 상권 검색기. 화면 시안의 예시 동네 이름만 찾는다.
+ * 카카오 JavaScript 키가 있으면 패널은 이 검색기 대신 카카오 주소·상호 검색(lib/address/geocoder)을 쓴다 (SCRUM-94).
  */
 export type AreaSearcher = {
   /** 예시 검색기면 true. 화면은 `예시 데이터`를 표시한다 */
@@ -29,7 +28,7 @@ export const sampleAreaSearcher: AreaSearcher = {
   },
 };
 
-/** 화면이 쓰는 검색기. 지금은 예시 검색기만 있다 */
+/** 카카오 키가 없을 때 패널이 쓰는 검색기 */
 export function getAreaSearcher(): AreaSearcher {
   return sampleAreaSearcher;
 }

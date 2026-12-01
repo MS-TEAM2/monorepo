@@ -10,7 +10,7 @@ import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
 import { listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
-import { isMockMode } from "@/lib/api/mock";
+import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import { homeContinueView } from "@/lib/home";
 import { reportHref } from "@/lib/routes";
@@ -81,7 +81,7 @@ export function HomeContinue() {
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 text-sm font-bold text-foreground">
           최근 진단 이어 보기
-          {isMockMode() && <SampleDataBadge />}
+          {isDiagnosisMockMode() && <SampleDataBadge />}
         </span>
         <span className="truncate text-sm text-muted-foreground">
           {diagnosis.address} · {categoryLabel(diagnosis.category_id)}

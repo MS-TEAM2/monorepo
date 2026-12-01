@@ -1,20 +1,25 @@
 "use client";
 
 import { ChevronLeft, ClipboardCheck } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ChangeEvent, type ReactNode } from "react";
 
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { CheckCircle } from "@/components/screens/check-circle";
-import { INC, NumberField, type Increment } from "@/components/screens/number-field";
+import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
 import {
+  confirmAllCards,
+  confirmationProgress,
   contractPeriod,
+  detailSummary,
+  endDateAfter,
+  formatDateInput,
   formatPeriod,
-  hasFieldValue,
-  isConfirmed,
   LOW_CONFIDENCE,
   MAX_SCOPE_LENGTH,
+  periodProblem,
   REQUIRED_FIELD_KEYS,
+  termCards,
 } from "@/lib/contract-terms";
 import type { ContractField, ContractFieldDetail, YesNo } from "@/lib/mock/startup/types";
 import { sanitizeNumber } from "@/lib/number-input";
@@ -33,6 +38,18 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
 
 const INPUT_CLASS =
   "h-12 w-full rounded-2xl border border-line-strong bg-secondary px-4 text-right text-base font-bold text-foreground placeholder:font-medium placeholder:text-ink-300 focus:border-brand-light focus:outline-none";
+
+/** 계약 기간 빠른 버튼 */
+const PERIOD_YEARS = [1, 2, 3] as const;
+
+const VAT_OPTIONS = [
+  { value: "포함", label: "월세에 포함" },
+  { value: "별도", label: "월세와 별도" },
+] as const;
+
+/** 읽지 못했거나 신뢰도가 낮아 직접 확인해 채워야 하는 칸 */
+const isLow = (field: ContractField) =>
+  Boolean(field.needsInput) || (!field.confUnknown && field.conf < LOW_CONFIDENCE);
 
 export type ContractFieldsUpdate = (previous: ContractField[]) => ContractField[];
 
@@ -58,23 +75,20 @@ export function ContractTermsForm({
 }) {
   const patchField = (key: string, patch: Partial<ContractField>) =>
     onChange((previous) => previous.map((field) => (field.key === key ? { ...field, ...patch } : field)));
-  const valueOf = (key: string) => fields.find((field) => field.key === key)?.input ?? "";
-  const start = valueOf("start");
-  const end = valueOf("end");
-  const period = contractPeriod(start, end);
+  const progress = confirmationProgress(fields);
 
   return (
     <>
       <MascotTip>
         신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 채운 뒤 <strong className="font-bold">이 값 확인함</strong>을 체크해
-        주세요. 월세·시작일·종료일은 꼭 확인해야 해요.
+        주세요. 월세와 계약 기간은 꼭 확인해야 해요.
       </MascotTip>
 
       <div className="flex justify-end">
         <button
           type="button"
           disabled={submitting}
-          onClick={() => onChange((previous) => previous.map((field) => ({ ...field, ok: hasFieldValue(field) })))}
+          onClick={() => onChange(confirmAllCards)}
           className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
         >
           값 있는 항목 모두 확인
@@ -83,29 +97,29 @@ export function ContractTermsForm({
 
       <fieldset disabled={submitting} className="min-w-0">
         <ul className="space-y-3">
-          {fields.map((field, index) => {
-            const low = field.needsInput || (!field.confUnknown && field.conf < LOW_CONFIDENCE);
+          {termCards(fields).map((card, index) => {
+            const [first] = card;
+            if (!first) return null;
+            const low = card.some(isLow);
             return (
               <Reveal
                 as="li"
-                key={field.key}
+                key={first.key}
                 delay={index * 50}
                 className={cn(
                   "rounded-2xl border p-4",
-                  low ? "border-warning-line bg-warning-soft" : field.ok ? "border-success-line" : "border-border",
+                  low
+                    ? "border-warning-line bg-warning-soft"
+                    : card.every((field) => field.ok)
+                      ? "border-success-line"
+                      : "border-border",
                 )}
               >
-                <TermField field={field} low={low} onPatch={(patch) => patchField(field.key, patch)}>
-                  {field.key === "end" && (
-                    <p className="mt-2 text-right text-sm font-bold text-ink-700">
-                      {period
-                        ? `계약 기간 ${formatPeriod(period)} (시작일·종료일로 계산)`
-                        : start && end
-                          ? "종료일은 시작일보다 뒤여야 해요."
-                          : "시작일과 종료일을 넣으면 계약 기간을 계산해요."}
-                    </p>
-                  )}
-                </TermField>
+                {first.kind === "date" ? (
+                  <PeriodField card={card} onPatch={patchField} />
+                ) : (
+                  <TermField field={first} onPatch={(patch) => patchField(first.key, patch)} />
+                )}
               </Reveal>
             );
           })}
@@ -123,7 +137,8 @@ export function ContractTermsForm({
 
       <div className="space-y-2">
         <p className="text-right text-sm text-ink-500 tabular-nums">
-          {fields.length}개 중 <strong className="text-primary">{fields.filter(isConfirmed).length}개</strong> 확인
+          {progress.total}개 중 <strong className="text-primary">{progress.confirmed}개</strong> 확인
+          {progress.empty > 0 && ` · 값 없는 항목 ${progress.empty}개`}
         </p>
         <div className="flex gap-2">
           <button
@@ -150,22 +165,12 @@ export function ContractTermsForm({
   );
 }
 
-function TermField({
-  field,
-  low,
-  onPatch,
-  children,
-}: {
-  field: ContractField;
-  low: boolean;
-  onPatch: (patch: Partial<ContractField>) => void;
-  children?: ReactNode;
-}) {
-  const required = REQUIRED_FIELD_KEYS.includes(field.key);
-  const badge = (
+function ConfidenceBadge({ field }: { field: ContractField }) {
+  const low = isLow(field);
+  return (
     <span
       className={cn(
-        "rounded-full px-2 py-0.5 text-xs font-bold tabular-nums",
+        "rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums",
         low
           ? "bg-warning-soft text-warning-700"
           : field.confUnknown
@@ -177,9 +182,169 @@ function TermField({
       {low && " · 직접 입력"}
     </span>
   );
-  const evidence = field.src ? `원문${field.page ? ` ${field.page}쪽` : ""}: “${field.src}”` : "원문 근거 없음";
-  // 빈칸의 기본 표시 "0"은 읽은 값처럼 보여서 무엇을 할지 적는다
-  const placeholder = field.kind === "termination" && !low ? "정한 금액이 없으면 비움" : "원문 보고 입력";
+}
+
+const evidenceOf = (field: ContractField) =>
+  field.src ? `원문${field.page ? ` ${field.page}쪽` : ""}: “${field.src}”` : "원문 근거 없음";
+
+/** 계약 기간 카드. 시작일·종료일을 한 번에 확인하고, 계산한 기간은 제목 옆에 보여 준다 */
+function PeriodField({
+  card,
+  onPatch,
+}: {
+  card: readonly ContractField[];
+  onPatch: (key: string, patch: Partial<ContractField>) => void;
+}) {
+  const baseId = useId();
+  const titleId = `${baseId}-title`;
+  const [first] = card;
+  if (!first) return null;
+  const start = card.find((field) => field.key === "start")?.input ?? "";
+  const end = card.find((field) => field.key === "end")?.input ?? "";
+  const period = contractPeriod(start, end);
+  const problem = periodProblem(start, end);
+  // 두 날짜의 신뢰도와 근거가 같으면 한 번만 보여 준다
+  const shared = card.every(
+    (field) =>
+      field.conf === first.conf &&
+      field.confUnknown === first.confUnknown &&
+      isLow(field) === isLow(first) &&
+      evidenceOf(field) === evidenceOf(first),
+  );
+  const hintIdOf = (field: ContractField) => `${baseId}-${shared ? "period" : field.key}-hint`;
+  const shortName = (field: ContractField) => (field.key === "start" ? "시작일" : "종료일");
+
+  const typeDate = (key: string, event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const typed = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, "").length;
+    const next = formatDateInput(input.value);
+    // 중간을 고칠 때 커서가 끝으로 밀리지 않게, 커서 앞의 숫자 수가 같은 자리에 둔다
+    const caret = typed + (typed > 4 ? 1 : 0) + (typed > 6 ? 1 : 0);
+    input.value = next;
+    input.setSelectionRange(caret, caret);
+    onPatch(key, { input: next });
+  };
+
+  return (
+    <div role="group" aria-labelledby={titleId}>
+      <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-1.5">
+        <RequiredMark />
+        <span id={titleId} className="text-base font-bold text-ink-700">
+          계약 기간
+        </span>
+        {period && (
+          <span
+            role="status"
+            className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold whitespace-nowrap text-brand tabular-nums"
+          >
+            {formatPeriod(period)}
+          </span>
+        )}
+        {shared && <ConfidenceBadge field={first} />}
+      </div>
+
+      {/* 375px 보다 좁으면 16px 날짜가 한 줄에 둘 들어가지 않아 위아래로 둔다 */}
+      <div className="grid grid-cols-1 items-end gap-x-1 gap-y-2 min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        {card.map((field, index) => (
+          <Fragment key={field.key}>
+            {index > 0 && (
+              <span aria-hidden="true" className="hidden h-12 items-center text-ink-400 min-[375px]:flex">
+                ~
+              </span>
+            )}
+            <Labeled
+              sub
+              label={
+                <>
+                  <span className="sr-only">계약 </span>
+                  {shortName(field)}
+                </>
+              }
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={field.input}
+                  placeholder="숫자 8자리"
+                  onChange={(event) => typeDate(field.key, event)}
+                  aria-describedby={hintIdOf(field)}
+                  aria-invalid={problem ? true : undefined}
+                  aria-required
+                  className={cn(
+                    INPUT_CLASS,
+                    "min-w-0 tabular-nums min-[375px]:px-2",
+                    problem && "border-destructive focus:border-destructive",
+                  )}
+                />
+              )}
+            </Labeled>
+          </Fragment>
+        ))}
+      </div>
+
+      {/* 금액 칸의 더하기 버튼과 같은 모양. 시작일부터 센 종료일을 넣는다 */}
+      <div className="mt-2 flex justify-end gap-1" role="group" aria-label="시작일 기준으로 종료일 넣기">
+        {PERIOD_YEARS.map((years) => {
+          const target = endDateAfter(start, years);
+          const selected = target !== null && target === end;
+          return (
+            <button
+              type="button"
+              key={years}
+              disabled={target === null}
+              aria-pressed={selected}
+              onClick={() => target && onPatch("end", { input: target })}
+              className={cn(
+                SMALL_TAP,
+                "h-7 min-w-11 rounded-full px-2.5 text-xs font-bold tabular-nums transition-colors before:-inset-y-2 disabled:bg-muted disabled:text-ink-300",
+                selected ? "bg-primary text-primary-foreground" : "bg-primary-soft text-brand",
+              )}
+            >
+              {years}년
+            </button>
+          );
+        })}
+      </div>
+
+      {problem && (
+        <p role="alert" className="mt-1.5 text-right text-sm font-semibold text-destructive">
+          {problem}
+        </p>
+      )}
+      {shared ? (
+        <p id={hintIdOf(first)} className="mt-1.5 text-right text-xs text-ink-400">
+          {evidenceOf(first)}
+        </p>
+      ) : (
+        card.map((field) => (
+          <div key={field.key} id={hintIdOf(field)} className="mt-2 text-right text-xs text-ink-400">
+            <p className="mb-1 flex flex-wrap items-center justify-end gap-1.5">
+              <span className="font-bold text-ink-600">{shortName(field)}</span>
+              <ConfidenceBadge field={field} />
+            </p>
+            <p>{evidenceOf(field)}</p>
+          </div>
+        ))
+      )}
+      <div className="text-right">
+        <ConfirmCheck
+          checked={card.every((field) => field.ok)}
+          onChange={(ok) => card.forEach((field) => onPatch(field.key, { ok }))}
+        />
+      </div>
+    </div>
+  );
+}
+
+function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: Partial<ContractField>) => void }) {
+  const required = REQUIRED_FIELD_KEYS.includes(field.key);
+  const badge = <ConfidenceBadge field={field} />;
+  const evidence = evidenceOf(field);
+  // 빈칸의 기본 표시 "0"은 읽은 값처럼 보여서 대신 적는 글
+  const placeholder = field.kind === "termination" && !isLow(field) ? "정한 금액 없음" : "원문 보고 입력";
   const confirm = <ConfirmCheck checked={field.ok} onChange={(ok) => onPatch({ ok })} />;
   const detail = field.detail ?? {};
   const patchDetail = (patch: ContractFieldDetail) => onPatch({ detail: { ...detail, ...patch } });
@@ -200,52 +365,52 @@ function TermField({
         hint={evidence}
       >
         {field.kind === "termination" && (
-          <div className="mt-3 space-y-3 text-left">
-            <YesNoSelect
-              label="중도해지 가능 여부"
-              yes="가능"
-              no="불가"
-              value={detail.allowed ?? ""}
-              onChange={(allowed) => patchDetail({ allowed })}
-            />
-            <Labeled label="해지 통보 기간 (개월)">
-              {(id) => (
-                <input
-                  id={id}
-                  type="text"
-                  inputMode="numeric"
-                  value={detail.noticeMonths ?? ""}
-                  placeholder="모르면 비워 두세요"
-                  onChange={(event) => patchDetail({ noticeMonths: sanitizeNumber(event.target.value) })}
-                  className={INPUT_CLASS}
-                />
-              )}
-            </Labeled>
-            <YesNoSelect
-              label="위약금에 남은 월세·관리비 포함"
-              yes="포함"
-              no="별도"
-              value={detail.coversRent ?? ""}
-              onChange={(coversRent) => patchDetail({ coversRent })}
-            />
-          </div>
+          <>
+            {/* 손익 계산에 쓰는 값이라 접지 않는다 */}
+            <div className="mt-3 text-left">
+              <YesNoChoice
+                label="위약금에 남은 월세·관리비 포함"
+                yes="포함"
+                no="별도"
+                value={detail.coversRent ?? ""}
+                onChange={(coversRent) => patchDetail({ coversRent })}
+              />
+            </div>
+            <OptionalDetail name="세부 조건" summary={detailSummary(field)}>
+              <YesNoChoice
+                label="중도해지 가능 여부"
+                yes="가능"
+                no="불가"
+                value={detail.allowed ?? ""}
+                onChange={(allowed) => patchDetail({ allowed })}
+              />
+              <Labeled label="해지 통보 기간 (개월)">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="text"
+                    inputMode="numeric"
+                    value={detail.noticeMonths ?? ""}
+                    onChange={(event) => patchDetail({ noticeMonths: sanitizeNumber(event.target.value) })}
+                    className={INPUT_CLASS}
+                  />
+                )}
+              </Labeled>
+            </OptionalDetail>
+          </>
         )}
         {field.kind === "restoration" && (
-          <div className="mt-3 text-left">
-            <Labeled label="원상복구 범위">
-              {(id) => (
-                <textarea
-                  id={id}
-                  rows={2}
-                  maxLength={MAX_SCOPE_LENGTH}
-                  value={detail.scope ?? ""}
-                  placeholder="모르면 비워 두세요"
-                  onChange={(event) => patchDetail({ scope: event.target.value })}
-                  className="w-full rounded-2xl border border-line-strong bg-secondary px-4 py-3 text-base text-foreground placeholder:text-ink-300 focus:border-brand-light focus:outline-none"
-                />
-              )}
-            </Labeled>
-          </div>
+          <OptionalDetail name="원상복구 범위" summary={detailSummary(field)}>
+            {/* 바로 위의 접기 버튼이 제목이라 라벨을 한 번 더 보여 주지 않는다 */}
+            <textarea
+              aria-label="원상복구 범위"
+              rows={2}
+              maxLength={MAX_SCOPE_LENGTH}
+              value={detail.scope ?? ""}
+              onChange={(event) => patchDetail({ scope: event.target.value })}
+              className="w-full rounded-2xl border border-line-strong bg-secondary px-4 py-3 text-base text-foreground focus:border-brand-light focus:outline-none"
+            />
+          </OptionalDetail>
         )}
         {confirm}
       </NumberField>
@@ -254,24 +419,20 @@ function TermField({
 
   return (
     <div>
-      <Labeled label={field.label} badge={badge} required={required} hint={evidence}>
-        {(id, hintId) =>
+      <Labeled group={field.kind === "vat"} label={field.label} badge={badge} required={required} hint={evidence}>
+        {(id, hintId, labelId) =>
           field.kind === "vat" ? (
-            <select
-              id={id}
+            <ChipChoice
+              options={VAT_OPTIONS}
               value={field.input}
-              onChange={(event) => onPatch({ input: event.target.value })}
-              aria-describedby={hintId}
-              className={INPUT_CLASS}
-            >
-              <option value="">골라 주세요</option>
-              <option value="포함">월세에 포함</option>
-              <option value="별도">월세와 별도</option>
-            </select>
+              onChange={(input) => onPatch({ input })}
+              labelledBy={labelId}
+              describedBy={hintId}
+            />
           ) : (
             <input
               id={id}
-              type={field.kind === "date" ? "date" : "text"}
+              type="text"
               value={field.input}
               placeholder={placeholder}
               onChange={(event) => onPatch({ input: event.target.value })}
@@ -282,42 +443,73 @@ function TermField({
           )
         }
       </Labeled>
-      {children}
       <div className="text-right">{confirm}</div>
     </div>
   );
 }
 
-/** NumberField 와 같은 모양의 라벨 줄과 원문 근거 */
+/** 손익 계산에 쓰지 않는 세부 조건. 읽은 값은 한 줄로 보여 주고, 펼치면 입력 칸이 대신한다 */
+function OptionalDetail({ name, summary, children }: { name: string; summary: string | null; children: ReactNode }) {
+  return (
+    <div className="mt-2 text-right [&:has(details[open])>p]:hidden">
+      {summary && <p className="text-sm break-words text-ink-700">{summary}</p>}
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center justify-end text-sm font-bold text-primary">
+          {`${name} ${summary ? "고치기" : "적기"} (선택)`}
+        </summary>
+        <div className="space-y-3 pb-1 text-left">{children}</div>
+      </details>
+    </div>
+  );
+}
+
+function RequiredMark() {
+  return (
+    <span className="inline-flex h-5 items-center rounded-full border border-primary bg-primary px-1.5 text-xs leading-none font-bold text-primary-foreground">
+      필수
+    </span>
+  );
+}
+
+/**
+ * NumberField 와 같은 모양의 라벨 줄과 원문 근거. `sub` 는 카드 제목 아래의 작은 라벨이고,
+ * `group` 은 입력 칸이 아니라 버튼 묶음의 이름이다.
+ */
 function Labeled({
   label,
   badge,
   required,
   hint,
+  sub,
+  group,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   badge?: ReactNode;
   required?: boolean;
   hint?: string;
-  children: (id: string, hintId: string | undefined) => ReactNode;
+  sub?: boolean;
+  group?: boolean;
+  children: (id: string, hintId: string | undefined, labelId: string) => ReactNode;
 }) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
+  const labelId = `${id}-label`;
+  const Name = group ? "span" : "label";
   return (
     <div>
-      <div className="mb-1.5 flex min-h-8 flex-wrap items-center gap-1.5">
-        {required && (
-          <span className="inline-flex h-5 items-center rounded-full border border-primary bg-primary px-1.5 text-xs leading-none font-bold text-primary-foreground">
-            필수
-          </span>
-        )}
-        <label htmlFor={id} className="text-base font-bold text-ink-700">
+      <div className={cn("flex flex-wrap items-center gap-1.5", sub ? "mb-1" : "mb-1.5 min-h-8")}>
+        {required && <RequiredMark />}
+        <Name
+          id={labelId}
+          htmlFor={group ? undefined : id}
+          className={cn("font-bold text-ink-700", sub ? "text-sm" : "text-base")}
+        >
           {label}
-        </label>
+        </Name>
         {badge}
       </div>
-      {children(id, hintId)}
+      {children(id, hintId, labelId)}
       {hint && (
         <p id={hintId} className="mt-1.5 text-right text-xs text-ink-400">
           {hint}
@@ -327,8 +519,55 @@ function Labeled({
   );
 }
 
-/** 모름·예·아니오 고르기. 반영 결과(S08)의 종료 조건도 같이 쓴다 */
-export function YesNoSelect({
+/**
+ * 둘 중 하나를 고르는 칩. 고른 칩을 다시 누르면 해제해 빈 값이 된다.
+ * 값·더하기 버튼처럼 오른쪽에 두고, 아래 `이 값 확인함` 체크와 헷갈리지 않게 체크 아이콘을 붙이지 않는다.
+ */
+function ChipChoice<T extends string>({
+  options,
+  value,
+  onChange,
+  labelledBy,
+  describedBy,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: string;
+  onChange: (value: T | "") => void;
+  labelledBy: string;
+  describedBy?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className="flex flex-wrap justify-end gap-2"
+    >
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <button
+            type="button"
+            key={option.value}
+            aria-pressed={selected}
+            onClick={() => onChange(selected ? "" : option.value)}
+            className={cn(
+              "min-h-11 min-w-20 rounded-full border px-4 text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+              selected
+                ? "border-primary bg-primary font-bold text-primary-foreground"
+                : "border-input bg-card font-medium text-ink-600 hover:border-brand-light hover:text-brand",
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 예·아니오 고르기. 아무것도 고르지 않으면 모름이다. 반영 결과(S08)의 종료 조건도 같이 쓴다 */
+export function YesNoChoice({
   label,
   yes,
   no,
@@ -342,21 +581,17 @@ export function YesNoSelect({
   onChange: (value: YesNo) => void;
 }) {
   return (
-    <Labeled label={label}>
-      {(id) => (
-        <select
-          id={id}
+    <Labeled group label={label}>
+      {(_id, _hintId, labelId) => (
+        <ChipChoice
+          options={[
+            { value: "yes", label: yes },
+            { value: "no", label: no },
+          ]}
           value={value}
-          onChange={(event) => {
-            const next = event.target.value;
-            onChange(next === "yes" || next === "no" ? next : "");
-          }}
-          className={INPUT_CLASS}
-        >
-          <option value="">모름</option>
-          <option value="yes">{yes}</option>
-          <option value="no">{no}</option>
-        </select>
+          onChange={onChange}
+          labelledBy={labelId}
+        />
       )}
     </Labeled>
   );

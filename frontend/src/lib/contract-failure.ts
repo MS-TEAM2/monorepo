@@ -19,7 +19,7 @@ const SAVE_COPY: Record<string, FailureMessage> = {
   contract_failed: { title: "분석에 실패한 계약이에요", description: "계약서를 다시 올려 주세요." },
   terms_incomplete: {
     title: "꼭 확인할 조건이 빠졌어요",
-    description: "월세, 계약 시작일, 계약 종료일을 확인해 주세요.",
+    description: "월세와 계약 기간(시작일·종료일)을 확인해 주세요.",
   },
   invalid_term: { title: "형식이 맞지 않는 값이 있어요", description: "금액·날짜·비율을 다시 확인해 주세요." },
   rate_limited: RATE_LIMITED,

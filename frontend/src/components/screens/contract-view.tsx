@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, ChevronLeft, ClipboardCheck, Copy, Landmark, Scale } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
@@ -14,7 +14,7 @@ import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
 import { StepProgress } from "@/components/screens/step-progress";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
-import { isMockMode } from "@/lib/api/mock";
+import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import {
   appliedFromFields,
@@ -25,7 +25,7 @@ import {
   penaltyOverlap,
   penaltySummary,
 } from "@/lib/contract-terms";
-import type { ContractDraft } from "@/lib/contract-upload";
+import { reportDiagnosisId, restartsContract, type ContractDraft } from "@/lib/contract-upload";
 import { calcLoss, calcProfit, formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import { POLICIES, RISK_CLAUSES, createContractFields } from "@/lib/mock/startup/data";
 import type {
@@ -64,7 +64,8 @@ type ContractViewProps = {
   setContractDraft: (draft: ContractDraft) => void;
   appliedContract: AppliedContract | null;
   setAppliedContract: (contract: AppliedContract | null) => void;
-  onGoReport: () => void;
+  /** 연결한 진단의 결과로 간다. 연결한 진단이 없으면 null */
+  onGoReport: (diagnosisId: string | null) => void;
   onGoPolicy: () => void;
   onGoGuide: () => void;
 };
@@ -97,10 +98,16 @@ export function ContractView({
   );
   const diagnosisId = parseContractQuery(new URLSearchParams(search))?.diagnosisId ?? null;
 
-  // 진단 결과에서 이어서 오면 이전에 보던 단계가 남아 있어도 올리기부터 시작한다
+  const [uploadLinkId, setUploadLinkId] = useState<string | null>(null);
+
+  // 진단 결과에서 이어서 오면 올리기부터 시작한다. 같은 진단의 계약을 보던 중이면 그 단계를 둔다.
+  // 주소가 바뀔 때만 판단한다. 검토 중에 연결 정보가 바뀌어도 올리기로 되돌리지 않는다
+  const enterFromDiagnosis = useEffectEvent((id: string) => {
+    if (restartsContract(id, contractDraft)) setContractStage("upload");
+  });
   useEffect(() => {
-    if (diagnosisId) setContractStage("upload");
-  }, [diagnosisId, setContractStage]);
+    if (diagnosisId) enterFromDiagnosis(diagnosisId);
+  }, [diagnosisId]);
   const stageIndex = Math.max(0, STAGES.indexOf(contractStage));
   // 전후 비교는 진단에 연결한 계약만 보여 준다. 분석기록에서 다시 연 결과는 연결을 알 수 없다 (SCRUM-224)
   const linked = Boolean(contractDraft?.diagnosisId);
@@ -195,7 +202,7 @@ export function ContractView({
         aside={
           <button
             type="button"
-            onClick={onGoReport}
+            onClick={() => onGoReport(reportDiagnosisId(contractStage, uploadLinkId, contractDraft))}
             className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
           >
             진단 결과
@@ -208,7 +215,7 @@ export function ContractView({
       {contractStage !== "upload" && (
         <SampleDataNotice>
           올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
-          {contractDraft?.diagnosisId && isMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
+          {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
         </SampleDataNotice>
       )}
 
@@ -222,6 +229,7 @@ export function ContractView({
             diagnosisId={diagnosisId}
             onShowExample={showExample}
             onAccepted={setContractDraft}
+            onLinkChange={setUploadLinkId}
           />
         </section>
       )}
