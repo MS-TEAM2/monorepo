@@ -1,6 +1,8 @@
 import { CircleAlert, Info, Scale, TriangleAlert, type LucideIcon } from "lucide-react";
 
 import { Reveal } from "@/components/motion";
+import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
+import { isMockMode } from "@/lib/api/mock";
 import {
   findingCards,
   koreanDate,
@@ -29,7 +31,10 @@ export function ContractFindings({ findings }: { findings: readonly ContractFind
       </h2>
       <FindingsDisclaimer />
       {cards.length > 0 ? (
-        <ContractFindingList cards={cards} />
+        <>
+          <ContractQuestionActions cards={cards} sample={isMockMode()} />
+          <ContractFindingList cards={cards} />
+        </>
       ) : (
         <p className="text-sm text-ink-600">
           자동 검토에서 찾은 항목이 없어요. 위험이 없다는 뜻은 아니니 계약서 전체를 직접 확인해 주세요.
