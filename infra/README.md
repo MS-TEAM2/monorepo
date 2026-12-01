@@ -249,6 +249,68 @@ az containerapp job start  -n job-jjcs-ingest-daily -g $RG      # 바로 한 번
 - 로그: 환경의 Log Analytics에 쌓인다. `az monitor log-analytics query -w <워크스페이스 customerId> --analytics-query "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '<실행 이름>' | project TimeGenerated, Log_s"`. Job 종료 사유는 `ContainerAppSystemLogs_CL`에서 본다.
 - 새 수집 코드를 배포한 뒤에는 Job의 이미지를 새 API 이미지로 바꾼다: `az containerapp job update -n <Job 이름> -g $RG --image $IMAGE`
 
+## 5-2. 정리 작업 (SCRUM-158)
+
+Container Apps Job 하나가 백엔드 이미지로 `python -m app.jobs.cleanup`을 한 번 실행하고 끝난다. 5-1의 수집 Job과 같은 리소스 그룹·환경·관리 ID(`id-jjcs-api`)를 쓰며 AX 담당 승인 뒤에 만든다. **코드는 SCRUM-158 PR에 있고, Job은 머지 뒤 이 절차로 따로 만든다.**
+
+| Job | cron (UTC) | 한국 시간 | 하는 일 |
+| --- | --- | --- | --- |
+| `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 만료·삭제 요청 뒤 남은 진단·계약과 원본, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
+
+- 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)만 쓰고 외부 API는 부르지 않는다.
+- 다시 실행해도 안전하다. 단계마다 따로 실행해 한 단계가 실패해도 다음 단계는 계속하고, 실패한 단계가 있으면 종료 코드가 1이라 Job 실행 이력에도 실패로 보인다. 못 지운 삭제는 다음 실행이 이어서 지운다.
+- 출력과 로그에는 개수만 남는다(예: `{"counts": {...}, "failed": []}`). 사용자·계약 ID, 주소, 예외 메시지는 남기지 않는다.
+- 동의하지 않은 사용자를 지우기까지의 일수는 환경 변수 `UNCONSENTED_RETENTION_DAYS`(기본 7)로 바꾼다. 7일은 제안값이며 API 명세서 11장 확인 항목이다.
+- 결과 ID가 있는 OCR 보관분을 다시 지우는 일은 하지 않는다(SCRUM-144). 그런 계약은 취소 중으로 남고 출력의 `contracts_remaining`에 잡힌다.
+- 필요한 값은 API와 같다: Key Vault의 `database-url`, 임시 원본 저장소 주소 `BLOB_ACCOUNT_URL`(`https://stjjcscontract.blob.core.windows.net`), 관리 ID의 `AZURE_CLIENT_ID`. 컨테이너 이름은 기본값 `temp-originals`를 쓴다.
+
+`job-cleanup.yaml` (`$…` 자리는 5-1의 값으로 채운다):
+
+```yaml
+location: westus3
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    $MI: {}
+properties:
+  environmentId: $ENV_ID
+  configuration:
+    triggerType: Schedule
+    replicaTimeout: 1800
+    replicaRetryLimit: 0        # 재시도하지 않고 다음 주기에 다시 한다
+    scheduleTriggerConfig:
+      cronExpression: "0 17 * * *"
+      parallelism: 1
+      replicaCompletionCount: 1
+    secrets:
+      - name: database-url
+        keyVaultUrl: $KV_DB
+        identity: $MI
+  template:
+    containers:
+      - name: cleanup
+        image: $IMAGE
+        command: ["python"]
+        args: ["-m", "app.jobs.cleanup"]
+        env:
+          - name: DATABASE_URL
+            secretRef: database-url
+          - name: BLOB_ACCOUNT_URL
+            value: https://stjjcscontract.blob.core.windows.net
+          - name: AZURE_CLIENT_ID
+            value: $MI_CLIENT
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+```
+
+```bash
+az containerapp job create -n job-jjcs-cleanup -g $RG --yaml job-cleanup.yaml
+az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실행
+```
+
+확인: `az containerapp job execution list -n job-jjcs-cleanup -g $RG -o table`와 5-1의 로그 조회 명령. 새 코드를 배포한 뒤에는 Job의 이미지를 새 API 이미지로 바꾼다: `az containerapp job update -n job-jjcs-cleanup -g $RG --image $IMAGE`
+
 ## 6. GitHub Actions OIDC
 
 ```bash

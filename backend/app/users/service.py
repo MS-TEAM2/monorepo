@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -189,3 +189,45 @@ async def purge_user_data(
     )
     await db.commit()
     return contracts_done
+
+
+async def purge_pending_users(
+    db: AsyncSession, store: TempFileStore, now: datetime, unconsented_retention: timedelta
+) -> tuple[int, int]:
+    """정리 작업. 탈퇴 요청 뒤 남은 사용자와 동의하지 않고 오래된 사용자를 지운다.
+
+    동의하지 않은(`terms_version` NULL) 사용자는 `created_at`으로부터 `unconsented_retention`이
+    지나면 탈퇴를 요청한 것으로 보고 같은 순서로 지운다(세션 등은 CASCADE). 동의 전에는 공급자
+    식별값 외에 저장한 것이 없다. (지운 사용자 수, 남은 사용자 수)를 돌려준다. 남은 사용자는 다음
+    실행이 이어서 지운다. 다시 불러도 안전하다.
+    """
+    stale = (
+        await db.scalars(
+            select(User.id).where(
+                User.terms_version.is_(None),
+                User.deletion_requested_at.is_(None),
+                User.created_at <= now - unconsented_retention,
+            )
+        )
+    ).all()
+    for user_id in stale:
+        await request_account_deletion(db, user_id, now)
+    await db.commit()
+
+    pending = (
+        await db.scalars(select(User.id).where(User.deletion_requested_at.is_not(None)))
+    ).all()
+    await db.rollback()
+    deleted = remaining = 0
+    for user_id in pending:
+        try:
+            finished = await purge_account(db, store, user_id, now)
+        except SQLAlchemyError:
+            # 한 사용자의 실패가 나머지를 막지 않게 하고, 남은 것은 다음 실행이 이어서 지운다.
+            await db.rollback()
+            finished = False
+        if finished:
+            deleted += 1
+        else:
+            remaining += 1
+    return deleted, remaining

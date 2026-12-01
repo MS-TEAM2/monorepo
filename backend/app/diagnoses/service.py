@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, tuple_, update
+from sqlalchemy import delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -163,6 +163,21 @@ async def delete_diagnosis(db: AsyncSession, user_id: UUID, diagnosis_id: UUID) 
         await db.rollback()
         logger.warning("진단 삭제를 끝내지 못해 정리 작업에 넘긴다")
         return False
+
+
+async def purge_diagnoses(db: AsyncSession, now: datetime) -> int:
+    """정리 작업. 만료됐거나 삭제 요청 뒤 남은 진단을 지우고 지운 수를 돌려준다.
+
+    계산은 CASCADE로 지워지고, 연결된 계약은 지우지 않고 `diagnosis_id`만 NULL이 된다(진단이
+    만료돼도 계약은 자기 만료까지 남는다). 다시 불러도 안전하다.
+    """
+    result = await db.execute(
+        delete(Diagnosis).where(
+            or_(Diagnosis.expires_at <= now, Diagnosis.deletion_requested_at.is_not(None))
+        )
+    )
+    await db.commit()
+    return result.rowcount
 
 
 @dataclass(frozen=True)
