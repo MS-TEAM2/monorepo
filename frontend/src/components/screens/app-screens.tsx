@@ -41,7 +41,7 @@ import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
-import { contractHref, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
+import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
 const noSubscribe = () => () => {};
@@ -481,6 +481,8 @@ export function DiagnosisReportScreen() {
           onEditInputs={() => go("diagnose")}
           // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
           onGoContract={() => navigate(contractHref(matchedDiagnosisId))}
+          // 진단한 업종을 넘긴다. 체크리스트 기록이 있으면 체크리스트 화면이 기록을 먼저 보여 준다 (SCRUM-166)
+          onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
       )}
     </PageShell>
