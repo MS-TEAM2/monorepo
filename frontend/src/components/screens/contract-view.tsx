@@ -14,7 +14,7 @@ import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
 import { StepProgress } from "@/components/screens/step-progress";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
-import { isMockMode } from "@/lib/api/mock";
+import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import {
   appliedFromFields,
@@ -215,7 +215,7 @@ export function ContractView({
       {contractStage !== "upload" && (
         <SampleDataNotice>
           올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
-          {contractDraft?.diagnosisId && isMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
+          {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
         </SampleDataNotice>
       )}
 
