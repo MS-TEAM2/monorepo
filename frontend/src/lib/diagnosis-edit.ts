@@ -1,8 +1,7 @@
-import { getDiagnosis, listDiagnoses, type DiagnosisCreateRequest, type DiagnosisDetail } from "@/lib/api/diagnoses";
-import { ApiError } from "@/lib/api/errors";
+import type { DiagnosisCreateRequest } from "@/lib/api/diagnoses";
 
 /**
- * 진단 입력값 고치기와 중복 저장 막기 (SCRUM-247).
+ * 같은 진단의 중복 저장 막기 (SCRUM-247). 진단한 뒤에는 입력값을 바꿀 수 없다.
  * 마지막으로 저장된(또는 불러온) 진단의 ID 와 그때의 A09 요청을 기억해 두고,
  * 같은 요청으로 다시 진단하기를 누르면 새로 저장하지 않고 그 진단을 다시 연다.
  */
@@ -19,14 +18,6 @@ export function reusableDiagnosisId(
   request: DiagnosisCreateRequest,
 ): string | null {
   return saved && sameDiagnosisRequest(saved.request, request) ? saved.id : null;
-}
-
-/** 내 진단 중 가장 최신 1건(A10, 최신순)의 상세(A11). 진단이 없으면 not_found */
-export async function loadLatestDiagnosis(): Promise<DiagnosisDetail> {
-  const { items } = await listDiagnoses({ limit: 1 });
-  const latest = items[0];
-  if (!latest) throw new ApiError("not_found", null, "no_diagnosis");
-  return getDiagnosis(latest.id);
 }
 
 /** 키 순서와 상관없이 같은 값이면 같은 문자열 */

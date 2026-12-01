@@ -2,7 +2,16 @@
 
 import type { ReactNode } from "react";
 
-import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ClipboardCheck,
+  FileText,
+  Info,
+  ListChecks,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
@@ -30,13 +39,17 @@ type DiagnosisReportViewProps = {
   onSliderRentCommit?: (rentMan: number) => void;
   isSliderSyncing: boolean;
   apiFallbackMessage: string;
-  onEditInputs: () => void;
-  /** 입력값 고치기에서 최신 진단을 불러오는 중 (SCRUM-247) */
-  isLoadingInputs?: boolean;
+  /** 진단에 쓴 입력값을 읽기 전용으로 본다. 진단한 뒤에는 입력값을 바꿀 수 없다 (SCRUM-247) */
+  onViewInputs: () => void;
+  /** 진단 결과(저장된 입력값)가 있을 때만 입력값 보기를 보여 준다 */
+  canViewInputs: boolean;
   onGoContract: () => void;
   /** 체크리스트로 간다. 계약서 검토 결과의 체크리스트 버튼과 같은 모양이다 (SCRUM-246) */
   onGoGuide: () => void;
 };
+
+/** 결과 화면에서 바꿔 보는 값(월세 슬라이더·중도 종료 조건)은 가정 계산이다. 저장된 입력값은 바뀌지 않는다 (SCRUM-247) */
+const ASSUMPTION_NOTE = "가정해서 계산해 보는 값이에요. 저장된 입력값은 바뀌지 않아요.";
 
 /** S05 진단 결과. 요약 아래를 생존·손익 탭으로 나눈다. */
 export function DiagnosisReportView({
@@ -53,8 +66,8 @@ export function DiagnosisReportView({
   onSliderRentCommit,
   isSliderSyncing,
   apiFallbackMessage,
-  onEditInputs,
-  isLoadingInputs = false,
+  onViewInputs,
+  canViewInputs,
   onGoContract,
   onGoGuide,
 }: DiagnosisReportViewProps) {
@@ -108,15 +121,16 @@ export function DiagnosisReportView({
             <dd className="text-xs text-ink-400 tabular-nums">월세 {formatManAmount(sliderRentMan)} 기준</dd>
           </div>
         </dl>
-        <button
-          type="button"
-          onClick={onEditInputs}
-          disabled={isLoadingInputs}
-          aria-busy={isLoadingInputs}
-          className="mt-3 min-h-11 w-full rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand disabled:cursor-wait disabled:opacity-60"
-        >
-          {isLoadingInputs ? "저장된 입력값 불러오는 중…" : "입력값 고치기"}
-        </button>
+        {canViewInputs && (
+          <button
+            type="button"
+            onClick={onViewInputs}
+            className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+          >
+            <ListChecks className="size-4" aria-hidden="true" />
+            입력값 보기
+          </button>
+        )}
       </section>
 
       <div className="space-y-3">
@@ -372,6 +386,7 @@ function ProfitPanel({
           <h3 className="font-extrabold text-foreground">월세에 따른 손익</h3>
           {isSliderSyncing && <RefreshCw className="size-4 animate-spin text-brand" aria-label="다시 계산 중" />}
         </div>
+        <p className="-mt-2 text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
         <dl className="grid grid-cols-2 gap-2.5">
           <ProfitStat label="월 고정비 합계" value={formatMan(profit.monthlyFixedCostKrw)} />
           <ProfitStat label="손익분기 매출" value={formatMan(profit.bepSalesKrw)} tone="brand" />
@@ -499,7 +514,10 @@ function LossSection({
 
   return (
     <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-      <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
+      <div className="space-y-0.5">
+        <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
+        <p className="text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
+      </div>
       {/* 휴대폰 폭은 문구 아래에 금액을 둬서 둘 다 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝 */}
       <div className="flex flex-col gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 sm:flex-row sm:items-baseline sm:justify-between">
         <span className="text-sm whitespace-nowrap text-destructive-700">
