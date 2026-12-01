@@ -9,13 +9,23 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pandas as pd
 import pytest
+from pyproj import Transformer
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from ai_core.ingest.coords import SOURCE_CRS, locate
+from ai_core.ingest.licenses import SOURCES
+from ai_core.ingest.licenses import clean as clean_licenses
+from ai_core.ingest.load import load_stores, make_engine
+from ai_core.survival.contract import LocationHistory
 from ai_core.survival.examples import EXAMPLE_SURVIVAL_RESULT
+from ai_core.survival.features import SPOT_COLUMNS, build_features
+from app.data_status.service import seoul_today
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.diagnoses import service
@@ -296,3 +306,155 @@ def test_failed_simulation_insert_keeps_no_diagnosis(database_url):
     finally:
         execute(database_url, "DROP TRIGGER reject_simulation ON simulations")
         execute(database_url, "DROP FUNCTION reject_simulation()")
+
+
+# 자리 이력(SCRUM-215). 데이터는 모두 가짜 값이다.
+
+_TO_SOURCE = Transformer.from_crs("EPSG:4326", SOURCE_CRS, always_xy=True)
+BASE_DATES = {"general": "2026-11-06", "rest": "2026-11-23", "bakery": "2026-11-24"}
+
+
+class CapturingModel(ExampleModel):
+    def __init__(self):
+        self.queries = []
+
+    def predict_survival(self, query):
+        self.queries.append(query)
+        return super().predict_survival(query)
+
+
+def license_row(no, licensed, closed=None, *, east=0.0, name=None, uptae="한식", xy=True):
+    """원천 CSV 한 행. 위치는 REQUEST 좌표에서 동쪽으로 `east`m."""
+    x, y = _TO_SOURCE.transform(REQUEST.lng, REQUEST.lat)
+    return {
+        "management_no": no,
+        "name": name or f"가상식당{no}",
+        "source_type": uptae,
+        "status_code": "03" if closed else "01",
+        "licensed_on": licensed.isoformat(),
+        "closed_on": closed.isoformat() if closed else None,
+        "area_sqm": "30",
+        "road_address": f"서울특별시 가상구 가상로 {no}",
+        "lot_address": None,
+        "x": str(x + east) if xy else None,
+        "y": str(y) if xy else None,
+        "source_updated_at": None,
+    }
+
+
+def license_sources(as_of: date) -> dict[str, list[dict]]:
+    ago = lambda days: as_of - timedelta(days=days)  # noqa: E731
+    return {
+        "general": [
+            license_row("T", as_of, name="대상매장"),  # 학습 때의 대상 매장 자리
+            license_row("old-early", date(2020, 1, 1), date(2020, 6, 1)),
+            license_row("year-in", ago(365)),
+            license_row("year-out", ago(366)),
+            license_row("long", date(2021, 1, 1), date(2023, 1, 1)),
+            license_row("near", ago(100), east=1.5),
+            license_row("far", ago(100), east=2.5),
+            license_row("candidate-only", ago(100), east=8.0),
+            license_row("excluded-uptae", ago(100), uptae="편의점"),
+            license_row("excluded-name", ago(100), name="가상키즈카페", uptae="기타"),
+            license_row("unmapped", ago(100), name="가상상회", uptae="기타"),
+            license_row("reversed", ago(100), ago(200)),
+            license_row("no-xy", ago(100), xy=False),
+            license_row("closed-yesterday", ago(200), ago(1)),
+            # 기준일 당일과 이후 자료
+            license_row("today", as_of, as_of),
+            license_row("future", as_of + timedelta(days=1)),
+            license_row("closes-today", ago(50), as_of),
+            license_row("closes-later", ago(50), as_of + timedelta(days=1)),
+        ],
+        "rest": [license_row("cafe", ago(30), uptae="커피숍")],
+        "bakery": [license_row("bread", date(2019, 5, 1), uptae="제과점영업")],
+    }
+
+
+def cleaned(name: str, rows: list[dict]):
+    """AI 수집 단계 그대로: 정리 → 좌표 변환. 기준일은 원천 갱신일에서 나온다."""
+    raw = pd.DataFrame(rows).assign(source_updated_at=f"{BASE_DATES[name]} 10:00:00")
+    result = clean_licenses(SOURCES[name], raw)
+    result.stores = locate(result.stores, None)
+    return result
+
+
+@pytest.fixture
+def licenses(database_url):
+    """가짜 원천을 실제 적재 코드로 DB에 넣고, 같은 매장 표를 돌려준다."""
+    as_of = seoul_today(datetime.now(UTC))
+
+    def load(*names: str) -> pd.DataFrame:
+        rows = license_sources(as_of)
+        results = {name: cleaned(name, rows[name]) for name in rows}
+        engine = make_engine(database_url)
+        try:
+            for name in names or results:
+                load_stores(engine, SOURCES[name], results[name])
+        finally:
+            engine.dispose()
+        return pd.concat([r.stores for r in results.values()], ignore_index=True)
+
+    yield load
+    for table in ("stores", "ingest_runs", "category_mappings"):
+        execute(database_url, f"DELETE FROM {table}")  # noqa: S608 (고정 이름)
+    execute(database_url, "DELETE FROM categories WHERE id <> 'cafe'")
+    execute(database_url, "UPDATE categories SET is_active = true")
+
+
+def diagnose_at_target(url: str, stores: pd.DataFrame):
+    """대상 매장의 좌표로 진단한다. 모델에 넘어간 입력도 돌려준다."""
+    target = stores[stores["management_no"] == "T"].iloc[0]
+    request = REQUEST.model_copy(update={"lat": float(target.lat), "lng": float(target.lon)})
+    model = CapturingModel()
+    created = create(url, model=model, request=request)
+    [query] = model.queries
+    return created, query
+
+
+def test_location_history_matches_training_features(database_url, licenses):
+    stores = licenses()
+    expected = build_features(
+        stores, stores.loc[stores["management_no"] == "T", ["source", "management_no"]]
+    )
+
+    created, query = diagnose_at_target(database_url, stores)
+
+    history = query.location_history
+    assert [history.spot_open_total, history.spot_open_1y, history.spot_early_close] == (
+        expected[SPOT_COLUMNS].iloc[0].tolist()
+    )
+    # old-early, year-in, year-out, long, near, unmapped, closed-yesterday,
+    # closes-today, closes-later, cafe, bread
+    assert history == LocationHistory(spot_open_total=11, spot_open_1y=7, spot_early_close=2)
+    # 세 원천의 성공 기준일 중 가장 이른 날
+    assert created.data_basis.stores == date(2026, 11, 6)
+
+
+def test_location_history_ignores_data_on_or_after_as_of(database_url, licenses):
+    stores = licenses()
+    _, before = diagnose_at_target(database_url, stores)
+    # 당일·이후 인허가를 지우고, 당일·이후 폐업일을 없애도 값이 같다.
+    execute(
+        database_url,
+        "DELETE FROM stores WHERE licensed_on >= :as_of",
+        as_of=before.as_of,
+    )
+    execute(
+        database_url,
+        "UPDATE stores SET closed_on = NULL WHERE closed_on >= :as_of",
+        as_of=before.as_of,
+    )
+
+    _, after = diagnose_at_target(database_url, stores)
+
+    assert after.location_history == before.location_history
+
+
+def test_no_location_history_until_every_license_source_succeeds(database_url, licenses):
+    stores = licenses("general", "rest")
+
+    created, query = diagnose_at_target(database_url, stores)
+
+    assert query.location_history is None
+    assert created.data_basis.stores is None

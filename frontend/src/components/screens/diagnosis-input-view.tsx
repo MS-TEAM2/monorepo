@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, MapPin, MapPinOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, MapPin, MapPinOff } from "lucide-react";
 import { useState } from "react";
 
 import { MascotTip } from "@/components/mascot";
@@ -8,26 +8,19 @@ import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { REQUIRED_FIELDS, validateCostForm, type CostField } from "@/lib/diagnosis-costs";
-import { formatCount, formatManAmount } from "@/lib/mock/startup/calc";
-import { EXAMPLE_FORM } from "@/lib/mock/startup/data";
-import type { Category, DongSummary, FormState, Neighborhood, RadiusM, RadiusStats } from "@/lib/mock/startup/types";
-import { cn } from "@/lib/utils";
+import type { Category, FormState, Neighborhood, RadiusM } from "@/lib/mock/startup/types";
 
 type DiagnosisInputViewProps = {
   neighborhood: Neighborhood;
   category: Category;
   radiusM: RadiusM;
-  radiusStats: RadiusStats;
-  dongSummary: DongSummary;
   /** 탐색에서 동·업종을 고르고 왔는지. 아니면 1단계에서 상권지도로 안내한다 */
   hasSelection: boolean;
   formState: FormState;
   onChangeForm: (update: (previous: FormState) => FormState) => void;
-  onFillExample: () => void;
-  usedExample: boolean;
-  exampleConfirmed: boolean;
-  onToggleExampleConfirm: (confirmed: boolean) => void;
   onBackToMap: () => void;
+  /** 예시 결과 미리보기 화면으로 간다 */
+  onPreviewResult: () => void;
   onRunDiagnosis: () => void;
   isRunning: boolean;
 };
@@ -39,7 +32,7 @@ const STEP_LABELS = ["탐색 정보", "월 비용", "초기 비용"] as const;
 const PAGES: readonly { step: number; sub?: string; tip: string }[] = [
   { step: 0, tip: "생존확률은 위치, 업종, 면적으로 계산해요. 월세는 생존확률에 쓰지 않아요." },
   { step: 1, sub: "임대 비용", tip: "월세만 꼭 적어 주세요. 보증금과 관리비는 몰라도 괜찮아요." },
-  { step: 1, sub: "운영 비용", tip: "모르는 값은 예시값으로 채운 뒤 내 상황에 맞게 고쳐 주세요." },
+  { step: 1, sub: "운영 비용", tip: "예상 월매출은 몰라도 괜찮아요. 비워 두면 손익분기 매출을 알려 드려요." },
   { step: 2, tip: "선택이에요. 비워 두면 0원으로 계산해요." },
 ];
 
@@ -64,16 +57,11 @@ export function DiagnosisInputView({
   neighborhood,
   category,
   radiusM,
-  radiusStats,
-  dongSummary,
   hasSelection,
   formState,
   onChangeForm,
-  onFillExample,
-  usedExample,
-  exampleConfirmed,
-  onToggleExampleConfirm,
   onBackToMap,
+  onPreviewResult,
   onRunDiagnosis,
   isRunning,
 }: DiagnosisInputViewProps) {
@@ -84,34 +72,39 @@ export function DiagnosisInputView({
   // 검증 규칙은 lib/diagnosis-costs (기획서 S04). 빈 필수 칸은 칸 아래가 아니라 다음 버튼 아래에 모아 알린다
   const errors = validateCostForm(formState);
   const fieldError = (key: CostField) => (formState[key].trim() === "" ? undefined : errors[key]);
-  const exampleUnconfirmed = usedExample && !exampleConfirmed;
   const pageInvalid = PAGE_FIELDS.map((fields) => fields.some((key) => errors[key] !== undefined));
   // 빈 필수 칸이 있으면 다음 버튼 아래에 한 줄로 알린다. 어느 칸인지는 `필수` 표시로 보인다
   const hasMissing = (PAGE_FIELDS[page] ?? []).some((key) => key in REQUIRED_FIELDS && formState[key].trim() === "");
 
-  const pageBlocked = [
-    needsMap || pageInvalid[0],
-    pageInvalid[1],
-    pageInvalid[2] || exampleUnconfirmed,
-    pageInvalid[3],
-  ];
-  const canRun = !pageInvalid.some(Boolean) && !exampleUnconfirmed && !isRunning;
+  const pageBlocked = [needsMap || pageInvalid[0], pageInvalid[1], pageInvalid[2], pageInvalid[3]];
+  const canRun = !pageInvalid.some(Boolean) && !isRunning;
   const current = PAGES[page] ?? PAGES[0];
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     onChangeForm((previous) => ({ ...previous, [key]: value }));
-  const isExample = (key: keyof FormState) =>
-    usedExample && EXAMPLE_FORM[key] !== undefined && formState[key] === EXAMPLE_FORM[key];
 
   const [areaMin, areaMax, areaNote] = category.areaRec;
 
   const areaValue = Number(formState.areaM2);
   const areaPyeong = areaValue > 0 ? (areaValue / 3.3058).toFixed(1) : null;
-  const salesExample = Math.round(0.55 * dongSummary.avgSalesMan);
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <PageIntro eyebrow="창업 진단" title="이 자리 진단하기" />
+      <PageIntro
+        eyebrow="창업 진단"
+        title="이 자리 진단하기"
+        aside={
+          <button
+            type="button"
+            onClick={onPreviewResult}
+            className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-brand-200 bg-primary-soft px-2.5 text-sm font-bold text-primary transition-colors hover:bg-brand-100 sm:px-3"
+          >
+            {/* 375px 폭에서 제목이 두 줄로 밀리지 않게 휴대폰 폭에서는 아이콘을 뺀다 */}
+            <Eye className="hidden size-4 sm:block" aria-hidden="true" />
+            결과 미리보기
+          </button>
+        }
+      />
       <div className="space-y-4">
         <StepProgress labels={STEP_LABELS} step={current.step} />
 
@@ -164,8 +157,7 @@ export function DiagnosisInputView({
                           {neighborhood.name} · {category.label}
                         </p>
                         <p className="mt-0.5 text-sm text-ink-500 tabular-nums">
-                          반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 영업 {formatCount(radiusStats.activeCount)} ·
-                          1년 폐업 {formatCount(radiusStats.close1yCount)}
+                          반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`}
                         </p>
                       </div>
                     </div>
@@ -203,11 +195,8 @@ export function DiagnosisInputView({
                         </>
                       )
                     }
-                    description={
-                      areaPyeong
-                        ? undefined
-                        : `${category.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`
-                    }
+                    // 값을 넣어도 설명은 그대로 둔다 (SCRUM-253)
+                    description={`${category.label} 추천 ${areaMin}~${areaMax}㎡. 비워 두면 1년도 서울 같은 업종 기준으로 계산해요. ${areaNote}`}
                   />
                 )}
               </div>
@@ -216,19 +205,9 @@ export function DiagnosisInputView({
             <div className="space-y-5">
               {page === FIRST_PROFIT_PAGE && (
                 <>
-                  {!usedExample && (
-                    <button
-                      type="button"
-                      onClick={onFillExample}
-                      className="min-h-11 w-full rounded-2xl border border-brand-200 bg-primary-soft px-4 text-sm font-bold text-primary hover:bg-brand-100"
-                    >
-                      잘 모르겠어요 · 예시값으로 채우기
-                    </button>
-                  )}
                   <NumberField
                     label="월세"
                     required
-                    isExample={isExample("rentMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.rentMan}
@@ -249,7 +228,6 @@ export function DiagnosisInputView({
                   <NumberField
                     label="월 관리비"
                     optional
-                    isExample={isExample("maintenanceMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.maintenanceMan}
@@ -259,7 +237,6 @@ export function DiagnosisInputView({
                   <NumberField
                     label="보증금"
                     optional
-                    isExample={isExample("depositMan")}
                     unit="만원"
                     increments={INC.largeMan}
                     value={formState.depositMan}
@@ -275,7 +252,6 @@ export function DiagnosisInputView({
                   <NumberField
                     label="월 인건비"
                     required
-                    isExample={isExample("laborMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.laborMan}
@@ -285,7 +261,6 @@ export function DiagnosisInputView({
                   <NumberField
                     label="기타 고정비"
                     required
-                    isExample={isExample("otherFixedMan")}
                     unit="만원"
                     increments={INC.monthlyMan}
                     value={formState.otherFixedMan}
@@ -296,7 +271,6 @@ export function DiagnosisInputView({
                   <NumberField
                     label="변동비율"
                     required
-                    isExample={isExample("variableCostRate")}
                     unit="%"
                     increments={INC.pct}
                     max={95}
@@ -308,43 +282,13 @@ export function DiagnosisInputView({
                   <NumberField
                     label="예상 월매출"
                     optional
-                    isExample={isExample("expectedSalesMan")}
                     unit="만원"
                     increments={SALES_INC}
                     value={formState.expectedSalesMan}
                     onChange={(value) => updateField("expectedSalesMan", value)}
                     error={fieldError("expectedSalesMan")}
                     description="비워 두면 손익분기 매출만 계산하고, 월손익·감당 가능한 월세·예상 손실은 보여 주지 않아요."
-                  >
-                    <button
-                      type="button"
-                      onClick={() => updateField("expectedSalesMan", String(salesExample))}
-                      className="mt-2 min-h-11 text-sm font-bold text-brand hover:underline"
-                    >
-                      보수적 예시 {formatManAmount(salesExample)} 넣기
-                    </button>
-                  </NumberField>
-                  {usedExample && (
-                    <label
-                      className={cn(
-                        "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-2xl border p-3.5 select-none",
-                        exampleConfirmed
-                          ? "border-success-line bg-success-soft"
-                          : "border-warning-line bg-warning-soft",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={exampleConfirmed}
-                        onChange={(e) => onToggleExampleConfirm(e.target.checked)}
-                        className="mt-0.5 size-5 accent-brand"
-                      />
-                      <span className="text-sm text-foreground">
-                        <strong className="font-bold">예시값</strong> 표시가 붙은 칸을 확인했어요. 예시값은 업종 평균이
-                        아니에요.
-                      </span>
-                    </label>
-                  )}
+                  />
                 </>
               )}
 
@@ -408,11 +352,6 @@ export function DiagnosisInputView({
             </div>
           )}
           {hasMissing && <p className="mt-2 text-center text-sm text-ink-500">필수 항목을 입력해 주세요.</p>}
-          {page === OPERATING_PAGE && exampleUnconfirmed && (
-            <p className="mt-2 text-center text-sm text-warning-700">
-              예시값을 확인했다고 체크해야 다음으로 갈 수 있어요.
-            </p>
-          )}
         </section>
       </div>
     </div>
