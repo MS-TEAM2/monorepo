@@ -3211,10 +3211,17 @@ components:
         model_loaded:
           type: boolean
           title: Model Loaded
+        survival_model_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Survival Model Sha256
+          description: 서버가 로드한 생존 모델 파일의 SHA-256. 로드한 모델이 없으면 null
       type: object
       required:
       - status
       - model_loaded
+      - survival_model_sha256
       title: HealthResponse
     MeResponse:
       properties:

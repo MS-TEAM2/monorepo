@@ -15,7 +15,7 @@ class Settings(BaseSettings):
 
     model_path: Path = REPO_ROOT / "ai" / "artifacts" / "model.joblib"
     # 생존 진단 모델(A09). 파일이 없으면 확률 없이 손익만 준다.
-    # `model_versions`에 해시가 등록된 파일만 읽는다. 배포 이미지에 넣는 단계는 SCRUM-243이다.
+    # `model_versions`에 해시가 등록된 파일만 읽는다. 배포 이미지의 경로는 Dockerfile이 정한다.
     survival_model_path: Path = REPO_ROOT / "ai" / "artifacts" / "survival.joblib"
     cors_origins: list[str] = ["http://localhost:3000"]
     # 휴대폰 앱에서 PC의 개발 서버(192.168.x.x:3000)를 열 때만 쓴다. 배포 환경에는 넣지 않는다.

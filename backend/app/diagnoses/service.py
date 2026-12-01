@@ -69,9 +69,9 @@ def _file_sha256(path: Path) -> str:
 class VerifiedSurvivalModel:
     """`model_versions`에 해시가 등록된 파일일 때만 생존 모델을 읽는다 (SCRUM-214).
 
-    `is_active`는 보지도 바꾸지도 않는다(지정은 배포 성공 뒤 SCRUM-243). 모델 파일은 읽는 것만으로
-    코드가 실행될 수 있어 대조를 통과하기 전에는 로드하지 않는다. 배포한 파일은 실행 중에 바뀌지
-    않는다고 보고 해시를 낼 때와 로드할 때 따로 읽는다.
+    `is_active`는 보지도 바꾸지도 않는다(지정은 배포 확인 뒤 `deploy.yml`이 한다).
+    모델 파일은 읽는 것만으로 코드가 실행될 수 있어 대조를 통과하기 전에는 로드하지 않는다.
+    배포한 파일은 실행 중에 바뀌지 않는다고 보고 해시를 낼 때와 로드할 때 따로 읽는다.
 
     DB를 조회하지 못하면 결론을 내지 않고 다음 `get`에서 다시 확인한다.
     """
@@ -82,6 +82,12 @@ class VerifiedSurvivalModel:
     _attempts: int = field(default=0, init=False)
     _decided: bool = field(default=False, init=False)
     _model: SurvivalModel | None = field(default=None, init=False)
+    _loaded_sha256: str | None = field(default=None, init=False)
+
+    @property
+    def loaded_sha256(self) -> str | None:
+        """로드해 쓰고 있는 파일의 SHA-256. `/health`가 보여 준다. 확인을 새로 하지는 않는다."""
+        return self._loaded_sha256
 
     async def get(self) -> SurvivalModel | None:
         """확인한 모델. 쓸 수 없는 파일이면 None, 아직 확인하지 못했으면 503이다.
@@ -126,6 +132,7 @@ class VerifiedSurvivalModel:
             logger.warning("등록되지 않은 생존 모델 파일이라 쓰지 않습니다: sha256=%s", digest)
             return True
         self._model = await asyncio.to_thread(load_survival_model, self.path)
+        self._loaded_sha256 = digest
         return True
 
 

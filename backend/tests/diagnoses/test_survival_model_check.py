@@ -181,6 +181,40 @@ def test_calls_waiting_on_a_failed_check_do_not_retry_one_by_one(model_file, loa
     assert len(registry.statements) == 1
 
 
+def test_loaded_sha256_is_set_only_after_the_file_is_loaded(model_file, loads):
+    verified = service.VerifiedSurvivalModel(model_file, Registry(db_error(), "row-id"))
+
+    async def scenario():
+        assert await verified.check() is False
+        assert verified.loaded_sha256 is None
+        await verified.get()
+
+    asyncio.run(scenario())
+
+    assert verified.loaded_sha256 == hashlib.sha256(CONTENT).hexdigest()
+
+
+def test_loaded_sha256_stays_empty_for_unregistered_file(model_file, loads):
+    verified = service.VerifiedSurvivalModel(model_file, Registry(None))
+
+    asyncio.run(verified.check())
+
+    assert verified.loaded_sha256 is None
+
+
+def test_loaded_sha256_stays_empty_when_load_fails(model_file, monkeypatch):
+    def broken_load(path):
+        raise ValueError("broken")
+
+    monkeypatch.setattr(service, "load_survival_model", broken_load)
+    verified = service.VerifiedSurvivalModel(model_file, Registry("row-id"))
+
+    with pytest.raises(ValueError):
+        asyncio.run(verified.check())
+
+    assert verified.loaded_sha256 is None
+
+
 # ---------- 앱 연결 ----------
 
 
@@ -212,8 +246,22 @@ def diagnosis_body() -> dict:
 
 
 def test_server_starts_when_database_is_unreachable(app_with_unreachable_db, loads):
-    assert app_with_unreachable_db.get("/health").status_code == 200
+    response = app_with_unreachable_db.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["survival_model_sha256"] is None
     assert loads == []
+
+
+def test_health_shows_loaded_hash_without_rechecking(app_with_unreachable_db, monkeypatch):
+    verified = service.VerifiedSurvivalModel(settings.survival_model_path, Registry("row-id"))
+    asyncio.run(verified.check())
+    monkeypatch.setattr(app.state, "survival_model", verified)
+
+    response = app_with_unreachable_db.get("/health")
+
+    assert response.json()["survival_model_sha256"] == hashlib.sha256(CONTENT).hexdigest()
+    assert len(verified.session_factory.statements) == 1
 
 
 def test_diagnosis_is_503_and_not_saved_while_model_is_unverified(app_with_unreachable_db, loads):

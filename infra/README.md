@@ -311,6 +311,112 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 
 확인: `az containerapp job execution list -n job-jjcs-cleanup -g $RG -o table`와 5-1의 로그 조회 명령. 새 코드를 배포한 뒤에는 Job의 이미지를 새 API 이미지로 바꾼다: `az containerapp job update -n job-jjcs-cleanup -g $RG --image $IMAGE`
 
+## 5-3. 생존 모델 배포와 사용 모델 지정 (SCRUM-243)
+
+`deploy.yml`은 GitHub Variables에 지정한 생존 모델 파일을 이미지에 넣고, 새 리비전이 그 파일을 로드한 것을 확인한 뒤에만 `model_versions`의 사용 모델(`is_active`)을 옮긴다. 판정은 `backend/deploy/survival_model.py`다.
+
+**좌표 일치 확인(SCRUM-254)의 팀 결정 전에는 아래 생존 모델 변수를 넣지 않는다.** 변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
+
+### 순서
+
+| 순서 | 하는 일 | 실패하면 |
+| --- | --- | --- |
+| 1 | 변수 확인. 셋 중 일부만 있거나 형식이 틀리면 중단 | 배포 전에 중단 |
+| 2 | Azure ML에서 **지정한 버전**을 내려받아 SHA-256 대조 (최신 버전을 고르지 않고 재학습하지 않음) | 배포 전에 중단 |
+| 3 | 실행마다 다른 이름으로 새 리비전 배포 | 워크플로 실패 |
+| 4 | **새 리비전의 주소**로 `/health`를 불러 `survival_model_sha256` 대조. 앱 공용 주소는 새 리비전이 실패해도 이전 리비전이 답해 쓰지 않음 | 워크플로 실패, 사용 모델 유지 |
+| 5 | Job `job-jjcs-model-activate`의 이미지를 새 이미지로 바꿔 실행 | 워크플로 실패, 사용 모델 유지 |
+
+모델 변수가 없는 배포도 4번까지 확인한다(로드한 해시가 없어야 함).
+
+### 한 번만: 활성화 Job 만들기
+
+AX 담당 승인 뒤에 만든다. GitHub 러너는 DB 주소를 읽지 않는다. Job이 5-1의 수집 Job처럼 `id-jjcs-api`와 Key Vault 참조로 `database-url`을 받아, 방금 확인한 이미지 안의 파일 해시로 사용 모델을 옮긴다. 새 역할과 방화벽 규칙은 추가하지 않는다. 수동 실행이라 실행할 때만 과금된다.
+
+`job-activate.yaml` (`$…` 자리는 5-1의 "Job 만들기" 명령으로 채운다. `seoul-openapi-key`는 쓰지 않는다):
+
+```yaml
+location: westus3
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    $MI: {}
+properties:
+  environmentId: $ENV_ID
+  configuration:
+    triggerType: Manual
+    replicaTimeout: 300         # 측정한 값이 아니라 시작값이다
+    replicaRetryLimit: 0        # 실패하면 워크플로를 다시 실행한다
+    manualTriggerConfig:
+      parallelism: 1
+      replicaCompletionCount: 1
+    secrets:
+      - name: database-url
+        keyVaultUrl: $KV_DB
+        identity: $MI
+  template:
+    containers:
+      - name: activate
+        image: $IMAGE
+        command: ["python"]
+        args: ["-m", "ai_core.survival.registry", "activate", "--model", "/app/ai/artifacts/survival.joblib"]
+        env:
+          - name: DATABASE_URL
+            secretRef: database-url
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+```
+
+```bash
+az containerapp job create -n job-jjcs-model-activate -g $RG --yaml job-activate.yaml
+```
+
+만들 때는 실행하지 않는다. 지금 API 이미지에는 모델 파일이 없어 실행하면 실패한다.
+
+### 모델 지정·교체
+
+1. 배포할 파일 하나를 정한다. `model_versions`에 등록한다(`python -m ai_core.survival.registry register`, `specs/survival-diagnosis/handoff.md`). 등록하지 않은 파일은 서버가 로드하지 않는다.
+2. **같은 파일**을 Azure ML 모델 레지스트리에 올린다. 파일 이름은 `survival.joblib`이어야 한다.
+
+   ```bash
+   az ml model create --name <모델 이름> --version <숫자> --type custom_model \
+     --path <폴더>/survival.joblib -g $RG -w <워크스페이스>
+   sha256sum <폴더>/survival.joblib
+   ```
+
+3. GitHub Variables를 넣는다.
+
+   | 이름 | 값 |
+   | --- | --- |
+   | `AML_WORKSPACE` | 모델을 올린 워크스페이스 |
+   | `SURVIVAL_AML_MODEL_NAME` | 모델 이름 |
+   | `SURVIVAL_AML_MODEL_VERSION` | 모델 버전(숫자) |
+   | `SURVIVAL_MODEL_SHA256` | 2번의 SHA-256(소문자 64자) |
+   | `AZURE_ACTIVATE_JOB` | `job-jjcs-model-activate` |
+
+4. `gh workflow run deploy.yml --ref main`으로 배포한다. 변수만 바꿔서는 배포되지 않는다. 변수는 다음 main 머지의 배포에도 쓰이므로 1·2번을 끝낸 뒤에 넣는다.
+
+### 이전 모델로 되돌리기
+
+`SURVIVAL_AML_MODEL_NAME`·`SURVIVAL_AML_MODEL_VERSION`·`SURVIVAL_MODEL_SHA256`을 이전 값으로 바꾸고 `gh workflow run deploy.yml --ref main`을 실행한다. 지금 main의 코드에 이전 모델을 넣어 배포하며, 확인에 성공하면 사용 모델도 이전 행이 된다. 그래서 등록한 행과 레지스트리의 모델 버전은 지우지 않는다.
+
+- **`az containerapp update --image <이전 이미지>`만 하면 사용 모델은 바뀌지 않는다.** 급히 이렇게 되돌렸다면 새 리비전의 `/health`에서 `survival_model_sha256`을 확인하고, 그 값이 있을 때만 Job의 이미지를 같은 이전 이미지로 바꿔 실행한다(`az containerapp job update` 뒤 `az containerapp job start`). 이 항목이 없는 이전 이미지(SCRUM-243 전)는 생존 모델을 읽지 않으므로 Job을 실행하지 않는다.
+- 이때 GitHub Variables도 함께 되돌리지 않으면 다음 배포가 새 모델을 다시 넣는다.
+- 생존 모델 변수를 지우고 배포하면 모델 없이 동작하지만 `is_active`는 마지막 모델에 남는다. 데이터 상태 화면이 쓰지 않는 모델을 보여 줄 수 있다.
+
+### 실패했을 때
+
+| 실패한 단계 | 상태 | 할 일 |
+| --- | --- | --- |
+| 설정 확인, 모델 준비 | 서비스와 사용 모델 모두 그대로 | 변수나 레지스트리의 파일을 고치고 다시 실행 |
+| 새 리비전이 실패하거나 준비되지 않음 | 이전 리비전이 계속 응답하고 사용 모델 유지 | 리비전 로그 확인 |
+| 로드한 해시가 없거나 다름 | **새 리비전이 이미 응답 중일 수 있다.** 사용 모델은 유지 | 서버 로그의 경고 확인. 등록 누락이면 등록 후 다시 실행. DB를 잠깐 못 읽은 것이면 다시 실행. 계속 실패하면 위의 방법으로 되돌림 |
+| 사용 모델 지정 | 새 모델로 서비스 중이고 사용 모델은 이전 값(결과 확인 실패면 바뀌었을 수 있음) | Job 로그를 확인하고 워크플로를 다시 실행. 이미 지정됐으면 그대로 성공 |
+
+- 로드에 실패하는 파일처럼 새 리비전으로 넘어간 뒤에야 드러나는 문제는 자동으로 되돌리지 않는다.
+- 워크플로는 `gh run rerun <실행 ID>`로 다시 실행할 수 있다. 오래된 실행을 다시 돌리면 그때의 코드가 배포되므로, 그 뒤에 main이 바뀌었으면 `gh workflow run deploy.yml --ref main`을 쓴다.
+
 ## 6. GitHub Actions OIDC
 
 ```bash
@@ -348,6 +454,7 @@ Settings → Secrets and variables → Actions → **Variables** (비밀이 아�
 | `API_BASE_URL` | `https://<Container Apps FQDN>` |
 | `AML_WORKSPACE` | `<PREFIX>-ml` |
 | `AML_MODEL_NAME` | 등록할 모델 이름. 비워 두면 배포 때 샘플 모델을 학습해 넣는다 |
+| `SURVIVAL_AML_MODEL_NAME` / `SURVIVAL_AML_MODEL_VERSION` / `SURVIVAL_MODEL_SHA256` / `AZURE_ACTIVATE_JOB` | 생존 모델 배포(5-3). 비워 두면 생존 모델 없이 배포한다 |
 
 `AZURE_CLIENT_ID`를 넣기 전까지 `deploy.yml`은 모든 잡을 건너뛴다.
 
