@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
-from app.deps import CurrentUser, DbSession
+from app.deps import ConsentedUser, DbSession
 from app.diagnoses import service
 from app.diagnoses.dependencies import SurvivalModelDep
 from app.diagnoses.schemas import (
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/diagnoses", tags=["diagnoses"])
     description="행정동은 서버가 좌표로 판정한다. 서울 밖이면 400 `out_of_service_area`다.",
 )
 async def create_diagnosis(
-    user: CurrentUser, db: DbSession, model: SurvivalModelDep, body: DiagnosisCreateRequest
+    user: ConsentedUser, db: DbSession, model: SurvivalModelDep, body: DiagnosisCreateRequest
 ) -> DiagnosisDetailResponse:
     return await service.create_diagnosis(db, user.user_id, body, model)
 
@@ -42,7 +42,7 @@ async def create_diagnosis(
     description="`created_at` 내림차순, 같으면 `id` 내림차순. 잘못된 커서는 422다.",
 )
 async def list_diagnoses(
-    user: CurrentUser,
+    user: ConsentedUser,
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(description="이전 응답의 `next_cursor`")] = None,
@@ -58,7 +58,7 @@ async def list_diagnoses(
     description="다른 사용자의 진단이나 삭제 요청했거나 만료된 진단은 404다.",
 )
 async def get_diagnosis(
-    user: CurrentUser, db: DbSession, diagnosis_id: UUID
+    user: ConsentedUser, db: DbSession, diagnosis_id: UUID
 ) -> DiagnosisDetailResponse:
     return await service.get_diagnosis(db, user.user_id, diagnosis_id)
 
@@ -76,7 +76,7 @@ async def get_diagnosis(
     ),
 )
 async def create_simulation(
-    user: CurrentUser, db: DbSession, diagnosis_id: UUID, body: SimulationCreateRequest
+    user: ConsentedUser, db: DbSession, diagnosis_id: UUID, body: SimulationCreateRequest
 ) -> SimulationResponse:
     return await service.create_user_simulation(db, user.user_id, diagnosis_id, body)
 
@@ -93,5 +93,5 @@ async def create_simulation(
         "이미 삭제 요청했거나 만료된 진단은 404다."
     ),
 )
-async def delete_diagnosis(user: CurrentUser, db: DbSession, diagnosis_id: UUID) -> Response:
+async def delete_diagnosis(user: ConsentedUser, db: DbSession, diagnosis_id: UUID) -> Response:
     return deleted_response(await service.delete_diagnosis(db, user.user_id, diagnosis_id))

@@ -1,8 +1,11 @@
 """상권 탐색 API 명세(A03–A05, A07)와 라우트의 동작. 실제 쿼리는 test_service_db.py에서 확인한다."""
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import service as auth_service
 from app.config import settings
 from app.errors import AppError
 from app.explore import service
@@ -299,15 +302,62 @@ def summary_calls(db_client, monkeypatch):
 
 
 @pytest.mark.parametrize("radius", [150, 300, 500, 1000])
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer example-token"}])
-def test_summary_passes_query_and_stays_logged_out(db_client, summary_calls, radius, headers):
-    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe&radius={radius}", headers=headers)
+def test_summary_passes_query_and_is_logged_out_without_token(db_client, summary_calls, radius):
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe&radius={radius}")
 
-    # 로그인 선택이므로 토큰이 없어도 401이 아니다. 토큰을 확인하는 SCRUM-183 전에는 토큰이
-    # 있어도 로그인 전으로 처리해 행정동 값을 내주지 않는다.
+    # 로그인 선택이므로 토큰이 없어도 401이 아니고, 로그인 전 응답이다.
     assert response.status_code == 200
     assert response.json() == LOGGED_OUT_SUMMARY.model_dump(mode="json")
     assert summary_calls == [(37.5665, 126.978, radius, "cafe", False)]
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("login", "logged_in"),
+    [
+        ((uuid.uuid4(), uuid.uuid4(), True), True),
+        # 약관에 동의하지 않은 사용자는 로그인하지 않은 것처럼 응답한다(200).
+        ((uuid.uuid4(), uuid.uuid4(), False), False),
+    ],
+    ids=["consented", "not-agreed"],
+)
+def test_summary_login_state(db_client, summary_calls, monkeypatch, login, logged_in):
+    async def find_login(db, token, now):
+        return login
+
+    monkeypatch.setattr(auth_service, "find_login", find_login)
+
+    response = db_client.get(
+        f"{SUMMARY}?{HERE}&category=cafe", headers={"Authorization": "Bearer example-token"}
+    )
+
+    assert response.status_code == 200
+    assert summary_calls[0][4] is logged_in
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("header", ["Basic abc", "Bearer"])
+def test_summary_malformed_authorization_is_401(db_client, summary_calls, header):
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe", headers={"Authorization": header})
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
+    assert summary_calls == []
+
+
+def test_summary_unusable_token_is_401(db_client, summary_calls, monkeypatch):
+    # 없는 토큰, 만료·폐기된 세션, 탈퇴 요청한 사용자는 find_login이 None을 준다.
+    async def find_login(db, token, now):
+        return None
+
+    monkeypatch.setattr(auth_service, "find_login", find_login)
+
+    response = db_client.get(
+        f"{SUMMARY}?{HERE}&category=cafe", headers={"Authorization": "Bearer expired-token"}
+    )
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert summary_calls == []
 
 
 def test_summary_default_radius_is_500(db_client, summary_calls):

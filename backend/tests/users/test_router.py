@@ -148,7 +148,7 @@ def signed_in():
         yield FakeDb()
 
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4(), True)
     yield
     app.dependency_overrides.clear()
 
@@ -256,7 +256,9 @@ def use_db():
 
 
 def login_row():
-    return SimpleNamespace(user_id=USER_ID, session_id=uuid.uuid4())
+    return SimpleNamespace(
+        user_id=USER_ID, session_id=uuid.uuid4(), terms_version=settings.terms_versions[-1]
+    )
 
 
 def get_me(client):

@@ -8,6 +8,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import service as auth_service
 from app.auth.models import UserSession
 from app.config import settings
 from app.contracts import service as contracts_service
@@ -39,8 +40,7 @@ async def get_me(db: AsyncSession, user_id: uuid.UUID) -> MeResponse:
     return MeResponse(
         id=user_id,
         provider=user.provider,
-        # 설정 목록의 마지막 값이 현재 약관 버전이다.
-        terms_agreed=user.terms_version == settings.terms_versions[-1],
+        terms_agreed=auth_service.is_terms_agreed(user.terms_version),
         created_at=user.created_at,
     )
 

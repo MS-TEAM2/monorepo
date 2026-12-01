@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response
 
-from app.deps import CurrentUser, DbSession, TempStore
+from app.deps import ConsentedUser, CurrentUser, DbSession, TempStore
 from app.errors import error_responses
 from app.responses import deleted_response
 from app.schemas import DELETING_RESPONSE
@@ -70,5 +70,5 @@ async def delete_me(user: CurrentUser, db: DbSession, store: TempStore) -> Respo
         "때만 503이다."
     ),
 )
-async def delete_my_data(user: CurrentUser, db: DbSession, store: TempStore) -> Response:
+async def delete_my_data(user: ConsentedUser, db: DbSession, store: TempStore) -> Response:
     return deleted_response(await service.delete_my_data(db, store, user.user_id))

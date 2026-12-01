@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.deps import DbSession, OptionalBearerToken
+from app.deps import DbSession, OptionalConsentedUser
 from app.errors import error_responses
 from app.explore import service
 from app.explore.schemas import (
@@ -79,18 +79,21 @@ async def list_stores(
     description=(
         '인증 선택. 로그인하지 않으면 `dong_stats`는 null, `locked`는 `["dong_stats"]`이고 '
         "`missing`에는 넣지 않는다. 로그인하면 `locked`는 빈 배열이다. "
-        "형식이 잘못된 토큰은 401, 중심이 서울 밖이면 400 `out_of_service_area`다. "
+        "약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. "
+        "없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 "
+        "400 `out_of_service_area`다. "
         "개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다."
     ),
 )
 async def get_area_summary(
-    token: OptionalBearerToken,
+    user: OptionalConsentedUser,
     db: DbSession,
     lat: Latitude,
     lng: Longitude,
     category: Annotated[str, Query(description="업종 ID 1개")],
     radius: Annotated[Radius, Query(description="반경(m)")] = Radius.M500,
 ) -> AreaSummaryResponse:
-    # 토큰이 유효한지 확인하는 선택 로그인 의존성(SCRUM-183) 전에는 행정동 값을 내주지 않도록
-    # 항상 로그인 전으로 응답한다. 형식이 틀린 토큰의 401은 지금도 준다.
-    return await service.get_area_summary(db, lat, lng, int(radius), category, logged_in=False)
+    # 로그인하지 않았거나 약관에 동의하지 않은 사용자는 로그인 전과 같게 응답한다.
+    return await service.get_area_summary(
+        db, lat, lng, int(radius), category, logged_in=user is not None
+    )

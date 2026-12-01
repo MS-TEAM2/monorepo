@@ -225,7 +225,7 @@ def test_diagnosis_is_503_and_not_saved_while_model_is_unverified(app_with_unrea
         yield UntouchedDb()
 
     app.dependency_overrides[get_db] = fake_db
-    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4())
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4(), True)
 
     response = app_with_unreachable_db.post("/api/v1/diagnoses", json=diagnosis_body())
 
