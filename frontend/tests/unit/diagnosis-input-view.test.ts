@@ -58,3 +58,27 @@ describe("DiagnosisInputView 탐색 정보 단계", () => {
     expect(markup).not.toContain("예시값");
   });
 });
+
+describe("진단 입력 처음 값 (SCRUM-253)", () => {
+  it("면적·비용은 빈칸으로 시작하고 중도 종료 가정값만 둔다", () => {
+    const costKeys = [
+      "areaM2",
+      "depositMan",
+      "rentMan",
+      "maintenanceMan",
+      "laborMan",
+      "otherFixedMan",
+      "variableCostRate",
+      "expectedSalesMan",
+      "keyMoneyMan",
+      "facilityCostMan",
+      "penaltyMan",
+      "restorationMan",
+    ] as const;
+
+    for (const key of costKeys) expect(INITIAL_FORM[key]).toBe("");
+    expect(INITIAL_FORM.annualEscalationPct).toBe("5");
+    expect(INITIAL_FORM.exitMonth).toBe("12");
+    expect(INITIAL_FORM.remainingObligationMonths).toBe("12");
+  });
+});
