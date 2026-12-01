@@ -12,10 +12,14 @@
 
     uv run python -m ai_core.survival.model                 # 내장 가짜 샘플 (스모크 테스트)
     uv run python -m ai_core.survival.model --labels <csv> --features <csv> --out <폴더>
+
+실제 데이터로 학습하고 `--evaluation <final_report.json>`과 DATABASE_URL이 있으면 저장한 파일을
+`model_versions`에 `is_active=false`로 등록한다(`registry.py`). `--no-register`면 등록하지 않는다.
 """
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, replace
@@ -203,10 +207,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--labels", type=Path, help="survival_labels.csv (없으면 가짜 샘플)")
     parser.add_argument("--features", type=Path, help="survival_features.csv")
     parser.add_argument("--out", type=Path, help="모델과 보고서를 쓸 폴더")
+    parser.add_argument(
+        "--evaluation", type=Path, help="SCRUM-119 final_report.json (DB 등록에 필요)"
+    )
+    parser.add_argument("--no-register", action="store_true", help="DB에 등록하지 않는다")
     args = parser.parse_args(argv)
     given = [args.labels, args.features, args.out]
     if (args.labels or args.features) and not all(given):
         parser.error("--labels, --features, --out 은 함께 주어야 합니다")
+    # 경로를 잘못 적은 것은 학습하기 전에 알린다.
+    if args.evaluation and not args.evaluation.is_file():
+        parser.error(f"평가 보고서가 없습니다: {args.evaluation}")
 
     # 샘플 모델이 서비스 경로에 섞이지 않게, --out 이 없으면 임시 폴더에 쓰고 지운다.
     with tempfile.TemporaryDirectory() as scratch:
@@ -241,7 +252,36 @@ def main(argv: list[str] | None = None) -> int:
         text = json.dumps(report, ensure_ascii=False, indent=2)
         targets[1].write_text(text, encoding="utf-8")
         print(text)
+        # 가짜 샘플은 등록하지 않는다.
+        if args.labels:
+            return _register(targets[0], targets[1], args.evaluation, args.no_register)
     return 0
+
+
+def _register(model_path: Path, report_path: Path, evaluation: Path | None, skip: bool) -> int:
+    """저장한 파일을 등록한다. 등록하지 않으면 이유를 알리고, 실패하면 1(파일은 남는다)."""
+    url = os.environ.get("DATABASE_URL")
+    reason = None
+    if skip:
+        reason = "--no-register"
+    elif evaluation is None:
+        reason = "--evaluation 이 없습니다"
+    elif not url:
+        reason = "DATABASE_URL 환경 변수가 없습니다"
+    if reason:
+        print(f"model_versions에 등록하지 않았습니다: {reason}", file=sys.stderr)
+        return 0
+    # 백엔드는 모델을 읽을 때 이 모듈을 import 하므로 DB 코드는 학습할 때만 불러온다.
+    from ai_core.survival import registry
+
+    if registry.register_files(url, model_path, report_path, evaluation):
+        return 0
+    print(
+        f"모델 파일은 {model_path.parent}에 남아 있습니다. 재학습하지 말고 원인을 해결한 뒤 "
+        "`python -m ai_core.survival.registry register`로 다시 등록하세요",
+        file=sys.stderr,
+    )
+    return 1
 
 
 if __name__ == "__main__":
