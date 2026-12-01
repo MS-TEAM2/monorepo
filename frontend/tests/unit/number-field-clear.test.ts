@@ -32,12 +32,9 @@ describe("NumberField 라벨 칸 (SCRUM-253)", () => {
     return markup.match(/<label[^>]*class="([^"]*)"/)?.[1] ?? "";
   };
 
-  it("설명이 있으면 라벨 칸 폭을 고정해 위아래 설명의 세로선을 맞춘다", () => {
-    expect(labelClass("통신비, 보험료처럼 매달 나가는 돈이에요.")).toContain("w-[5.5rem]");
-  });
-
-  it("설명이 없으면 라벨 글자 폭대로 둔다", () => {
-    expect(labelClass()).not.toContain("w-[5.5rem]");
+  it("라벨 칸 폭을 고정하지 않고 설명을 라벨 글자 바로 옆에 붙인다", () => {
+    expect(labelClass("통신비, 보험료처럼 매달 나가는 돈이에요.")).not.toMatch(/\bw-/);
+    expect(labelClass()).not.toMatch(/\bw-/);
   });
 
   it("화면 폭에 따라 라벨 배치를 바꾸지 않는다", () => {
