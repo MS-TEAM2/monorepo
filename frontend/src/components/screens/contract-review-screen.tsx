@@ -15,7 +15,7 @@ const noSubscribe = () => () => {};
  * `id`가 없거나 형식이 틀리면 새로 올리기를 안내한다. 정적 HTML 에서는 주소를 알 수 없어 그리지 않는다.
  */
 export function ContractReviewScreen() {
-  const { onShowExample, onUploadNew } = useContractFallbacks();
+  const { onShowExample, onUploadNew, onReupload } = useContractFallbacks();
   const draft = useStartup().contractDraft;
   const search = useSyncExternalStore(
     noSubscribe,
@@ -30,7 +30,7 @@ export function ContractReviewScreen() {
         key={contractId}
         contractId={contractId}
         files={draft && draft.contractId === contractId ? draft.files : []}
-        {...{ onShowExample, onUploadNew }}
+        {...{ onShowExample, onUploadNew, onReupload }}
       />
     </PageShell>
   );

@@ -14,6 +14,7 @@ import {
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
 import { ContractFindings } from "@/components/screens/contract-findings";
+import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractLoadView } from "@/components/screens/contract-server-review";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
@@ -28,6 +29,7 @@ import {
   type ResultStage,
 } from "@/lib/contract-apply";
 import { applyFailure, type FailureMessage } from "@/lib/contract-failure";
+import type { PollState } from "@/lib/contract-progress";
 import { diagnosisHeadline } from "@/lib/contract-terms";
 import { contractReviewHref } from "@/lib/routes";
 
@@ -47,11 +49,13 @@ export function ContractServerResult({
   contractId,
   onShowExample,
   onUploadNew,
+  onReupload,
 }: ResultActions & {
+  onReupload: AnalysisActions["onReupload"];
   /** 주소의 `id` 형식이 틀리면 null */
   contractId: string | null;
 }) {
-  const { current, retry } = useContractDetail(contractId);
+  const { current, retry, poll, checkNow } = useContractDetail(contractId);
 
   if (!contractId) {
     return (
@@ -82,7 +86,13 @@ export function ContractServerResult({
     );
   }
   return (
-    <ContractResultContent key={current.detail.id} detail={current.detail} onReload={retry} onUploadNew={onUploadNew} />
+    // 분석이 끝나 상태가 바뀌면 화면의 상태를 새 상세로 다시 시작한다
+    <ContractResultContent
+      key={`${current.detail.id}:${current.detail.status}`}
+      detail={current.detail}
+      onCheck={checkNow}
+      {...{ poll, onReupload, onUploadNew }}
+    />
   );
 }
 
@@ -110,11 +120,13 @@ export function UnlinkedNotice({ expired }: { expired: boolean }) {
  */
 export function ContractResultContent({
   detail,
-  onReload,
+  poll,
+  onCheck,
+  onReupload,
   onUploadNew,
-}: {
+}: AnalysisActions & {
   detail: ContractDetail;
-  onReload: () => void;
+  poll: PollState;
   onUploadNew: () => void;
 }) {
   const [stage, setStage] = useState<ResultStage | "not_found">(() => resultStage(detail));
@@ -162,6 +174,10 @@ export function ContractResultContent({
     </Link>
   );
 
+  if (stage === "processing" || stage === "failed") {
+    return <ContractAnalysisStatus detail={{ ...detail, status: stage }} {...{ poll, onCheck, onReupload }} />;
+  }
+
   return (
     <ContractFrame
       {...RESULT_FRAME}
@@ -170,16 +186,6 @@ export function ContractResultContent({
     >
       {isMockMode() && <SampleDataNotice>예시 응답으로 계산한 결과예요. 판단에 쓰지 마세요.</SampleDataNotice>}
 
-      {stage === "processing" && (
-        <ContractNotice title="아직 분석 중이에요" description="잠시 후 다시 확인해 주세요.">
-          <ContractAction onClick={onReload}>다시 확인</ContractAction>
-        </ContractNotice>
-      )}
-      {stage === "failed" && (
-        <ContractNotice title="분석에 실패했어요" description="계약서를 다시 올려 주세요.">
-          <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>
-        </ContractNotice>
-      )}
       {stage === "not_found" && (
         <ContractNotice title="계약을 찾을 수 없어요" description="삭제됐거나 보관 기간(30일)이 지났을 수 있어요.">
           <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>

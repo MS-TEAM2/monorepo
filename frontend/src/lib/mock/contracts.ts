@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
 import type { components } from "@/lib/api/schema";
 import { planApplication, type ConfirmedValue } from "@/lib/mock/contract-apply";
+import { resetSampleProgress, sampleProgressDetail } from "@/lib/mock/contract-progress";
 import { SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
 
@@ -138,19 +139,22 @@ const saved = new Map<string, ContractDetail>();
 /** 테스트에서 저장한 예시를 비운다 */
 export function resetSampleContracts(): void {
   saved.clear();
+  resetSampleProgress();
 }
 
-/** 로그인한 사용자의 예시 계약. 예시 ID 둘만 있고 나머지는 404 */
+/** 로그인한 사용자의 예시 계약. 예시 ID 둘과 진행·실패 예시만 있고 나머지는 404 */
 function findContract(authenticated: boolean, path: string): ContractDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   // /api/v1/contracts/{id}[/terms|/apply]
-  const id = path.split("/")[4];
-  if (id !== SAMPLE_CONTRACT_ID && id !== SAMPLE_UNLINKED_CONTRACT_ID) {
-    throw new ApiError("not_found", 404, "not_found");
-  }
+  const id = path.split("/")[4] ?? "";
   const stored = saved.get(id);
   if (stored) return stored;
   const sample = sampleContractDetail();
+  const progress = sampleProgressDetail(id, sample);
+  if (progress) return progress;
+  if (id !== SAMPLE_CONTRACT_ID && id !== SAMPLE_UNLINKED_CONTRACT_ID) {
+    throw new ApiError("not_found", 404, "not_found");
+  }
   return id === SAMPLE_CONTRACT_ID ? sample : { ...sample, id, diagnosis_id: null };
 }
 
