@@ -301,6 +301,15 @@ async def delete_contract() -> NoReturn:
     _not_implemented()
 
 
+# 계약 목록(A32)과 진단 연결(A33)은 SCRUM-195에서 구현한다.
+async def list_contracts() -> NoReturn:
+    _not_implemented()
+
+
+async def link_diagnosis() -> NoReturn:
+    _not_implemented()
+
+
 # 조건 값 검사 (A17)
 
 
