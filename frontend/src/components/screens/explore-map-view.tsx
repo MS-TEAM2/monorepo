@@ -438,7 +438,7 @@ export function ExploreMapView({
   );
 
   return (
-    <div className="relative w-full overflow-hidden bg-map-bg select-none h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] min-h-[520px] md:h-[calc(100dvh-4rem)] md:min-h-[600px] app:h-full app:min-h-0">
+    <div className="relative w-full overflow-hidden bg-map-bg select-none h-[calc(100dvh-7.5rem-var(--safe-bottom))] min-h-[520px] md:h-[calc(100dvh-4rem)] md:min-h-[600px] app:h-full app:min-h-0">
       {clientId !== null && showNaver ? (
         <NaverMapLayer
           clientId={clientId}
@@ -754,7 +754,7 @@ export function ExploreMapView({
       {naverFailed && (
         <span
           role="status"
-          className="absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h))] md:top-3 md:left-[364px] px-3 py-1.5 rounded-full bg-white/95 backdrop-blur border border-input shadow-md text-[13px] font-bold text-muted-foreground"
+          className="absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] md:top-3 md:left-[364px] px-3 py-1.5 rounded-full bg-white/95 backdrop-blur border border-input shadow-md text-[13px] font-bold text-muted-foreground"
         >
           네이버지도를 불러오지 못해 예시 지도를 보여 줘요
         </span>

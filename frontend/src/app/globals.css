@@ -16,9 +16,18 @@
   /* 앱(웹뷰) 지도 화면의 떠 있는 컨트롤 (SCRUM-238) */
   --ctrl-h: 44px; /* 버튼·바 높이 통일 */
   --edge: 16px; /* 화면 가장자리 여백 */
+  /*
+   * 노치·상태 표시줄(위)과 홈 바·제스처 영역(아래) 높이. 브라우저는 env() 값 그대로다.
+   * 앱(웹뷰)은 화면 끝까지 웹을 그리고, 기기마다 다른 안전 영역 높이를 --app-safe-* 로 넣어 준다(mobile WebShell).
+   * 안드로이드 웹뷰는 env() 가 0 으로 나오는 기기가 있어 앱이 넣은 값을 먼저 쓴다 (SCRUM-238)
+   */
+  --safe-top: env(safe-area-inset-top);
+  --safe-bottom: env(safe-area-inset-bottom);
+  /* 위쪽에 떠 있는 버튼의 위치: 안전 영역 아래 + 가장자리 여백 */
+  --edge-top: calc(var(--edge) + var(--safe-top));
   --tabbar-h: 3.5rem; /* 떠 있는 하단 탭바 높이 */
   /* 떠 있는 하단 탭바가 차지하는 아래 공간 (탭바 + 위아래 여백 + 홈 바) */
-  --tabbar-space: calc(var(--tabbar-h) + var(--edge) * 2 + env(safe-area-inset-bottom));
+  --tabbar-space: calc(var(--tabbar-h) + var(--edge) * 2 + var(--safe-bottom));
   /* --radius-ctrl·--radius-card·--shadow-float 은 아래 @theme 에 둔다 (rounded-ctrl·rounded-card·shadow-float) */
 
   --background: #fff7ed;
@@ -125,6 +134,7 @@
 
   --spacing-ctrl: var(--ctrl-h);
   --spacing-edge: var(--edge);
+  --spacing-edge-top: var(--edge-top);
   --spacing-tabbar: var(--tabbar-space);
 
   --radius-sm: calc(var(--radius) - 8px);
@@ -253,12 +263,18 @@
   }
 }
 
+/* 앱(웹뷰): 앱이 넣어 준 안전 영역 높이를 쓴다. 없으면(브라우저 ?app 미리보기 등) env() 값 */
+html[data-app] {
+  --safe-top: var(--app-safe-top, env(safe-area-inset-top));
+  --safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom));
+}
+
 @layer utilities {
   /* 예전 이름 호환. 기본 스크롤바가 이미 얇다 */
   .scrollbar-thin {
     scrollbar-width: thin;
   }
   .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom);
   }
 }

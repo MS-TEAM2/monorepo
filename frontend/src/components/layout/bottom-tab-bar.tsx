@@ -37,9 +37,9 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
     <nav
       aria-label="하단 메뉴"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden",
+        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
-        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+env(safe-area-inset-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
+        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
       )}
     >
       <ul className="grid auto-cols-fr grid-flow-col app:hidden">
@@ -154,4 +154,4 @@ function AppTabs({ pathname }: { pathname: string }) {
 }
 
 /** 하단 탭바 높이와 홈 바 영역만큼의 아래 여백. 탭바가 보이는 폭(앱은 모든 폭, 떠 있는 바의 여백 포함)에서 적용한다 */
-export const BOTTOM_TAB_BAR_SPACE = "pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0 app:pb-tabbar";
+export const BOTTOM_TAB_BAR_SPACE = "pb-[calc(3.5rem+var(--safe-bottom))] md:pb-0 app:pb-tabbar";
