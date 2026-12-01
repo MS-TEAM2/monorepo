@@ -193,6 +193,34 @@ describe("예시 응답", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("진단만 live 면 진단 API(A09~A13)는 실제 서버로, 나머지는 예시 응답을 쓴다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "mock");
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "live");
+    vi.stubEnv("NEXT_PUBLIC_DIAGNOSIS_MODE", "live");
+    defineMock("POST", "/api/v1/diagnoses", () => ({ mocked: true }));
+    defineMock("GET", "/api/v1/diagnoses/{id}", () => ({ mocked: true }));
+    defineMock("POST", "/api/v1/diagnoses/{id}/simulations", () => ({ mocked: true }));
+    defineMock("GET", "/api/v1/contracts", () => ({ mocked: true }));
+    respond(201, { id: "d1" });
+    respond(200, { id: "d1" });
+    respond(201, { id: "s1" });
+    await expect(apiRequest("/api/v1/diagnoses", { method: "POST", body: {} })).resolves.toEqual({ id: "d1" });
+    await expect(apiRequest("/api/v1/diagnoses/d1")).resolves.toEqual({ id: "d1" });
+    await expect(apiRequest("/api/v1/diagnoses/d1/simulations", { method: "POST", body: {} })).resolves.toEqual({
+      id: "s1",
+    });
+    await expect(apiRequest("/api/v1/contracts")).resolves.toEqual({ mocked: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("진단 설정이 없으면 진단 API도 예시 응답을 쓴다 (SCRUM-216 동작 유지)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "mock");
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "live");
+    defineMock("POST", "/api/v1/diagnoses", () => ({ mocked: true }));
+    await expect(apiRequest("/api/v1/diagnoses", { method: "POST", body: {} })).resolves.toEqual({ mocked: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("API_MODE 가 live 면 AUTH_MODE 와 상관없이 예시 응답을 쓰지 않는다", async () => {
     vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "mock");
     defineMock("GET", "/api/v1/users/me", () => ({ mocked: true }));

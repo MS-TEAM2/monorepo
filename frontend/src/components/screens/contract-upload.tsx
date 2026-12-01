@@ -10,7 +10,7 @@ import { CheckCircle } from "@/components/screens/check-circle";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
-import { isMockMode } from "@/lib/api/mock";
+import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import {
   CONTRACT_CONSENT_REFUSAL,
@@ -149,7 +149,7 @@ export function ContractUpload({
       <DiagnosisTarget
         status={link}
         diagnosis={current?.detail ?? null}
-        sample={isMockMode()}
+        sample={isDiagnosisMockMode()}
         onRetry={() => {
           setLoaded(null);
           setAttempt((count) => count + 1);
