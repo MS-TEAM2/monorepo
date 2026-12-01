@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, History, LogIn, LogOut, UserRound } from "lucide-react";
+import { LogIn, LogOut, UserRound } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -13,12 +13,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { logout } from "@/lib/api/users";
+import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isProtectedPath, markLogoutRedirect, showsHeaderAccount } from "@/lib/return-to";
 import { useSessionStatus } from "@/lib/use-session";
 
 /** 참고 시안처럼 테두리만 있는 네모 버튼 */
 const PILL =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-input bg-card px-4 text-[15px] font-bold whitespace-nowrap text-foreground transition-colors hover:border-brand-light hover:text-primary";
+
+/** 로그인 상태의 계정 메뉴 버튼. 글자 없이 사람 아이콘만 둔다 (SCRUM-248) */
+const ICON_BUTTON =
+  "inline-flex size-11 items-center justify-center rounded-lg border border-input bg-card text-foreground transition-colors hover:border-brand-light hover:text-primary disabled:opacity-60";
 
 /** 로그인 후 보던 화면으로 돌아오도록 주소를 기억하고 로그인 화면으로 간다 (specs/social-login R4) */
 export function HeaderLoginButton() {
@@ -36,7 +41,7 @@ const HOVER_CLOSE_MS = 150;
 
 /**
  * 헤더 우상단 로그인·계정 메뉴 (SCRUM-193, Notion 기획서 S01·S09).
- * 로그아웃 상태: `로그인`. 로그인 상태: `내 계정`에 마우스를 올리거나 누르면 `분석기록`(S09)·`로그아웃`(A29).
+ * 로그아웃 상태: `로그인`. 로그인 상태: 사람 아이콘 버튼에 마우스를 올리거나 누르면 `마이페이지`(S09)·`로그아웃`(A29) (SCRUM-248).
  * 터치 기기는 누를 때만 열린다. 로그인·콜백 화면에서는 숨긴다.
  */
 export function HeaderAccount() {
@@ -100,7 +105,8 @@ export function HeaderAccount() {
         <button
           type="button"
           disabled={busy}
-          className={PILL}
+          aria-label={busy ? "로그아웃하는 중" : "마이페이지 메뉴"}
+          className={ICON_BUTTON}
           onPointerEnter={(event) => {
             if (event.pointerType === "mouse") overTrigger.current = true;
             hoverOpen(event);
@@ -110,16 +116,14 @@ export function HeaderAccount() {
             hoverClose(event);
           }}
         >
-          <UserRound className="w-4 h-4" aria-hidden="true" />
-          {busy ? "로그아웃하는 중…" : "내 계정"}
-          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+          <UserRound className="size-5" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onPointerEnter={hoverOpen} onPointerLeave={hoverClose}>
         {/* 두 항목을 같은 구조(아이콘 + 글자)로 두어 줄을 맞춘다 */}
-        <DropdownMenuItem className="min-h-11" onSelect={() => router.push("/saved")}>
-          <History aria-hidden="true" />
-          분석기록
+        <DropdownMenuItem className="min-h-11" onSelect={() => router.push(MY_REPORT_PATHS.home)}>
+          <UserRound aria-hidden="true" />
+          마이페이지
         </DropdownMenuItem>
         <DropdownMenuItem className="min-h-11" onSelect={() => void onLogout()}>
           <LogOut aria-hidden="true" />

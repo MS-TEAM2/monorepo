@@ -73,8 +73,8 @@ describe("S08 예시 결과 화면", () => {
     expect(html).not.toContain("진단 기준</p>");
   });
 
-  it("분석기록에서 열면 그렇게 알린다", () => {
-    expect(renderResult(null)).toContain("분석기록에서 다시 연 결과예요");
+  it("마이페이지에서 열면 그렇게 알린다", () => {
+    expect(renderResult(null)).toContain("마이페이지에서 다시 연 결과예요");
   });
 
   it("연결한 진단이 있으면 조건 차이 → 손익 → 가정·보증금 안내 순서다", () => {
@@ -92,7 +92,7 @@ describe("S08 예시 결과 화면", () => {
 
   it.each([
     ["진단에 연결되지 않은 계약", NO_LINK, "진단에 연결되지 않은 계약이에요"],
-    ["분석기록에서 다시 연 결과", null, "진단 연결을 확인할 수 없어요"],
+    ["마이페이지에서 다시 연 결과", null, "진단 연결을 확인할 수 없어요"],
   ])("%s은 전후 비교를 숨기고 특약은 보여 준다", (_name, draft, reason) => {
     const html = renderResult(draft);
 
