@@ -7,6 +7,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import { CheckCircle } from "@/components/screens/check-circle";
+import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
@@ -221,6 +222,7 @@ export function ContractUpload({
           {failure.description}
         </ErrorMessage>
       )}
+      {failure?.kind === "processing" && <ProcessingContractNotice />}
       {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
       {acceptedId && (
         <div role="status" className="space-y-2 rounded-2xl border border-success-line bg-success-soft p-4">

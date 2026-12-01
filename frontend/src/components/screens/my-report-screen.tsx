@@ -25,10 +25,8 @@ import {
   type ContractStatus,
   type MyReports,
 } from "@/lib/my-report";
-import { formatRecordTime, MY_REPORT_PATHS, previewRecords } from "@/lib/my-report-view";
+import { daysLeft, formatRecordTime, MY_REPORT_PATHS, previewRecords } from "@/lib/my-report-view";
 import { cn } from "@/lib/utils";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: string }> = {
   processing: { label: "분석 중", tone: "bg-secondary text-ink-600" },
@@ -39,10 +37,6 @@ const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: string }> =
 
 function categoryLabel(id: string): string {
   return CATEGORIES.find((category) => category.id === id)?.label ?? id;
-}
-
-function daysLeft(expiresAt: string, now: Date): number {
-  return Math.max(0, Math.ceil((Date.parse(expiresAt) - now.getTime()) / DAY_MS));
 }
 
 /** 이 브라우저 기록 앞에 예시 기록을 붙인다. 예시는 화면 시안용이며 표시를 붙인다 */

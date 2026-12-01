@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, ChevronLeft, ClipboardCheck, Landmark } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
@@ -10,6 +10,7 @@ import { ChangeRow, ContractNotices } from "@/components/screens/contract-compar
 import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/contract-findings";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
+import { ContractRecordList } from "@/components/screens/contract-record-list";
 import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
 import { PageIntro } from "@/components/screens/page-intro";
@@ -19,6 +20,7 @@ import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosi
 import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import { exampleFindingCard } from "@/lib/contract-findings";
+import { showsContractRecords } from "@/lib/contract-records";
 import {
   appliedFromFields,
   buildTermsRequest,
@@ -92,14 +94,22 @@ export function ContractView({
   onGoGuide,
 }: ContractViewProps) {
   const [reviewError, setReviewError] = useState("");
+  // 정적 HTML 에서는 주소를 알 수 없어 null 이다
   const search = useSyncExternalStore(
     noSubscribe,
     () => window.location.search,
-    () => "",
+    () => null,
   );
-  const diagnosisId = parseContractQuery(new URLSearchParams(search))?.diagnosisId ?? null;
+  const { diagnosisId } = parseContractQuery(new URLSearchParams(search ?? ""));
 
   const [uploadLinkId, setUploadLinkId] = useState<string | null>(null);
+  /** 계약서가 접수될 때마다 올려 기록 목록을 다시 불러온다 */
+  const [acceptedCount, setAcceptedCount] = useState(0);
+  const uploadRef = useRef<HTMLElement>(null);
+  const goUpload = () => {
+    uploadRef.current?.focus({ preventScroll: true });
+    uploadRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   // 진단 결과에서 이어서 오면 올리기부터 시작한다. 같은 진단의 계약을 보던 중이면 그 단계를 둔다.
   // 주소가 바뀔 때만 판단한다. 검토 중에 연결 정보가 바뀌어도 올리기로 되돌리지 않는다
@@ -195,6 +205,8 @@ export function ContractView({
         }
       />
 
+      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
+
       <StepProgress labels={CONTRACT_STAGE_LABELS} step={stageIndex} />
 
       {contractStage !== "upload" && (
@@ -207,13 +219,19 @@ export function ContractView({
       {contractStage === "upload" && (
         <section
           key="upload"
-          className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
+          ref={uploadRef}
+          tabIndex={-1}
+          aria-label="계약서 올리기"
+          className="scroll-mt-20 space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
           <ContractUpload
-            key={search}
+            key={search ?? ""}
             diagnosisId={diagnosisId}
             onShowExample={showExample}
-            onAccepted={setContractDraft}
+            onAccepted={(draft) => {
+              setContractDraft(draft);
+              setAcceptedCount((count) => count + 1);
+            }}
             onLinkChange={setUploadLinkId}
           />
         </section>

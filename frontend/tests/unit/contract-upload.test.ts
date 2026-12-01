@@ -117,7 +117,6 @@ describe("올리기 실패", () => {
   });
 
   it.each([
-    [apiError(409, "contract_processing"), "이미 분석 중"],
     [apiError(413, "file_too_large"), "너무 커요"],
     [apiError(415, "unsupported_file"), "올릴 수 없는 형식"],
     [apiError(422, "too_many_pages"), "쪽수"],
@@ -133,6 +132,11 @@ describe("올리기 실패", () => {
 
     expect(failure.kind).toBe("message");
     expect(failure.kind === "message" && failure.title).toContain(title);
+  });
+
+  it("409 contract_processing 은 분석 중인 계약을 찾아 안내한다", () => {
+    expect(uploadFailure(apiError(409, "contract_processing"), { linked: false })).toEqual({ kind: "processing" });
+    expect(uploadFailure(apiError(409, "contract_processing"), { linked: true })).toEqual({ kind: "processing" });
   });
 
   it("진단을 연결해 올렸는데 404 면 진단이 없는 것으로 본다", () => {
