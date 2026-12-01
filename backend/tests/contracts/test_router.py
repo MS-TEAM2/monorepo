@@ -1,10 +1,11 @@
-"""계약서 API 명세(A15–A19·A32·A33)와 라우트의 입력·인증. A19·A32·A33은 빈 라우트다."""
+"""계약서 API 명세(A15–A19·A32·A33)와 라우트의 입력·인증. A19는 빈 라우트다."""
 
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import service as auth_service
 from app.contracts import service
 from app.contracts.schemas import ContractAcceptedResponse
 from app.deps import LoginUser, get_db, get_login_user
@@ -534,7 +535,7 @@ def signed_in():
 
 @pytest.fixture
 def reached(monkeypatch):
-    """A16–A18 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
+    """A16–A18·A32·A33 서비스를 가짜로 바꿔, 입력 검증을 지난 요청만 도달하는지 확인한다."""
     calls: list[str] = []
 
     def stub(name):
@@ -544,7 +545,8 @@ def reached(monkeypatch):
 
         return fake
 
-    for name in ("get_contract", "update_terms", "apply_contract"):
+    names = ("get_contract", "update_terms", "apply_contract", "list_contracts", "link_diagnosis")
+    for name in names:
         monkeypatch.setattr(service, name, stub(name))
     return calls
 
@@ -879,13 +881,20 @@ def test_list_query_matches_diagnosis_list():
 
 
 @pytest.mark.parametrize("query", ["", "?limit=1", "?limit=100&cursor=abc"])
-def test_list_contracts_is_not_implemented_yet(client, query):
+def test_valid_list_query_reaches_the_service(client, signed_in, reached, query):
     assert_stub(client.get(UPLOAD + query, headers=AUTH))
+    assert reached == ["list_contracts"]
 
 
 @pytest.mark.parametrize("query", ["?limit=0", "?limit=101", "?limit=abc"])
-def test_invalid_list_query_is_rejected(client, query):
+def test_invalid_list_query_is_rejected(client, signed_in, reached, query):
     assert_invalid(client.get(UPLOAD + query, headers=AUTH))
+    assert reached == []
+
+
+def test_invalid_cursor_is_422(client, signed_in):
+    # 커서는 DB를 쓰기 전에 검사한다.
+    assert_invalid(client.get(UPLOAD + "?cursor=abc", headers=AUTH))
 
 
 # A33 계약 진단 연결
@@ -914,8 +923,9 @@ def test_link_request_schema():
         {"diagnosis_id": ID, "same_place_confirmed": None},
     ],
 )
-def test_link_diagnosis_is_not_implemented_yet(client, payload):
+def test_valid_link_reaches_the_service(client, signed_in, reached, payload):
     assert_stub(client.patch(LINK, json=payload, headers=AUTH))
+    assert reached == ["link_diagnosis"]
 
 
 @pytest.mark.parametrize(
@@ -929,11 +939,31 @@ def test_link_diagnosis_is_not_implemented_yet(client, payload):
         {**LINK_BODY, "unknown": 1},
     ],
 )
-def test_invalid_link_is_rejected(client, payload):
+def test_invalid_link_is_rejected(client, signed_in, reached, payload):
     assert_invalid(client.patch(LINK, json=payload, headers=AUTH))
+    assert reached == []
 
 
-def test_link_rejects_invalid_contract_id(client):
+def test_link_rejects_invalid_contract_id(client, signed_in, reached):
     url = LINK_PATH.format(contract_id="abc")
 
     assert_invalid(client.patch(url, json=LINK_BODY, headers=AUTH))
+    assert reached == []
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "json"), [("GET", UPLOAD, None), ("PATCH", LINK, LINK_BODY)]
+)
+def test_expired_session_is_401(client, signed_in, reached, monkeypatch, method, url, json):
+    # 만료·폐기·탈퇴 요청 세션은 find_login이 None을 준다.
+    async def no_login(*args):
+        return None
+
+    monkeypatch.setattr(auth_service, "find_login", no_login)
+    del app.dependency_overrides[get_login_user]
+
+    response = client.request(method, url, json=json, headers=AUTH)
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthorized"
+    assert reached == []
