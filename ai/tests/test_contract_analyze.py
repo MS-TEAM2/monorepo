@@ -312,3 +312,29 @@ def test_law_check_runs_while_rule_analysis_is_still_running():
         )
 
     assert asyncio.run(scenario()).error_code is None
+
+
+@pytest.mark.parametrize(
+    "services",
+    [
+        law_services(law_llm(1, 3)),
+        law_services(law_llm(), FakeLawSearcher(error=RuntimeError())),
+    ],
+    ids=["law_ok", "law_failed"],
+)
+def test_law_check_does_not_change_terms_or_findings(services):
+    """같은 LLM 답이면 법령 확인을 켜도 조건과 R01–R08 결과가 같다 (SCRUM-236).
+
+    실제 서비스의 답 흔들림과, 함께 쓰는 호출 한도로 생기는 실패는 이 시험이 보지 않는다.
+    """
+    kwargs = {
+        "terms": {"monthly_rent": {"value": 2_700_000, "page": 1, "line": 2, "confidence": 0.95}},
+        "findings": [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}],
+    }
+    _, callbacks = recorder()
+    off = asyncio.run(analyze(FILES[:1], llm_client=llm(**kwargs), callbacks=callbacks))
+
+    on = analyze_with_laws(services, llm_client=llm(**kwargs))
+
+    assert off.findings and off.terms["monthly_rent"].value == 2_700_000
+    assert (on.error_code, on.terms, on.findings) == (off.error_code, off.terms, off.findings)
