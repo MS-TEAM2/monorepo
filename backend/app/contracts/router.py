@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile
@@ -19,8 +19,9 @@ from app.contracts.schemas import (
     ContractTermsUpdateRequest,
     ContractUploadForm,
 )
-from app.deps import BearerToken, CurrentUser, DbSession, TempStore
+from app.deps import CurrentUser, DbSession, TempStore
 from app.errors import error_responses
+from app.responses import deleted_response
 from app.schemas import DELETING_RESPONSE
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
@@ -230,5 +231,7 @@ async def apply_contract(
         "조회는 404다. 다른 사용자의 계약과 이미 삭제 중인 계약은 404다."
     ),
 )
-async def delete_contract(token: BearerToken, contract_id: UUID) -> None:
-    await service.delete_contract()
+async def delete_contract(
+    user: CurrentUser, db: DbSession, store: TempStore, contract_id: UUID
+) -> Response:
+    return deleted_response(await service.delete_contract(db, store, user.user_id, contract_id))

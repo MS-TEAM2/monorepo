@@ -1,9 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
-from app.deps import BearerToken, CurrentUser, DbSession
+from app.deps import CurrentUser, DbSession
 from app.diagnoses import service
 from app.diagnoses.dependencies import SurvivalModelDep
 from app.diagnoses.schemas import (
@@ -14,6 +14,7 @@ from app.diagnoses.schemas import (
     SimulationResponse,
 )
 from app.errors import error_responses
+from app.responses import deleted_response
 from app.schemas import DELETING_RESPONSE
 
 router = APIRouter(prefix="/diagnoses", tags=["diagnoses"])
@@ -92,5 +93,5 @@ async def create_simulation(
         "이미 삭제 요청했거나 만료된 진단은 404다."
     ),
 )
-async def delete_diagnosis(token: BearerToken, diagnosis_id: UUID) -> None:
-    await service.delete_diagnosis()
+async def delete_diagnosis(user: CurrentUser, db: DbSession, diagnosis_id: UUID) -> Response:
+    return deleted_response(await service.delete_diagnosis(db, user.user_id, diagnosis_id))

@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Response
-from fastapi.responses import JSONResponse
 
 from app.deps import CurrentUser, DbSession, TempStore
 from app.errors import error_responses
-from app.schemas import DELETING_RESPONSE, DeletingResponse
+from app.responses import deleted_response
+from app.schemas import DELETING_RESPONSE
 from app.users import service
 from app.users.schemas import ConsentRequest, MeResponse
 
@@ -55,7 +55,7 @@ async def agree_terms(user: CurrentUser, db: DbSession, body: ConsentRequest) ->
     ),
 )
 async def delete_me(user: CurrentUser, db: DbSession, store: TempStore) -> Response:
-    return _deleted(await service.delete_me(db, store, user.user_id))
+    return deleted_response(await service.delete_me(db, store, user.user_id))
 
 
 @router.delete(
@@ -71,15 +71,4 @@ async def delete_me(user: CurrentUser, db: DbSession, store: TempStore) -> Respo
     ),
 )
 async def delete_my_data(user: CurrentUser, db: DbSession, store: TempStore) -> Response:
-    return _deleted(await service.delete_my_data(db, store, user.user_id))
-
-
-def _deleted(finished: bool) -> Response:
-    """모두 지웠으면 204, 남았으면 202 `{"status": "deleting"}`."""
-    # Response를 직접 돌려주면 CurrentUser가 붙인 헤더가 빠지므로 여기서 다시 붙인다.
-    headers = {"Cache-Control": "no-store"}
-    if finished:
-        return Response(status_code=204, headers=headers)
-    return JSONResponse(
-        DeletingResponse(status="deleting").model_dump(), status_code=202, headers=headers
-    )
+    return deleted_response(await service.delete_my_data(db, store, user.user_id))

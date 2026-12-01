@@ -1,4 +1,4 @@
-"""진단 API 명세(A09–A13)와 라우트의 입력·인증. A12 삭제는 빈 라우트다."""
+"""진단 API 명세(A09–A13)와 라우트의 입력·인증."""
 
 import copy
 import uuid
@@ -564,9 +564,69 @@ def test_delete_diagnosis_keeps_linked_contracts_in_spec():
     assert "연결된 계약은 지우지 않고 연결만 푼다" in description
 
 
-def test_delete_diagnosis_is_not_implemented_yet(client):
-    assert_stub(client.delete(DETAIL, headers=AUTH))
+@pytest.mark.parametrize(
+    ("finished", "status", "body"), [(True, 204, b""), (False, 202, b'{"status":"deleting"}')]
+)
+def test_delete_diagnosis_returns_204_or_202(
+    client, signed_in, monkeypatch, finished, status, body
+):
+    calls = []
+
+    async def fake_delete(db, user_id, diagnosis_id):
+        calls.append((user_id, diagnosis_id))
+        return finished
+
+    monkeypatch.setattr(service, "delete_diagnosis", fake_delete)
+
+    response = client.delete(DETAIL, headers=AUTH)
+
+    assert (response.status_code, response.content) == (status, body)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert calls == [(USER_ID, DIAGNOSIS_ID)]
 
 
-def test_delete_diagnosis_rejects_invalid_id(client):
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (AppError(404, "not_found", "진단을 찾을 수 없습니다"), 404, "not_found"),
+        (AppError(503, "service_unavailable", "데이터베이스를 사용할 수 없습니다"), 503, None),
+    ],
+)
+def test_delete_diagnosis_passes_service_errors(
+    client, signed_in, monkeypatch, error, status, code
+):
+    async def fake_delete(db, user_id, diagnosis_id):
+        raise error
+
+    monkeypatch.setattr(service, "delete_diagnosis", fake_delete)
+
+    response = client.delete(DETAIL, headers=AUTH)
+
+    assert response.status_code == status
+    assert response.json()["code"] == (code or "service_unavailable")
+
+
+def test_delete_diagnosis_checks_login_before_deleting(client, monkeypatch):
+    # 만료·로그아웃 토큰은 로그인 조회가 비어 401이고 삭제를 부르지 않는다.
+    async def fail(*args):
+        raise AssertionError("삭제를 부르면 안 된다")
+
+    async def no_login(db, token, now):
+        return None
+
+    async def fake_db():
+        yield object()
+
+    monkeypatch.setattr(service, "delete_diagnosis", fail)
+    monkeypatch.setattr(auth_service, "find_login", no_login)
+    app.dependency_overrides[get_db] = fake_db
+    try:
+        response = client.delete(DETAIL, headers=AUTH)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (response.status_code, response.json()["code"]) == (401, "unauthorized")
+
+
+def test_delete_diagnosis_rejects_invalid_id(client, signed_in):
     assert_invalid(client.delete(f"{LIST}/not-a-uuid", headers=AUTH))
