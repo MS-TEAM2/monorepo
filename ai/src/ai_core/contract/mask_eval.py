@@ -49,7 +49,7 @@ class PiiItem:
     def validate(self) -> None:
         if self.kind not in PII_KINDS:
             raise ValueError(f"개인정보 종류가 아닙니다: {self.kind}")
-        if not _compact(self.value):
+        if not compact_pii(self.value):
             raise ValueError("개인정보 값이 비어 있습니다")
 
 
@@ -59,7 +59,7 @@ class EvalCase:
     pii: tuple[PiiItem, ...] = field(repr=False)
 
 
-def _compact(value: str) -> str:
+def compact_pii(value: str) -> str:
     """공백과 하이픈 종류를 지운다. 띄어 읽거나 구분 기호가 바뀌어도 누락을 놓치지 않게 한다."""
     return re.sub(r"[\s\-‐-―−~.]", "", value)
 
@@ -67,7 +67,7 @@ def _compact(value: str) -> str:
 def evaluate(cases: Iterable[EvalCase]) -> dict[str, Any]:
     """규칙만으로 마스킹해 잰다."""
     cases = list(cases)
-    return _score(cases, [_try(lambda case=case: mask_pages(case.pages)) for case in cases])
+    return score_masking(cases, [_try(lambda case=case: mask_pages(case.pages)) for case in cases])
 
 
 async def evaluate_with_detector(
@@ -80,7 +80,7 @@ async def evaluate_with_detector(
             results.append(await mask_pages_with_detector(case.pages, detector))
         except MaskingError as error:
             results.append(error)
-    return _score(cases, results)
+    return score_masking(cases, results)
 
 
 def _try(mask: Any) -> MaskedContract | MaskingError:
@@ -90,7 +90,7 @@ def _try(mask: Any) -> MaskedContract | MaskingError:
         return error
 
 
-def _score(
+def score_masking(
     cases: Sequence[EvalCase], results: Sequence[MaskedContract | MaskingError]
 ) -> dict[str, Any]:
     totals = dict.fromkeys(PII_KINDS, 0)
@@ -104,10 +104,10 @@ def _score(
         if isinstance(masked, MaskingError):
             stopped[masked.code] = stopped.get(masked.code, 0) + 1
             continue
-        text = _compact("".join(line for page in masked.pages for line in page.lines))
+        text = compact_pii("".join(line for page in masked.pages for line in page.lines))
         for item in case.pii:
             totals[item.kind] += 1
-            if _compact(item.value) in text:
+            if compact_pii(item.value) in text:
                 missed[item.kind] += 1
 
     def rate(miss: int, total: int) -> float | None:
