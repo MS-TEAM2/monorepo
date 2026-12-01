@@ -168,7 +168,8 @@ export function GuideView({
     <div className="mx-auto max-w-xl space-y-4">
       <PageIntro eyebrow="체크리스트" title="외식업 창업 체크리스트" mood={allDone ? "happy" : "default"} />
 
-      <StepProgress labels={STEP_LABELS} step={step} />
+      {/* 업종·조건은 처음 한 번만 고르므로 단계 표시는 고르는 동안만 보여 준다. 체크리스트에서는 숨긴다 */}
+      {step < LAST_STEP && <StepProgress labels={STEP_LABELS} step={step} />}
 
       <section className="rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div
