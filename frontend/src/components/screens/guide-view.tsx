@@ -81,7 +81,9 @@ export function GuideView({
   onGoContract,
   onGoPolicy,
 }: GuideViewProps) {
-  const [step, setStep] = useState(savedRecord ? LAST_STEP : 0);
+  // 기록이 있으면 체크리스트부터. 업종을 넘겨받았고 그 업종으로 신고 종류가 정해지면 업종 고르기를 건너뛰고 조건부터 고른다.
+  // 카페·패스트푸드처럼 신고 종류를 골라야 하면 업종 단계에서 그 업종을 미리 고른 채로 시작한다
+  const [step, setStep] = useState(savedRecord ? LAST_STEP : initialCategory && reportTypeFor(initialCategory) ? 1 : 0);
   const [groupIndex, setGroupIndex] = useState(0);
   const [category, setCategory] = useState<CategoryId>(savedRecord?.category ?? initialCategory ?? "korean");
   const [chosenReportType, setChosenReportType] = useState<ReportType | null>(savedRecord?.reportType ?? null);
