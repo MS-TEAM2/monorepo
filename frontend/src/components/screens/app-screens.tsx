@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ChevronRight, Eye, TriangleAlert } from "lucide-react";
+import { ChevronLeft, Eye, TriangleAlert } from "lucide-react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
@@ -640,8 +640,8 @@ export function DiagnosisPreviewScreen() {
           onClick={() => go("diagnose")}
           className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
         >
-          내 자리 진단하러 가기
-          <ChevronRight className="size-5" aria-hidden="true" />
+          <ChevronLeft className="size-5" aria-hidden="true" />
+          진단 입력으로 돌아가기
         </button>
       </div>
     </PageShell>
