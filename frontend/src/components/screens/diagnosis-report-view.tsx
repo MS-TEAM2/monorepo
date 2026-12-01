@@ -147,12 +147,14 @@ export function DiagnosisReportView({
           <p className="mt-1 text-sm text-ink-600">
             관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
           </p>
-          {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다 */}
-          <div className="mt-4 flex gap-2">
+          {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
+              휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓고,
+              주요 행동인 계약서 검토를 엄지가 닿는 아래쪽에 둔다 (SCRUM-253) */}
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               onClick={onGoGuide}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold text-ink-700"
+              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
             >
               <ClipboardCheck className="size-4" aria-hidden="true" />
               체크리스트
@@ -160,7 +162,7 @@ export function DiagnosisReportView({
             <button
               type="button"
               onClick={onGoContract}
-              className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+              className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
             >
               <FileText className="size-4" aria-hidden="true" />
               임대차 계약서 검토하기

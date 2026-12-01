@@ -59,3 +59,16 @@ describe("결과 미리보기 예시 데이터 (SCRUM-253)", () => {
     expect(renderReport(false)).not.toContain("이 기기에서 계산한 결과");
   });
 });
+
+describe("결과 화면 계약서 검토 버튼 줄 (SCRUM-253)", () => {
+  it("휴대폰 폭에서는 위아래로 쌓고 버튼 글자를 꺾지 않는다", () => {
+    const markup = renderReport(false);
+    const row = markup.match(/<div class="([^"]*)"><button[^>]*>(?:(?!<\/button>).)*체크리스트/)?.[1] ?? "";
+
+    expect(row).toContain("flex-col");
+    expect(row).toContain("sm:flex-row");
+    const contractButton =
+      markup.match(/<button[^>]*class="([^"]*)"[^>]*>(?:(?!<\/button>).)*임대차 계약서 검토하기/)?.[1] ?? "";
+    expect(contractButton).toContain("whitespace-nowrap");
+  });
+});
