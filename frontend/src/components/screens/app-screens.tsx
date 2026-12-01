@@ -40,6 +40,7 @@ import {
   opensSummary,
   type EntryDraft,
 } from "@/lib/entry-draft";
+import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
@@ -84,6 +85,8 @@ export function ExploreScreen() {
   // `지도에서 선택`으로 조건을 비운 뒤에도 보던 동의 지도를 그대로 둔다
   const [viewNeighborhood, setViewNeighborhood] = useState<Neighborhood | null>(null);
   const layers = mapLayers({ applied: applied !== null, analyzed });
+  // 앱: 분석 결과를 그릴 자리. 하단 분석창이 결과 화면으로 넘어가 있을 때만 있다 (SCRUM-238 비교안)
+  const [resultSlot, setResultSlot] = useState<HTMLElement | null>(null);
   // 지도는 반영한 동을 그린다. 반영 전이면 보던 동(없으면 기본 동)의 바탕 지도만 보인다
   const shownNeighborhood = applied?.neighborhood ?? viewNeighborhood ?? s.neighborhood;
 
@@ -208,6 +211,29 @@ export function ExploreScreen() {
     };
   }, []);
 
+  /** 관심 상권·업종·반경을 처음 상태로 되돌리고 핀·반경·매장·요약을 지운다. 조건 패널도 새로 그린다 */
+  function resetAll() {
+    // 아직 오지 않은 A04 응답이 초기화한 지도에 다시 핀을 꽂지 않게 한다
+    regionRequest.current += 1;
+    s.clearSelection();
+    setEdited(null);
+    setAnalyzed(false);
+    setPicking(false);
+    setTouched({ category: false, radius: false });
+    setViewNeighborhood(null);
+    setPanelKey((n) => n + 1);
+  }
+
+  // 앱 하단 탭 `홈`·위 왼쪽 로고: 조건은 두고 열린 분석창만 접어 지도 처음 화면을 보여 준다 (SCRUM-238)
+  useEffect(() => {
+    const onHome = () => {
+      setPicking(false);
+      setCollapseKey((n) => n + 1);
+    };
+    window.addEventListener(MAP_HOME_EVENT, onHome);
+    return () => window.removeEventListener(MAP_HOME_EVENT, onHome);
+  }, []);
+
   /** 지도 오른쪽 아래 GPS 버튼. 지금 업종·반경은 두고 관심 상권만 현재 위치로 바꾼다 */
   function locateOnMap() {
     setLocating(true);
@@ -221,7 +247,9 @@ export function ExploreScreen() {
   }
 
   return (
-    <main className="relative flex-1">
+    // 앱(웹뷰)에서는 지도가 화면 전체를 채운다 (SCRUM-238).
+    // group/explore: 분석창을 펼친 동안 현위치 버튼을 숨기는 데 쓴다
+    <main className="group/explore relative flex-1 app:fixed app:inset-x-0 app:top-0 app:bottom-0">
       <ExploreMapView
         neighborhood={shownNeighborhood}
         category={s.category}
@@ -232,17 +260,7 @@ export function ExploreScreen() {
         onMovePin={onMapClick}
         // 지도를 길게 누르면 언제든 그 자리를 관심 상권으로 고른다 (specs/area-map R2)
         onLongPress={pickOnMap}
-        onReset={() => {
-          // 아직 오지 않은 A04 응답이 초기화한 지도에 다시 핀을 꽂지 않게 한다
-          regionRequest.current += 1;
-          s.clearSelection();
-          setEdited(null);
-          setAnalyzed(false);
-          setPicking(false);
-          setTouched({ category: false, radius: false });
-          setViewNeighborhood(null);
-          setPanelKey((n) => n + 1);
-        }}
+        onReset={resetAll}
         radiusStats={s.radiusStats}
         layers={layers}
         pinMovable={picking || layers.stores}
@@ -267,6 +285,7 @@ export function ExploreScreen() {
         summaryFoldKey={summaryFoldKey}
         // 요약 창을 펼치면 조건 패널을 접어 겹치지 않게 한다
         onSummaryExpand={() => setCollapseKey((n) => n + 1)}
+        resultSlot={resultSlot}
       />
       <EntryModal
         key={panelKey}
@@ -286,6 +305,12 @@ export function ExploreScreen() {
         collapseKey={collapseKey}
         // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
         onExpand={() => setSummaryFoldKey((n) => n + 1)}
+        // 앱에서는 초기화를 펼친 조건 카드 안에 둔다 (SCRUM-238)
+        onReset={resetAll}
+        // 앱: 분석하기를 누르면 같은 창이 오른쪽으로 넘어가며 분석 결과를 보여 준다 (SCRUM-238 비교안)
+        resultsKey={summaryKey}
+        hasResults={layers.summary}
+        resultSlotRef={setResultSlot}
       />
     </main>
   );

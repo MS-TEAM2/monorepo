@@ -31,6 +31,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
  */
 export const HEADER_NAV_ITEMS: readonly NavItem[] = NAV_ITEMS.filter((item) => item.href !== "/about-data");
 
+/**
+ * 앱(웹뷰) 사이드바 메뉴에 보이는 메뉴인지. 지도·진단·계약서·체크리스트·지원정책이다.
+ * 데이터·한계(S11)는 앱에서 뺀다 (SCRUM-238). 앱 하단 탭(지도·진단·홈·계약서·MY)은 bottom-tab-bar 가 따로 정한다.
+ */
+export function isAppTab(item: NavItem): boolean {
+  return item.href !== "/about-data";
+}
+
 /** 현재 경로가 메뉴 경로이거나 그 하위 경로면 활성. 끝 슬래시는 무시한다. */
 export function isNavActive(pathname: string, href: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;

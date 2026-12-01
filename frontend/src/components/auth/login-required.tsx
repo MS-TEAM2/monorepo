@@ -102,7 +102,7 @@ export function LoginRequiredProvider({ children }: { children: ReactNode }) {
             </SheetDescription>
           </SheetHeader>
           {/* safe-bottom 은 데스크톱에서 0 이라 아래 여백을 지운다. 기본 여백과 안전 영역 중 큰 값을 쓴다 */}
-          <div className="px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="px-5 pb-[max(1.5rem,var(--safe-bottom))]">
             <LoginPanel onDone={() => setSheet(null)} />
           </div>
         </SheetContent>

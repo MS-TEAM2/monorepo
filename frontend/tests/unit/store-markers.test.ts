@@ -75,6 +75,19 @@ describe("확대 단계별 매장 마커 (SCRUM-106)", () => {
     expect(clusterBubbleHtml(448, true)).toContain("size-14");
   });
 
+  it("앱에서는 묶음 원을 28·32·36px 로 줄이고 반경 밖은 한 단계 작게 그린다 (SCRUM-238)", () => {
+    expect(clusterBubbleHtml(7, true)).toContain("app:size-7");
+    expect(clusterBubbleHtml(42, true)).toContain("app:size-8");
+    expect(clusterBubbleHtml(50, true)).toContain("app:size-9");
+    expect(clusterBubbleHtml(7, false)).toContain("app:size-6");
+  });
+
+  it("앱에서는 묶음 칸을 더 크게 잡아 원이 덜 쪼개진다 (SCRUM-238)", () => {
+    for (const zoom of [13, 15, 17, 18]) {
+      expect(clusterCellForZoom(zoom, true)).toBeGreaterThan(clusterCellForZoom(zoom));
+    }
+  });
+
   it("반경 안 묶음은 시안 주황, 밖은 흐린 색이다", () => {
     expect(clusterBubbleHtml(3, true)).toContain("bg-brand-light");
     expect(clusterBubbleHtml(3, false)).toContain("bg-map-store-out");

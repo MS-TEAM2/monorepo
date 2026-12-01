@@ -8,8 +8,17 @@ import { clusterPoints, type ScreenPoint } from "@/lib/cluster";
 /** 이 확대 수준부터 혼자 있는 매장을 상호명 말풍선으로 보여 준다 */
 export const LABEL_ZOOM = 18;
 
-/** 확대 수준별 묶음 칸 크기(px). 멀리 볼수록 크게 묶는다 */
-export function clusterCellForZoom(zoom: number): number {
+/**
+ * 확대 수준별 묶음 칸 크기(px). 멀리 볼수록 크게 묶는다.
+ * 앱은 화면이 좁아 묶음 원이 겹치므로 칸을 더 크게 잡아 한두 개로 합친다 (SCRUM-238).
+ */
+export function clusterCellForZoom(zoom: number, app = false): number {
+  if (app) {
+    if (zoom <= 14) return 144;
+    if (zoom <= 16) return 120;
+    if (zoom < LABEL_ZOOM) return 96;
+    return 72;
+  }
   if (zoom <= 14) return 96;
   if (zoom <= 16) return 80;
   if (zoom < LABEL_ZOOM) return 64;
@@ -33,8 +42,9 @@ export function labelRect(x: number, y: number, name: string): Rect {
   return { left: x - width / 2, top: y - 42, right: x + width / 2, bottom: y };
 }
 
-function bubbleRect(x: number, y: number, count: number): Rect {
-  const half = (count >= 100 ? 56 : count >= 10 ? 44 : 36) / 2 + 4;
+function bubbleRect(x: number, y: number, count: number, app: boolean): Rect {
+  const size = app ? (count >= 50 ? 36 : count >= 10 ? 32 : 28) : count >= 100 ? 56 : count >= 10 ? 44 : 36;
+  const half = size / 2 + 4;
   return { left: x - half, top: y - half, right: x + half, bottom: y + half };
 }
 
@@ -55,8 +65,9 @@ export function planStoreMarkers<T>(
   zoom: number,
   nameOf: (item: T) => string,
   first: (item: T) => boolean = () => false,
+  app = false,
 ): MarkerPlan<T>[] {
-  const cell = clusterCellForZoom(zoom);
+  const cell = clusterCellForZoom(zoom, app);
   const plans: MarkerPlan<T>[] = [];
   const taken: Rect[] = [];
   const singles: { group: MarkerGroup; x: number; y: number; item: T }[] = [];
@@ -72,7 +83,7 @@ export function planStoreMarkers<T>(
         continue;
       }
       plans.push({ kind: "cluster", group, x: cluster.x, y: cluster.y, items: cluster.items });
-      taken.push(bubbleRect(cluster.x, cluster.y, cluster.items.length));
+      taken.push(bubbleRect(cluster.x, cluster.y, cluster.items.length, app));
     }
   }
 
@@ -101,9 +112,24 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-/** 점포 수 묶음 원. 수가 많을수록 크게, 반경 밖은 흐리게 */
+/**
+ * 점포 수 묶음 원. 수가 많을수록 크게, 반경 밖은 흐리게.
+ * 앱에서는 작게 그린다: 반경 안 28·32·36px(1~9·10~49·50개 이상), 반경 밖은 한 단계 작게. 색은 웹과 같다 (SCRUM-238).
+ */
 export function clusterBubbleHtml(count: number, inside: boolean): string {
-  const size = count >= 100 ? "size-14 text-[15px]" : count >= 10 ? "size-11 text-sm" : "size-9 text-[13px]";
+  const webSize = count >= 100 ? "size-14 text-[15px]" : count >= 10 ? "size-11 text-sm" : "size-9 text-[13px]";
+  const appSize = inside
+    ? count >= 50
+      ? "app:size-9 app:text-[13px]"
+      : count >= 10
+        ? "app:size-8 app:text-[13px]"
+        : "app:size-7 app:text-xs"
+    : count >= 50
+      ? "app:size-7 app:text-xs"
+      : count >= 10
+        ? "app:size-[26px] app:text-xs"
+        : "app:size-6 app:text-[11px]";
+  const size = `${webSize} ${appSize}`;
   const tone = inside
     ? "bg-brand-light text-white ring-4 ring-brand-light/25"
     : "bg-map-store-out text-white opacity-80 ring-4 ring-map-store-out/25";

@@ -32,6 +32,27 @@ test("앱에 요청을 보내고 앱의 응답으로 끝난다", async () => {
   await expect(callApp("share", { message: "a" })).resolves.toEqual({ shared: true });
 });
 
+test("http 로 연 개발 서버처럼 randomUUID 가 없어도 요청마다 다른 ID 로 보낸다", async () => {
+  const ids: string[] = [];
+  const fakeWindow: Record<string, unknown> = {};
+  fakeWindow.ReactNativeWebView = {
+    postMessage(raw: string) {
+      const message = parseWebToAppMessage(raw);
+      if (!message) return;
+      ids.push(message.id);
+      queueMicrotask(() =>
+        (fakeWindow.__axBridgeReceive as (m: unknown) => void)({ id: message.id, ok: true, result: { shared: true } }),
+      );
+    },
+  };
+  vi.stubGlobal("window", fakeWindow);
+  vi.stubGlobal("crypto", {});
+
+  await Promise.all([callApp("share", { message: "a" }), callApp("share", { message: "b" })]);
+
+  expect(new Set(ids).size).toBe(2);
+});
+
 test("브리지 v2는 제한된 로그인 브라우저 요청을 검증한다", () => {
   expect(BRIDGE_VERSION).toBe(2);
   expect(

@@ -86,7 +86,7 @@ describe("분석기록 저장 (이 브라우저)", () => {
   });
 });
 
-describe("분석기록 화면", () => {
+describe("마이페이지 화면", () => {
   const markup = () => renderToStaticMarkup(createElement(StartupProvider, null, createElement(MyReportScreen)));
 
   it("진단·계약서 목록을 위에, 데이터 삭제·계정·개인정보 처리를 아래에 둔다", () => {
@@ -100,7 +100,8 @@ describe("분석기록 화면", () => {
 
   it("데이터 출처나 한계는 보여 주지 않고 예시 기록에는 표시를 붙인다", () => {
     const html = markup();
-    expect(html).toContain("내 분석기록");
+    expect(html).toContain("마이페이지");
+    expect(html).not.toContain("분석기록");
     expect(html).not.toContain("MY 리포트");
     expect(html).toContain("예시 데이터");
     expect(html).not.toContain("데이터 출처");

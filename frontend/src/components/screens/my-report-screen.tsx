@@ -1,6 +1,7 @@
 "use client";
 
-import { Calculator, ChevronRight, FileText } from "lucide-react";
+import { Calculator, ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AccountSection } from "@/components/about-data/account-section";
@@ -24,6 +25,7 @@ import {
   type ContractStatus,
   type MyReports,
 } from "@/lib/my-report";
+import { formatRecordTime, MY_REPORT_PATHS, previewRecords } from "@/lib/my-report-view";
 import { cn } from "@/lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,11 +39,6 @@ const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: string }> =
 
 function categoryLabel(id: string): string {
   return CATEGORIES.find((category) => category.id === id)?.label ?? id;
-}
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function daysLeft(expiresAt: string, now: Date): number {
@@ -62,12 +59,15 @@ function ReportSection({
   icon,
   title,
   count,
+  moreHref,
   children,
 }: {
   id: string;
   icon: ReactNode;
   title: string;
   count: number;
+  /** 최신 몇 개만 보여 줄 때 전체 보기 페이지 주소 (SCRUM-248) */
+  moreHref?: string;
   children: ReactNode;
 }) {
   return (
@@ -80,6 +80,15 @@ function ReportSection({
         <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-ink-600 tabular-nums">
           {count}건
         </span>
+        {moreHref && (
+          <Link
+            href={moreHref}
+            className="-mr-2 ml-auto inline-flex min-h-11 items-center gap-0.5 rounded-xl px-2 text-sm font-bold text-ink-600 hover:text-primary"
+          >
+            전체 보기
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Link>
+        )}
       </div>
       {children}
     </section>
@@ -118,18 +127,95 @@ function RecordButton({ label, onOpen, children }: { label: string; onOpen: () =
 function RecordMeta({ createdAt, expiresAt, now }: { createdAt: string; expiresAt: string; now: Date }) {
   return (
     <p className="mt-1 text-xs text-ink-400 tabular-nums">
-      {formatDate(createdAt)} · {daysLeft(expiresAt, now)}일 뒤 삭제
+      {formatRecordTime(createdAt)} · {daysLeft(expiresAt, now)}일 뒤 삭제
     </p>
   );
 }
 
-/**
- * S09 분석기록. 헤더 `내 계정` 메뉴로 들어온다(로그인 필요).
- * 위에는 창업 진단·계약서 검토 기록을, 아래에는 내 데이터 모두 삭제, 로그아웃·회원 탈퇴, 개인정보 처리를 둔다.
- * 기록은 A10·A32 를 붙이기 전까지 이 브라우저 기록과 예시 기록이다 (lib/my-report).
- * 진단·계약서를 자동으로 보관하는 동작은 다른 담당이 맡는다. 이 화면은 보관된 기록을 보여 주기만 한다.
- */
-export function MyReportScreen() {
+type DiagnosisItem = MyReports["diagnoses"][number];
+type ContractItem = MyReports["contracts"][number];
+
+function DiagnosisList({
+  items,
+  now,
+  onOpen,
+}: {
+  items: readonly DiagnosisItem[];
+  now: Date;
+  onOpen: (item: DiagnosisItem) => void;
+}) {
+  return (
+    <ul className="space-y-2">
+      {items.map((item) => (
+        <li key={item.id}>
+          <RecordButton
+            label={`${item.dong_name} ${categoryLabel(item.category_id)} 진단 결과 보기`}
+            onOpen={() => onOpen(item)}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-bold text-foreground">
+                {item.dong_name} · {categoryLabel(item.category_id)}
+              </p>
+              <span className="flex shrink-0 items-center gap-1">
+                {item.sample && <SampleDataBadge />}
+                <ChevronRight className="size-4 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-sm text-ink-500">{item.address}</p>
+            <RecordMeta createdAt={item.created_at} expiresAt={item.expires_at} now={now} />
+          </RecordButton>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ContractList({
+  items,
+  now,
+  onOpen,
+}: {
+  items: readonly ContractItem[];
+  now: Date;
+  onOpen: (item: ContractItem) => void;
+}) {
+  return (
+    <ul className="space-y-2">
+      {items.map((item) => {
+        const status = CONTRACT_STATUS[item.status];
+        return (
+          <li key={item.id}>
+            <RecordButton label="계약서 검토 결과 보기" onOpen={() => onOpen(item)}>
+              {/* 진단 항목과 같은 글자 크기: 제목(굵게) → 보조(작게) → 날짜(더 작게) */}
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-bold text-foreground">
+                  임대차 계약서
+                  {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
+                </p>
+                <span className="flex shrink-0 items-center gap-1">
+                  {item.sample && <SampleDataBadge />}
+                  <ChevronRight className="size-4 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-ink-500">
+                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-bold", status.tone)}>
+                  {status.label}
+                </span>
+                <span className="truncate">
+                  {item.diagnosis ? item.diagnosis.address : "진단과 연결하지 않은 계약서"}
+                </span>
+              </p>
+              <RecordMeta createdAt={item.created_at} expiresAt={item.expires_at} now={now} />
+            </RecordButton>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 마이페이지와 전체 보기 페이지가 함께 쓰는 기록과 동작. 기록은 이 브라우저 기록 + 예시 기록이다 (lib/my-report) */
+function useMyReports() {
   const { navigate } = useRequireLogin();
   const { resetAll, openDiagnosis, openContract, startNewDiagnosis, startNewContract } = useStartup();
   const [now] = useState(() => new Date());
@@ -139,21 +225,49 @@ export function MyReportScreen() {
     () => null,
   );
   const reports = useMemo(() => withSamples(parseMyReports(raw, now), now), [raw, now]);
+  return {
+    now,
+    reports,
+    resetAll,
+    // 새로 진단·검토는 이전 입력 없이 각 기능의 첫 단계부터 시작한다 (SCRUM-208)
+    newDiagnosis: () => {
+      startNewDiagnosis();
+      navigate(SCREEN_PATHS.diagnose);
+    },
+    newContract: () => {
+      startNewContract();
+      navigate(SCREEN_PATHS.contract);
+    },
+    openDiagnosisItem: (item: DiagnosisItem) => {
+      openDiagnosis(diagnosisSnapshotFor(item));
+      navigate(SCREEN_PATHS.report);
+    },
+    openContractItem: (item: ContractItem) => {
+      openContract(contractSnapshotFor(item, reports));
+      navigate(SCREEN_PATHS.contract);
+    },
+  };
+}
 
-  // 새로 진단·검토는 이전 입력 없이 각 기능의 첫 단계부터 시작한다 (SCRUM-208)
-  const newDiagnosis = () => {
-    startNewDiagnosis();
-    navigate(SCREEN_PATHS.diagnose);
-  };
-  const newContract = () => {
-    startNewContract();
-    navigate(SCREEN_PATHS.contract);
-  };
+const NEW_BUTTON =
+  "flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary";
+
+/**
+ * S09 마이페이지. 헤더 계정 아이콘 메뉴로 들어온다(로그인 필요).
+ * 위에는 창업 진단·계약서 검토 기록을 묶음마다 최신 3개씩, 아래에는 내 데이터 모두 삭제, 로그아웃·회원 탈퇴, 개인정보 처리를 둔다.
+ * 3개보다 많으면 `전체 보기`로 전체 목록 페이지에 간다 (SCRUM-248).
+ * 기록은 A10·A32 를 붙이기 전까지 이 브라우저 기록과 예시 기록이다 (lib/my-report, SCRUM-249).
+ * 진단·계약서를 자동으로 보관하는 동작은 다른 담당이 맡는다. 이 화면은 보관된 기록을 보여 주기만 한다.
+ */
+export function MyReportScreen() {
+  const { now, reports, resetAll, newDiagnosis, newContract, openDiagnosisItem, openContractItem } = useMyReports();
+  const diagnoses = previewRecords(reports.diagnoses);
+  const contracts = previewRecords(reports.contracts);
 
   return (
     <PageShell>
       <div className="mx-auto w-full max-w-4xl space-y-5">
-        <PageIntro title="내 분석기록" description="창업 진단과 계약서 검토 결과를 30일 동안 모아 봐요." />
+        <PageIntro title="마이페이지" description="창업 진단과 계약서 검토 결과를 30일 동안 모아 봐요." />
 
         <div className="grid gap-4 lg:grid-cols-2">
           <ReportSection
@@ -161,41 +275,14 @@ export function MyReportScreen() {
             icon={<Calculator className="size-5" aria-hidden="true" />}
             title="창업 진단"
             count={reports.diagnoses.length}
+            moreHref={diagnoses.hasMore ? MY_REPORT_PATHS.diagnoses : undefined}
           >
             {reports.diagnoses.length === 0 ? (
               <EmptyState message="아직 진단한 기록이 없어요." action="창업 진단하러 가기" onAction={newDiagnosis} />
             ) : (
-              <ul className="space-y-2">
-                {reports.diagnoses.map((item) => (
-                  <li key={item.id}>
-                    <RecordButton
-                      label={`${item.dong_name} ${categoryLabel(item.category_id)} 진단 결과 보기`}
-                      onOpen={() => {
-                        openDiagnosis(diagnosisSnapshotFor(item));
-                        navigate(SCREEN_PATHS.report);
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-bold text-foreground">
-                          {item.dong_name} · {categoryLabel(item.category_id)}
-                        </p>
-                        <span className="flex shrink-0 items-center gap-1">
-                          {item.sample && <SampleDataBadge />}
-                          <ChevronRight className="size-4 text-ink-400 group-hover:text-primary" aria-hidden="true" />
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-sm text-ink-500">{item.address}</p>
-                      <RecordMeta createdAt={item.created_at} expiresAt={item.expires_at} now={now} />
-                    </RecordButton>
-                  </li>
-                ))}
-              </ul>
+              <DiagnosisList items={diagnoses.shown} now={now} onOpen={openDiagnosisItem} />
             )}
-            <button
-              type="button"
-              onClick={newDiagnosis}
-              className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
-            >
+            <button type="button" onClick={newDiagnosis} className={NEW_BUTTON}>
               새로 진단하기
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -206,53 +293,14 @@ export function MyReportScreen() {
             icon={<FileText className="size-5" aria-hidden="true" />}
             title="계약서 검토"
             count={reports.contracts.length}
+            moreHref={contracts.hasMore ? MY_REPORT_PATHS.contracts : undefined}
           >
             {reports.contracts.length === 0 ? (
               <EmptyState message="아직 검토한 계약서가 없어요." action="계약서 검토하러 가기" onAction={newContract} />
             ) : (
-              <ul className="space-y-2">
-                {reports.contracts.map((item) => {
-                  const status = CONTRACT_STATUS[item.status];
-                  return (
-                    <li key={item.id}>
-                      <RecordButton
-                        label="계약서 검토 결과 보기"
-                        onOpen={() => {
-                          openContract(contractSnapshotFor(item, reports));
-                          navigate(SCREEN_PATHS.contract);
-                        }}
-                      >
-                        {/* 진단 항목과 같은 글자 크기: 제목(굵게) → 보조(작게) → 날짜(더 작게) */}
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="font-bold text-foreground">
-                            임대차 계약서
-                            {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
-                          </p>
-                          <span className="flex shrink-0 items-center gap-1">
-                            {item.sample && <SampleDataBadge />}
-                            <ChevronRight className="size-4 text-ink-400 group-hover:text-primary" aria-hidden="true" />
-                          </span>
-                        </div>
-                        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-ink-500">
-                          <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-bold", status.tone)}>
-                            {status.label}
-                          </span>
-                          <span className="truncate">
-                            {item.diagnosis ? item.diagnosis.address : "진단과 연결하지 않은 계약서"}
-                          </span>
-                        </p>
-                        <RecordMeta createdAt={item.created_at} expiresAt={item.expires_at} now={now} />
-                      </RecordButton>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ContractList items={contracts.shown} now={now} onOpen={openContractItem} />
             )}
-            <button
-              type="button"
-              onClick={newContract}
-              className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
-            >
+            <button type="button" onClick={newContract} className={NEW_BUTTON}>
               새 계약서 검토하기
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -282,6 +330,51 @@ export function MyReportScreen() {
             </ul>
           </section>
         </div>
+      </div>
+    </PageShell>
+  );
+}
+
+/** 마이페이지의 창업 진단·계약서 검토 전체 목록 (SCRUM-248). 헤더는 그대로 두고 위에 마이페이지로 돌아가는 링크를 둔다 */
+export function MyReportAllScreen({ kind }: { kind: "diagnoses" | "contracts" }) {
+  const { now, reports, newDiagnosis, newContract, openDiagnosisItem, openContractItem } = useMyReports();
+  const isDiagnoses = kind === "diagnoses";
+  const count = isDiagnoses ? reports.diagnoses.length : reports.contracts.length;
+
+  return (
+    <PageShell>
+      <div className="mx-auto w-full max-w-xl space-y-4">
+        <Link
+          href={MY_REPORT_PATHS.home}
+          className="-ml-2 inline-flex min-h-11 items-center gap-0.5 rounded-xl px-2 text-sm font-bold text-ink-600 hover:text-primary"
+        >
+          <ChevronLeft className="size-4" aria-hidden="true" />
+          마이페이지
+        </Link>
+        <ReportSection
+          id="my-all"
+          icon={
+            isDiagnoses ? (
+              <Calculator className="size-5" aria-hidden="true" />
+            ) : (
+              <FileText className="size-5" aria-hidden="true" />
+            )
+          }
+          title={isDiagnoses ? "창업 진단 전체" : "계약서 검토 전체"}
+          count={count}
+        >
+          {count === 0 ? (
+            isDiagnoses ? (
+              <EmptyState message="아직 진단한 기록이 없어요." action="창업 진단하러 가기" onAction={newDiagnosis} />
+            ) : (
+              <EmptyState message="아직 검토한 계약서가 없어요." action="계약서 검토하러 가기" onAction={newContract} />
+            )
+          ) : isDiagnoses ? (
+            <DiagnosisList items={reports.diagnoses} now={now} onOpen={openDiagnosisItem} />
+          ) : (
+            <ContractList items={reports.contracts} now={now} onOpen={openContractItem} />
+          )}
+        </ReportSection>
       </div>
     </PageShell>
   );
