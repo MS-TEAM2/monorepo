@@ -1,9 +1,15 @@
-import type { ContractApplication, ContractApplyRequest, ContractDetail } from "@/lib/api/contracts";
+import type {
+  ContractApplication,
+  ContractApplyRequest,
+  ContractDetail,
+  ContractList,
+  ContractListItem,
+} from "@/lib/api/contracts";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock, isDiagnosisMockMode } from "@/lib/api/mock";
 import type { components } from "@/lib/api/schema";
 import { planApplication, type ConfirmedValue } from "@/lib/mock/contract-apply";
-import { resetSampleProgress, sampleProgressDetail } from "@/lib/mock/contract-progress";
+import { resetSampleProgress, SAMPLE_PROGRESS_IDS, sampleProgressDetail } from "@/lib/mock/contract-progress";
 import { findSampleDiagnosis, SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
 
@@ -17,6 +23,14 @@ defineMock("POST", "/api/v1/contracts", ({ authenticated }) => {
 export const SAMPLE_CONTRACT_ID = "00000000-0000-4000-8000-000000000004";
 /** 진단에 연결하지 않은 예시 계약. S08 에서 비교를 숨기는 화면을 확인한다 */
 export const SAMPLE_UNLINKED_CONTRACT_ID = "00000000-0000-4000-8000-000000000005";
+
+/** 예시 기록 목록(A32)의 계약. 최근순이고, 열면 A16 예시가 같은 상태와 날짜를 돌려준다 (SCRUM-197) */
+const SAMPLE_RECORDS = [
+  { id: SAMPLE_PROGRESS_IDS.stuck, created_at: "2026-11-30T09:00:00Z", expires_at: "2026-12-30T09:00:00Z" },
+  { id: SAMPLE_CONTRACT_ID, created_at: "2026-11-30T00:00:00Z", expires_at: "2026-12-30T00:00:00Z" },
+  { id: SAMPLE_UNLINKED_CONTRACT_ID, created_at: "2026-11-29T00:00:00Z", expires_at: "2026-12-29T00:00:00Z" },
+  { id: SAMPLE_PROGRESS_IDS.alreadyFailed, created_at: "2026-11-28T00:00:00Z", expires_at: "2026-12-28T00:00:00Z" },
+] as const;
 
 type ContractTerm = components["schemas"]["ContractTerm"];
 
@@ -149,7 +163,9 @@ function findContract(authenticated: boolean, path: string): ContractDetail {
   const id = path.split("/")[4] ?? "";
   const stored = saved.get(id);
   if (stored) return stored;
-  const sample = sampleContractDetail();
+  const record = SAMPLE_RECORDS.find((item) => item.id === id);
+  const base = sampleContractDetail();
+  const sample = record ? { ...base, created_at: record.created_at, expires_at: record.expires_at } : base;
   const progress = sampleProgressDetail(id, sample);
   if (progress) return progress;
   if (id !== SAMPLE_CONTRACT_ID && id !== SAMPLE_UNLINKED_CONTRACT_ID) {
@@ -157,6 +173,39 @@ function findContract(authenticated: boolean, path: string): ContractDetail {
   }
   return id === SAMPLE_CONTRACT_ID ? sample : { ...sample, id, diagnosis_id: null };
 }
+
+/** A32 항목의 연결한 진단. 진단이 실제 서버면 예시에서 주소·업종을 알 수 없는 ID 가 올 수 있다 */
+function listDiagnosis(diagnosisId: string | null): ContractListItem["diagnosis"] {
+  if (diagnosisId === null) return null;
+  const found = findSampleDiagnosis(diagnosisId);
+  if (found) return { id: found.id, address: found.address, category_id: found.category_id };
+  return isDiagnosisMockMode()
+    ? null
+    : { id: diagnosisId, address: "연결한 진단 (주소는 예시에 없어요)", category_id: "" };
+}
+
+// A32: 예시 계약의 지금 상태를 최근순으로 준다. A17·A33 으로 바꾼 것도 반영한다.
+// 커서는 예시에서만 쓰는 건너뛸 개수다
+defineMock("GET", "/api/v1/contracts", ({ authenticated, query }): ContractList => {
+  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  const limit = Number(query.get("limit") ?? 20);
+  const start = Number(query.get("cursor") ?? 0);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(start) || start < 0) {
+    throw new ApiError("validation", 422, "validation_error");
+  }
+  const items = SAMPLE_RECORDS.slice(start, start + limit).map(({ id }): ContractListItem => {
+    const detail = findContract(authenticated, `/api/v1/contracts/${id}`);
+    return {
+      id: detail.id,
+      status: detail.status,
+      diagnosis: listDiagnosis(detail.diagnosis_id),
+      created_at: detail.created_at,
+      expires_at: detail.expires_at,
+    };
+  });
+  const end = start + limit;
+  return { items, next_cursor: end < SAMPLE_RECORDS.length ? String(end) : null };
+});
 
 // A16
 defineMock("GET", "/api/v1/contracts/{id}", ({ authenticated, path }) => findContract(authenticated, path));

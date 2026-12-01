@@ -92,9 +92,9 @@ export function contractHref(diagnosisId: string | null): string {
   return withQuery("/contract", { diagnosis: diagnosisId });
 }
 
-export function parseContractQuery(query: QueryInput): { diagnosisId: string } | null {
-  const diagnosisId = readId(query, "diagnosis");
-  return diagnosisId ? { diagnosisId } : null;
+/** diagnosis 는 선택값이다. 없거나 형식이 틀리면 null 이고 연결 없이 시작한다 */
+export function parseContractQuery(query: QueryInput): { diagnosisId: string | null } {
+  return { diagnosisId: readId(query, "diagnosis") };
 }
 
 // S06 → S07 → S08: id (계약 ID)

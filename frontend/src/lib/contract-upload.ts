@@ -119,13 +119,11 @@ export type UploadFailure =
   | { kind: "example" }
   /** 404: 연결하려던 진단이 없다 */
   | { kind: "diagnosis_not_found" }
+  /** 409 contract_processing: 목록(A32)에서 분석 중인 계약을 찾아 안내한다 */
+  | { kind: "processing" }
   | { kind: "message"; title: string; description: string };
 
 const CODE_COPY: Record<string, { title: string; description: string }> = {
-  contract_processing: {
-    title: "이미 분석 중인 계약서가 있어요",
-    description: "분석이 끝난 뒤 다시 올려 주세요.",
-  },
   file_too_large: { title: "파일이 너무 커요", description: "파일당 10MB, 합계 20MB 이하로 줄여 주세요." },
   unsupported_file: { title: "올릴 수 없는 형식이에요", description: "JPG, PNG, PDF 파일인지 확인해 주세요." },
   too_many_pages: { title: "쪽수가 너무 많아요", description: `모두 합쳐 ${MAX_PAGES}쪽까지 올릴 수 있어요.` },
@@ -142,6 +140,7 @@ export function uploadFailure(error: unknown, { linked }: { linked: boolean }): 
   if (error instanceof ApiError) {
     if (error.status === 503) return { kind: "example" };
     if (error.status === 404 && linked) return { kind: "diagnosis_not_found" };
+    if (error.code === "contract_processing") return { kind: "processing" };
     const copy = error.code ? CODE_COPY[error.code] : undefined;
     if (copy) return { kind: "message", ...copy };
     if (error.status === 429) return { kind: "message", ...CODE_COPY.rate_limited! };

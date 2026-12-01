@@ -10,6 +10,18 @@ export type ContractAccepted = components["schemas"]["ContractAcceptedResponse"]
 export const createContract = (form: FormData) =>
   apiRequest<ContractAccepted>("/api/v1/contracts", { method: "POST", body: form });
 
+/**
+ * A32 GET /api/v1/contracts. 로그인 필요. 진단 연결과 관계없이 내 계약을 최근순으로 준다(취소 중·만료 제외).
+ */
+export type ContractList = components["schemas"]["ContractListResponse"];
+export type ContractListItem = components["schemas"]["ContractListItem"];
+
+export const listContracts = (options: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) =>
+  apiRequest<ContractList>("/api/v1/contracts", {
+    query: { limit: options.limit, cursor: options.cursor },
+    signal,
+  });
+
 /** A16 GET /api/v1/contracts/{contract_id}. 로그인 필요. 없거나 만료·다른 사용자의 계약은 404 */
 export type ContractDetail = components["schemas"]["ContractDetailResponse"];
 

@@ -21,6 +21,13 @@ export function previewRecords<T>(
   return { shown: items.slice(0, limit), hasMore: items.length > limit };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 삭제까지 남은 날수. 지났으면 0 */
+export function daysLeft(expiresAt: string, now: Date): number {
+  return Math.max(0, Math.ceil((Date.parse(expiresAt) - now.getTime()) / DAY_MS));
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** 기록 시각. 보는 기기의 시간대로 `2026.11.30 14:05` */

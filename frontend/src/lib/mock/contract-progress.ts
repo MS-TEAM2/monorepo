@@ -23,6 +23,8 @@ export const SAMPLE_PROGRESS_IDS = {
   service_unavailable: sampleId("115"),
   timeout: sampleId("116"),
   notDeleted: sampleId("117"),
+  /** 기록 목록(A32)에서 열면 바로 실패 상태다 (SCRUM-197) */
+  alreadyFailed: sampleId("118"),
   stuck: sampleId("121"),
   shortOutage: sampleId("131"),
   longOutage: sampleId("132"),
@@ -47,6 +49,7 @@ const SCENARIOS: Record<string, Scenario> = {
   [SAMPLE_PROGRESS_IDS.service_unavailable]: { steps: 1, error: "service_unavailable" },
   [SAMPLE_PROGRESS_IDS.timeout]: { steps: 1, error: "timeout" },
   [SAMPLE_PROGRESS_IDS.notDeleted]: { steps: 4, error: "service_unavailable", originalDeleted: false },
+  [SAMPLE_PROGRESS_IDS.alreadyFailed]: { steps: 0, error: "unreadable" },
   [SAMPLE_PROGRESS_IDS.stuck]: { steps: null },
   [SAMPLE_PROGRESS_IDS.shortOutage]: { steps: 4, outage: [6_000, 10_000] },
   [SAMPLE_PROGRESS_IDS.longOutage]: { steps: 4, outage: [6_000, 30_000] },

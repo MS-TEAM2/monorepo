@@ -96,6 +96,11 @@ describe("S05 → S06 계약서", () => {
     expect(contractHref(null)).toBe("/contract");
     expect(() => contractHref("")).toThrow();
   });
+
+  it("diagnosis 는 선택값이다. 없거나 형식이 틀리면 연결 없음이다", () => {
+    expect(parseContractQuery(new URLSearchParams())).toEqual({ diagnosisId: null });
+    expect(parseContractQuery(new URLSearchParams({ diagnosis: "<script>" }))).toEqual({ diagnosisId: null });
+  });
 });
 
 describe("S06 → S07 → S08", () => {
