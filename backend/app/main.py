@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from ai_core.predict import load_model, load_survival_model
+from ai_core.predict import load_model
 from app.access_log import AccessLogMiddleware, configure_access_log
 from app.auth.router import router as auth_router
 from app.config import settings
@@ -12,6 +12,7 @@ from app.contracts.router import router as contracts_router
 from app.data_status.router import router as data_status_router
 from app.db import create_engine, create_session_factory
 from app.diagnoses.router import router as diagnoses_router
+from app.diagnoses.service import VerifiedSurvivalModel
 from app.errors import register_error_handlers
 from app.explore.router import router as explore_router
 from app.prediction.router import router as prediction_router
@@ -29,10 +30,15 @@ async def lifespan(app: FastAPI):
     # 모델은 별도 엔드포인트 없이 이 컨테이너 안에서 서빙한다 (상시 과금 방지).
     path = settings.model_path
     app.state.model = load_model(path) if path.exists() else None
-    app.state.survival_model = load_survival_model(settings.survival_model_path)
     engine = create_engine(settings.database_url) if settings.database_url else None
     app.state.session_factory = create_session_factory(engine) if engine else None
     try:
+        # 생존 모델은 등록한 파일일 때만 읽는다. DB를 조회하지 못해도 서버는 시작한다.
+        survival_model = VerifiedSurvivalModel(
+            settings.survival_model_path, app.state.session_factory
+        )
+        await survival_model.check()
+        app.state.survival_model = survival_model
         # 계약서 원본을 지우는 API(A02 등)가 쓴다. Blob 클라이언트는 이벤트 루프에 묶여 여기서 연다.
         async with open_temp_file_store(settings) as store:
             app.state.temp_store = store

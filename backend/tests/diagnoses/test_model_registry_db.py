@@ -347,3 +347,44 @@ def test_registered_model_links_diagnosis_and_data_status(
     assert (status.version, status.method) == (model.version, "logistic")
     assert status.data_until == model.baseline.data_as_of
     assert status.metrics == row["metrics"]
+
+
+@pytest.mark.parametrize("activate", [True, False])
+def test_registered_file_is_used_whether_active_or_not(
+    database_url, inputs, tmp_path, monkeypatch, activate
+):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    assert train(tmp_path, inputs) == 0
+    model_file = tmp_path / "out" / MODEL_FILENAME
+    if activate:
+        assert registry.main(["activate", "--model", str(model_file)]) == 0
+    before = rows(database_url)
+
+    model = run_verified(database_url, model_file)
+
+    assert model.version == before[0]["name"]
+    # 서버는 사용 모델 지정을 바꾸지 않는다.
+    assert rows(database_url) == before
+
+
+def test_unregistered_file_is_not_used_and_rows_stay(database_url, engine, tmp_path):
+    registry.register(engine, entry())
+    registry.activate(engine, "a" * 64)
+    model_file = tmp_path / MODEL_FILENAME
+    model_file.write_bytes(b"not a pickle")  # 로드하면 예외가 난다
+    before = rows(database_url)
+
+    assert run_verified(database_url, model_file) is None
+    assert rows(database_url) == before
+
+
+def run_verified(url: str, model_file: Path):
+    async def go():
+        engine = create_async_engine(url)
+        try:
+            factory = create_session_factory(engine)
+            return await service.VerifiedSurvivalModel(model_file, factory).get()
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
