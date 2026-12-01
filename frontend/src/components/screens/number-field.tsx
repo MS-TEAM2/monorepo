@@ -90,18 +90,13 @@ export function NumberField({
   const hasPresets = !!presets && presets.length > 0;
   // 값을 비우는 버튼. 입력 칸 바로 위 오른쪽에 둔다. 라벨 줄이 기본이고,
   // 추천 값 줄이 있으면 넓은 화면은 그 줄 끝에 둔다(휴대폰 폭은 추천 값이 한 줄을 다 쓰므로 라벨 줄에 남긴다)
-  // 값이 없을 때도 자리는 남겨 두고 숨긴다. 값을 넣는 순간 옆 설명이 줄바꿈되며 칸이 흔들리지 않게 한다
-  const isEmpty = value === "";
+  // 값이 있든 없든 늘 같은 모양으로 보인다 (SCRUM-253). 빈 칸에서 누르면 아무 일도 없다
   const clearButton = (className?: string) => (
     <button
       type="button"
       onClick={() => onChange("")}
-      disabled={isEmpty}
-      aria-hidden={isEmpty || undefined}
-      tabIndex={isEmpty ? -1 : undefined}
       className={cn(
         "-my-2 -mr-2 size-11 shrink-0 items-center justify-center rounded-xl text-ink-400 transition-colors hover:text-brand",
-        isEmpty && "invisible",
         className,
       )}
     >
@@ -134,7 +129,7 @@ export function NumberField({
           </span>
         </label>
         {description && (
-          <p id={descriptionId} className="min-w-0 flex-1 text-xs text-ink-400">
+          <p id={descriptionId} className="ml-1 min-w-0 flex-1 text-xs text-ink-400">
             {description}
           </p>
         )}
