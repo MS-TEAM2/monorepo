@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
+import { AppModeSync } from "@/components/layout/app-mode-sync";
+import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { ConsentGate } from "@/components/auth/consent-gate";
 import { LoginRequiredProvider } from "@/components/auth/login-required";
@@ -9,6 +11,7 @@ import { StartupProvider } from "@/components/screens/startup-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { SiteHeader } from "@/components/ui/site-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { appModeScript } from "@/lib/app-mode";
 import { cn } from "@/lib/utils";
 import { HEADER_NAV_ITEMS } from "@/lib/navigation";
 import "./globals.css";
@@ -38,13 +41,27 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`${pretendard.variable} h-full`}>
+    // 앱이면 첫 화면 전에 data-app 을 붙이므로 서버 HTML 과 속성이 달라도 경고하지 않는다
+    <html lang="ko" className={`${pretendard.variable} h-full`} suppressHydrationWarning>
+      <head>
+        {/* 개발 서버에서는 `?app` 으로 브라우저에서도 앱 화면을 볼 수 있다 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: appModeScript({ preview: process.env.NODE_ENV === "development" }),
+          }}
+        />
+      </head>
       <body className="flex min-h-full flex-col">
+        <AppModeSync />
         <TooltipProvider delayDuration={200}>
           <StartupProvider>
             <LoginRequiredProvider>
               <SiteHeader navigation={HEADER_NAV_ITEMS} />
-              <div className={cn("flex flex-1 flex-col", BOTTOM_TAB_BAR_SPACE)}>
+              <AppSidebar />
+              {/* 앱에서는 헤더 대신 위 왼쪽 메뉴 버튼 자리(가장자리 + 버튼 높이 + 여유)만큼 비운다 */}
+              <div
+                className={cn("flex flex-1 flex-col app:pt-[calc(var(--edge)*2+var(--ctrl-h))]", BOTTOM_TAB_BAR_SPACE)}
+              >
                 <AuthGuard>
                   <ConsentGate>{children}</ConsentGate>
                 </AuthGuard>

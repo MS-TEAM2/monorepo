@@ -36,6 +36,24 @@ export function HeaderLoginButton() {
   );
 }
 
+/** 로그아웃(A29). 헤더 계정 메뉴와 앱 하단 탭의 내 계정 메뉴가 함께 쓴다 */
+export function useLogout() {
+  const startup = useOptionalStartup();
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    setBusy(true);
+    // 보호 화면에 있으면 AuthGuard 가 로그인 화면 대신 상권 지도로 보낸다
+    if (isProtectedPath(window.location.pathname)) markLogoutRedirect();
+    // 서버 확인이 안 돼도 이 기기의 로그인은 끝난다 (A29, S11 과 같은 처리)
+    await logout();
+    startup?.resetAll();
+    setBusy(false);
+  }
+
+  return { busy, logout: run };
+}
+
 /** 마우스가 메뉴 밖으로 나간 뒤 닫기까지 기다리는 시간. 버튼에서 메뉴로 옮겨 가는 동안 닫히지 않게 한다 */
 const HOVER_CLOSE_MS = 150;
 
@@ -48,8 +66,7 @@ export function HeaderAccount() {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
   const session = useSessionStatus();
-  const startup = useOptionalStartup();
-  const [busy, setBusy] = useState(false);
+  const { busy, logout: onLogout } = useLogout();
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<number | null>(null);
   const overTrigger = useRef(false);
@@ -80,16 +97,6 @@ export function HeaderAccount() {
 
   if (!showsHeaderAccount(pathname)) return null;
   if (session !== "logged_in") return <HeaderLoginButton />;
-
-  async function onLogout() {
-    setBusy(true);
-    // 보호 화면에 있으면 AuthGuard 가 로그인 화면 대신 상권 지도로 보낸다
-    if (isProtectedPath(window.location.pathname)) markLogoutRedirect();
-    // 서버 확인이 안 돼도 이 기기의 로그인은 끝난다 (A29, S11 과 같은 처리)
-    await logout();
-    startup?.resetAll();
-    setBusy(false);
-  }
 
   return (
     <DropdownMenu

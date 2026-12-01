@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* 앱(웹뷰) 안에서만 적용하는 스타일. <html data-app> 은 layout 의 앞선 스크립트가 붙인다 (SCRUM-238) */
+@custom-variant app ([data-app] &);
+
 /*
  * 디자인 토큰. 색·모서리·그림자는 여기에서만 정한다 (다크 모드는 범위 밖).
  * 값은 SCRUM-191 화면 시안을 따른다. 컴포넌트에 색을 직접 쓰지 않는다.
@@ -9,6 +12,14 @@
  */
 :root {
   --radius: 1rem;
+
+  /* 앱(웹뷰) 지도 화면의 떠 있는 컨트롤 (SCRUM-238) */
+  --ctrl-h: 44px; /* 버튼·바 높이 통일 */
+  --edge: 16px; /* 화면 가장자리 여백 */
+  --tabbar-h: 3.5rem; /* 떠 있는 하단 탭바 높이 */
+  /* 떠 있는 하단 탭바가 차지하는 아래 공간 (탭바 + 위아래 여백 + 홈 바) */
+  --tabbar-space: calc(var(--tabbar-h) + var(--edge) * 2 + env(safe-area-inset-bottom));
+  /* --radius-ctrl·--radius-card·--shadow-float 은 아래 @theme 에 둔다 (rounded-ctrl·rounded-card·shadow-float) */
 
   --background: #fff7ed;
   --foreground: #291f1b;
@@ -100,10 +111,21 @@
   --google-label: #1f1f1f;
 }
 
+/* 앱(웹뷰) 지도 화면의 떠 있는 컨트롤 (SCRUM-238). :root 변수로도 나간다 */
+@theme {
+  --radius-ctrl: 22px; /* 컨트롤 (= 높이/2, 알약형) */
+  --radius-card: 20px; /* 펼친 카드·시트 */
+  --shadow-float: 0 2px 12px rgba(0, 0, 0, 0.12); /* 떠 있는 요소는 이것 하나만 */
+}
+
 @theme inline {
   --font-sans:
     var(--font-pretendard), "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --spacing-ctrl: var(--ctrl-h);
+  --spacing-edge: var(--edge);
+  --spacing-tabbar: var(--tabbar-space);
 
   --radius-sm: calc(var(--radius) - 8px);
   --radius-md: calc(var(--radius) - 6px);
