@@ -12,7 +12,12 @@ import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis } from "@/lib/api/diagnoses";
 import { ApiError, errorKindFromStatus } from "@/lib/api/errors";
 import { findMock } from "@/lib/api/mock";
-import { CONTRACT_CONSENT_REFUSAL, CONTRACT_CONSENT_VERSION, CONTRACT_CONSENTS } from "@/lib/contract-consent";
+import {
+  CONTRACT_CONSENT_REFUSAL,
+  CONTRACT_CONSENT_VERSION,
+  CONTRACT_CONSENTS,
+  type ContractConsent,
+} from "@/lib/contract-consent";
 import {
   addContractFiles,
   buildContractForm,
@@ -100,7 +105,7 @@ describe("A15 전송 본문", () => {
     const form = buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: null });
 
     expect((form.getAll("files") as File[]).map((item) => item.name)).toEqual(["1.jpg", "2.pdf"]);
-    expect(form.get("consent_version")).toBe("contract-draft-2026-11");
+    expect(form.get("consent_version")).toBe("contract-draft-2026-12");
     expect(form.get("consented")).toBe("true");
     expect(form.has("diagnosis_id")).toBe(false);
   });
@@ -215,6 +220,49 @@ describe("동의 문구 (R1, SCRUM-201)", () => {
     "'%s' 를 알린다",
     (phrase) => expect(text).toContain(phrase),
   );
+
+  const consent = (id: ContractConsent["id"]) => {
+    const found = CONTRACT_CONSENTS.find((item) => item.id === id)!;
+    return {
+      all: JSON.stringify(found),
+      detail: (label: string) => found.details.find((item) => item.label === label)?.text ?? "",
+    };
+  };
+
+  it.each<ContractConsent["id"]>(["original", "analysis", "retention"])("%s 항목은 처리 목적을 알린다", (id) => {
+    expect(consent(id).detail("목적")).not.toBe("");
+  });
+
+  it("원본·글자 인식 보관분(24시간)과 검토 결과(30일)의 기간을 섞지 않는다", () => {
+    expect(consent("original").detail("글자 인식 보관분")).toContain("분석이 끝난 때부터 24시간");
+    expect(consent("original").all).not.toContain("30일");
+    expect(consent("retention").detail("보관 기간")).toContain("30일");
+    expect(consent("retention").all).not.toContain("24시간");
+  });
+
+  it("원본이 바로 지워지지 않는 예외를 알리고 삭제 시한을 약속하지 않는다", () => {
+    const original = consent("original").detail("원본 삭제");
+
+    expect(original).toContain("바로 지워지지 않을 수 있어요");
+    expect(original).toContain("보장되지 않아요");
+    expect(text).not.toContain("24시간 안에");
+    expect(consent("original").detail("글자 인식 보관분")).toContain("확인 중");
+  });
+
+  it("법령 검색에 보내는 글과 처리 위치를 알리고 보관 조건은 확인 중으로 적는다", () => {
+    const search = consent("analysis").detail("법령 검색");
+
+    expect(search).toContain("가린 계약서 글");
+    expect(search).toContain("임베딩(한국 지역)");
+    expect(search).toContain("Azure AI Search(미국 서부)");
+    expect(consent("analysis").detail("AI 서비스의 보관")).toMatch(/법령 검색.*확인 중/);
+  });
+
+  it("서비스 서버와 검토 결과의 보관 위치를 알린다", () => {
+    expect(consent("original").detail("처리하는 곳")).toContain("서비스 서버(미국 서부)");
+    expect(consent("analysis").detail("국외 처리")).toContain("가리기 전");
+    expect(consent("retention").detail("보관하는 곳")).toContain("캐나다");
+  });
 
   it("거부할 수 있고 거부하면 무엇을 못 하는지 알린다", () => {
     expect(CONTRACT_CONSENT_REFUSAL).toContain("동의하지 않을 수 있어요");

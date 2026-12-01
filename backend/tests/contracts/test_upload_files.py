@@ -124,7 +124,7 @@ def test_file_count_over_ten_is_too_many_pages():
 # 동의·설정 (DB를 열기 전에 끝난다)
 
 
-def create(files, consent_version="contract-draft-2026-11", consented=True):
+def create(files, consent_version="contract-draft-2026-12", consented=True):
     # db·store·analyzer가 None이므로 DB에 닿기 전에 끝나는 검사만 확인한다.
     return asyncio.run(
         service.create_contract(
@@ -148,7 +148,13 @@ def error_of(call) -> tuple[int, str]:
 
 @pytest.mark.parametrize(
     ("consent_version", "consented"),
-    [("contract-draft-2026-11", False), ("old-version", True), (None, True)],
+    [
+        ("contract-draft-2026-12", False),
+        # 바뀐 안내(법령 검색 전송, 처리 위치)를 보지 않은 이전 버전의 동의는 받지 않는다.
+        ("contract-draft-2026-11", True),
+        ("old-version", True),
+        (None, True),
+    ],
 )
 def test_missing_or_unknown_consent_is_422(consent_version, consented):
     assert error_of(lambda: create([pdf()], consent_version, consented)) == (
