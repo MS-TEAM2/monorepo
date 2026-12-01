@@ -55,6 +55,17 @@ az containerapp show -n ${PREFIX}-api -g $RG --query properties.configuration.in
   | `AZURE_LANGUAGE_ENDPOINT` | `https://lang-jjcs.cognitiveservices.azure.com/` | 개인정보 탐지 (`ai_core.contract.pii_detect`) |
   | `AZURE_OPENAI_ENDPOINT` | `https://oai-jjcs.openai.azure.com/` | 조건 추출·특약 분석 (`ai_core.contract.llm_azure`) |
   | `AZURE_OPENAI_DEPLOYMENT` | `gpt-5.4-mini` | 위와 같음 (배포 이름) |
+  | `AZURE_SEARCH_ENDPOINT` | `https://as-jjcs.search.windows.net` | 법령 검색 (`ai_core.contract.law_search_azure`) |
+  | `AZURE_SEARCH_INDEX` | `law-articles` | 위와 같음 (색인 이름) |
+  | `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | `text-embedding-3-large` | 위와 같음 (임베딩 배포 이름, 주소는 `AZURE_OPENAI_ENDPOINT`) |
+
+  계약서 분석은 위 표의 `AZURE_DOCINTEL_ENDPOINT`·`AZURE_LANGUAGE_ENDPOINT`·`AZURE_OPENAI_ENDPOINT`·`AZURE_OPENAI_DEPLOYMENT`가 모두 있으면 켜진다. 2026-12-01 기준 `ca-jjcs-api`에는 `AZURE_OPENAI_DEPLOYMENT`가 없어 꺼져 있다. 법령 검색 변수만 넣을 때는 이 값을 함께 넣지 않는다.
+
+- 법령 검색 리소스(SCRUM-232): AI Search `as-jjcs`(Free, West US 3, `rg-jjcs-prod-krc`, 역할 기반 접근 켜짐)와 `oai-jjcs`의 `text-embedding-3-large` 배포(Standard 50). 시연 뒤 삭제 날짜는 미정이다.
+  - API 관리 ID(`id-jjcs-api`)에는 `Search Index Data Reader`와 `Cognitive Services OpenAI User`가 필요하다. 조문을 적재하는 계정에는 `Search Index Data Contributor`가 필요하고, 색인을 만들거나 바꾸려면 `Search Service Contributor`도 필요하다.
+  - API에는 검색 API 키를 넣지 않는다.
+  - 2026-12-01에 `az containerapp exec -n ca-jjcs-api -g rg-jjcs-prod-krc --command sh`로 컨테이너에 들어가 `AzureEmbeddingClient`와 `AzureLawIndex.search`를 한 번씩 불러, API 관리 ID의 키 없는 호출을 확인했다. 검색어는 계약서 글이 아닌 일반 문구를 쓴다.
+  - API 코드는 아직 법령 검색을 부르지 않는다. 변수를 넣어도 법령 확인은 켜지지 않는다(연결은 SCRUM-237).
 
 ## 3. DB — PostgreSQL Flexible Server (B1MS, 32GB)
 
