@@ -25,6 +25,7 @@ import {
   CAMERA_TYPES,
   canSubmitContract,
   formatFileSize,
+  linkableDiagnosisId,
   uploadFailure,
   type ContractDraft,
   type DiagnosisLinkStatus,
@@ -45,6 +46,7 @@ export function ContractUpload({
   diagnosisId,
   onShowExample,
   onAccepted,
+  onLinkChange,
 }: {
   /** 진단 결과에서 왔으면 `?diagnosis=` 값. 없으면 연결 없이 올린다 */
   diagnosisId: string | null;
@@ -52,6 +54,8 @@ export function ContractUpload({
   onShowExample: (draft: ContractDraft) => void;
   /** A15 가 접수했을 때 */
   onAccepted?: (draft: ContractDraft) => void;
+  /** 연결하려는 진단이 바뀔 때. 진단을 찾을 수 없거나 연결을 해제하면 null */
+  onLinkChange?: (diagnosisId: string | null) => void;
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
@@ -66,6 +70,11 @@ export function ContractUpload({
   const linkId = diagnosisId && diagnosisId !== unlinkedId ? diagnosisId : null;
   const current = linkId && loaded?.id === linkId ? loaded : null;
   const link: DiagnosisLinkStatus = linkId ? (current?.status ?? "loading") : "none";
+  const linkableId = linkableDiagnosisId(linkId, link);
+
+  useEffect(() => {
+    onLinkChange?.(linkableId);
+  }, [linkableId, onLinkChange]);
 
   useEffect(() => {
     if (!linkId) return;
@@ -101,8 +110,7 @@ export function ContractUpload({
     setAcceptedId(null);
   };
 
-  const showExample = () =>
-    onShowExample({ files, diagnosisId: link === "not_found" ? null : linkId, contractId: null });
+  const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
   const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);

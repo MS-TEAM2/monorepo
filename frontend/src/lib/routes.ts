@@ -73,8 +73,9 @@ export function parseDiagnoseQuery(query: QueryInput): DiagnoseQuery | null {
   return { lat, lng, category, address };
 }
 
-// S05 진단 결과, S09 → S05: id
-export function reportHref(diagnosisId: string): string {
+// S05 진단 결과, S09 → S05, S06 → S05: id. 진단을 모르면 null 을 넘긴다
+export function reportHref(diagnosisId: string | null): string {
+  if (diagnosisId === null) return "/report";
   assertId(diagnosisId, "진단 ID");
   return withQuery("/report", { id: diagnosisId });
 }
@@ -84,8 +85,9 @@ export function parseReportQuery(query: QueryInput): { id: string } | null {
   return id ? { id } : null;
 }
 
-// S05 → S06 계약서 올리기: diagnosis
-export function contractHref(diagnosisId: string): string {
+// S05 → S06 계약서 올리기: diagnosis. 진단을 모르면 null 을 넘기고 연결 없이 시작한다
+export function contractHref(diagnosisId: string | null): string {
+  if (diagnosisId === null) return "/contract";
   assertId(diagnosisId, "진단 ID");
   return withQuery("/contract", { diagnosis: diagnosisId });
 }

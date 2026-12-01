@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { manToWon, pctToRate, toDiagnosisCostsInput, validateCostForm } from "@/lib/diagnosis-costs";
+import {
+  manToWon,
+  pctToRate,
+  rateToPct,
+  toDiagnosisCostsInput,
+  toDiagnosisFormState,
+  validateCostForm,
+  wonToMan,
+} from "@/lib/diagnosis-costs";
 import { INITIAL_FORM } from "@/lib/mock/startup/data";
 import type { FormState } from "@/lib/mock/startup/types";
 
@@ -96,5 +104,62 @@ describe("toDiagnosisCostsInput", () => {
     expect(manToWon("0.00004")).toBe(0);
     expect(Number.isInteger(manToWon("0.1"))).toBe(true);
     expect(pctToRate("33.333")).toBe(0.3333);
+  });
+});
+
+describe("toDiagnosisFormState (A11 → 화면 입력)", () => {
+  const costs = {
+    deposit: 30_000_000,
+    monthly_rent: 2_125_000,
+    rent_vat_included: false,
+    management_fee: 0,
+    labor_cost: 3_000_000,
+    other_fixed_cost: 1_200_000,
+    variable_cost_rate: 0.3333,
+    expected_monthly_sales: 16_500_000,
+    key_money: 0,
+    facility_cost: 123_450,
+  };
+
+  it("원은 만원으로, 0–1 소수는 % 로 바꾼다", () => {
+    expect(wonToMan(123_450)).toBe("12.345");
+    expect(rateToPct(0.3333)).toBe("33.33");
+    expect(rateToPct(0.57)).toBe("57");
+    expect(toDiagnosisFormState({ area_sqm: 33.5, costs })).toMatchObject({
+      areaM2: "33.5",
+      depositMan: "3000",
+      rentMan: "212.5",
+      maintenanceMan: "0",
+      variableCostRate: "33.33",
+      expectedSalesMan: "1650",
+      facilityCostMan: "12.345",
+    });
+  });
+
+  it("rent_vat_included 가 false 면 부가세 별도를 켠다", () => {
+    expect(toDiagnosisFormState({ area_sqm: null, costs }).rentVatSeparate).toBe(true);
+    expect(toDiagnosisFormState({ area_sqm: null, costs: { ...costs, rent_vat_included: true } }).rentVatSeparate).toBe(
+      false,
+    );
+  });
+
+  it("면적과 예상 월매출이 null 이면 빈 칸이다", () => {
+    const converted = toDiagnosisFormState({ area_sqm: null, costs: { ...costs, expected_monthly_sales: null } });
+    expect(converted.areaM2).toBe("");
+    expect(converted.expectedSalesMan).toBe("");
+  });
+
+  it("다시 요청으로 바꾸면 저장한 비용과 같다", () => {
+    expect(toDiagnosisCostsInput(toDiagnosisFormState({ area_sqm: 33, costs }))).toEqual(costs);
+  });
+
+  it("응답에 없는 중도 종료 조건은 기본값이다", () => {
+    const converted = toDiagnosisFormState({ area_sqm: 33, costs });
+    expect(converted).toMatchObject({
+      annualEscalationPct: INITIAL_FORM.annualEscalationPct,
+      exitMonth: INITIAL_FORM.exitMonth,
+      penaltyMan: INITIAL_FORM.penaltyMan,
+      restorationMan: INITIAL_FORM.restorationMan,
+    });
   });
 });

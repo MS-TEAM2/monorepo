@@ -67,10 +67,21 @@ describe("S05 결과, S09 → S05", () => {
     expect(parseReportQuery(queryOf(href))).toEqual({ id: "diag_123" });
   });
 
+  it("진단을 모르면 값 없이 결과 화면으로 간다", () => {
+    expect(reportHref(null)).toBe("/report");
+  });
+
   it("ID 형식이 틀리면 만들지 않고 읽지도 않는다", () => {
     expect(() => reportHref("../etc")).toThrow();
+    expect(() => reportHref("")).toThrow();
     expect(parseReportQuery(new URLSearchParams({ id: "<script>" }))).toBeNull();
     expect(parseReportQuery(new URLSearchParams())).toBeNull();
+  });
+
+  it("결과 → 계약 → 결과로 가도 같은 진단 ID다", () => {
+    const report = parseReportQuery(queryOf(reportHref("diag_123")));
+    const contract = parseContractQuery(queryOf(contractHref(report?.id ?? null)));
+    expect(reportHref(contract?.diagnosisId ?? null)).toBe(reportHref("diag_123"));
   });
 });
 
@@ -79,6 +90,11 @@ describe("S05 → S06 계약서", () => {
     const href = contractHref("diag_123");
     expect(pathOf(href)).toBe("/contract");
     expect(parseContractQuery(queryOf(href))).toEqual({ diagnosisId: "diag_123" });
+  });
+
+  it("진단을 모르면 연결 없이 계약 화면으로 간다", () => {
+    expect(contractHref(null)).toBe("/contract");
+    expect(() => contractHref("")).toThrow();
   });
 });
 
