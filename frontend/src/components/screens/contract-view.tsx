@@ -129,7 +129,7 @@ export function ContractView({
   };
 
   const diagnosis = useContractDiagnosis(contractStage === "upload" ? null : (contractDraft?.diagnosisId ?? null));
-  const headline = contractDraft ? diagnosisHeadline(diagnosis) : "분석기록에서 다시 연 결과예요";
+  const headline = contractDraft ? diagnosisHeadline(diagnosis) : "마이페이지에서 다시 연 결과예요";
 
   const baseParams = useMemo(() => buildCostParams(null), [buildCostParams]);
   const contractParams = useMemo<CostParams>(() => {
@@ -273,7 +273,7 @@ export function ContractView({
               <p>
                 {contractDraft
                   ? "진단에 연결되지 않은 계약이에요. 전후 비교는 진단에 연결한 계약만 보여 줘요."
-                  : "분석기록에서 다시 연 결과는 진단 연결을 확인할 수 없어요."}
+                  : "마이페이지에서 다시 연 결과는 진단 연결을 확인할 수 없어요."}
               </p>
             </section>
           )}
