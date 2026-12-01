@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 import httpx2
 import jwt
-from sqlalchemy import case, select, update
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -495,3 +495,21 @@ async def _revoke(db: AsyncSession, session_id: uuid.UUID, now: datetime) -> Non
 async def revoke_session(db: AsyncSession, session_id: uuid.UUID, now: datetime) -> None:
     """이 세션만 폐기한다. 이미 폐기했으면 처음 시각을 그대로 둔다."""
     await _db(_revoke(db, session_id, now))
+
+
+async def purge_expired_logins(db: AsyncSession, now: datetime) -> tuple[int, int]:
+    """정리 작업. 만료된 세션과 로그인 요청을 지우고 (세션 수, 로그인 요청 수)를 돌려준다.
+
+    세션이 만료돼도 사용자 자료는 지우지 않는다(자료는 진단·계약 각자의 만료로 지운다). 로그인
+    요청은 state가 만료됐고 1회용 코드가 없거나 만료된 것만 지운다(테이블 정의서 7장).
+    다시 불러도 안전하다.
+    """
+    sessions = await db.execute(delete(UserSession).where(UserSession.expires_at <= now))
+    attempts = await db.execute(
+        delete(LoginAttempt).where(
+            LoginAttempt.expires_at <= now,
+            or_(LoginAttempt.code_expires_at.is_(None), LoginAttempt.code_expires_at <= now),
+        )
+    )
+    await db.commit()
+    return sessions.rowcount, attempts.rowcount

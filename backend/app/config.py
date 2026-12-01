@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # 로그인 시작에서 허용하는 약관 동의 버전이며 마지막 값이 현재 버전이다.
     # 웹의 TERMS_VERSION과 맞춘다.
     terms_versions: list[str] = ["draft-2026-11"]
+    # 동의하지 않고 가입만 한 사용자를 정리 작업이 지우기까지의 일수. 제안값이며 확정 전이다
+    # (API 명세서 11장).
+    unconsented_retention_days: int = 7
     # 서울시 길단위인구 제공이 중단됐을 때만 켠다(A07). 켜면 상권 요약의 분기는 점포·매출로 고르고
     # 유동인구는 마지막 정상 분기를 참고로만 보여 준다.
     population_suspended: bool = False

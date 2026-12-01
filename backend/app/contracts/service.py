@@ -339,6 +339,63 @@ async def delete_contract(
         return False
 
 
+# 결과 ID 없이 OCR 시작만 기록된 파일은 서비스의 24시간 자동 삭제에 맡긴다(테이블 정의서 8장).
+UNIDENTIFIED_OCR_WAIT = timedelta(hours=24)
+
+
+async def close_unidentified_ocr(db: AsyncSession, now: datetime) -> int:
+    """정리 작업. OCR을 시작했지만 결과 ID를 받지 못한 파일을 24시간 뒤 삭제된 것으로 기록한다.
+
+    ID가 없어 삭제 API로는 지울 수 없고 서비스의 24시간 자동 삭제만 남는다. 기록한 수를 돌려준다.
+    이렇게 해야 `purge_canceling_contracts`가 그 파일 행과 계약을 지울 수 있다. 다시 불러도
+    안전하다.
+    """
+    result = await db.execute(
+        update(models.ContractFile)
+        .where(
+            models.ContractFile.ocr_started_at <= now - UNIDENTIFIED_OCR_WAIT,
+            models.ContractFile.ocr_result_id.is_(None),
+            models.ContractFile.ocr_deleted_at.is_(None),
+        )
+        .values(ocr_deleted_at=now)
+    )
+    await db.commit()
+    return result.rowcount
+
+
+async def expire_contracts(db: AsyncSession, now: datetime) -> int:
+    """정리 작업. 만료된 계약을 취소 중으로 바꾸고 바꾼 수를 돌려준다.
+
+    처리 중이어도 같은 순서로 취소한다(삭제 요청과 같다). 분석 작업은 `WHERE status =
+    'processing'`로 결과를 저장하므로 취소된 작업은 결과를 버린다. 다시 불러도 안전하다.
+    """
+    result = await db.execute(
+        update(models.Contract)
+        .where(models.Contract.expires_at <= now, models.Contract.status != "canceling")
+        .values(status="canceling", updated_at=now)
+    )
+    await db.commit()
+    return result.rowcount
+
+
+async def purge_all_canceling_contracts(
+    db: AsyncSession, store: TempFileStore, now: datetime
+) -> int:
+    """정리 작업. 취소 중인 모든 계약의 원본과 기록을 지우고 남은 계약 수를 돌려준다.
+
+    사용자가 삭제를 요청했지만 끝내지 못한 것(A19·A02)과 만료된 계약이 대상이다. 결과 ID가 있는
+    OCR 보관분이 남은 계약은 남는다(SCRUM-144). 다시 불러도 안전하다.
+    """
+    await purge_canceling_contracts(db, store, now=now)
+    remaining = await db.scalar(
+        select(func.count())
+        .select_from(models.Contract)
+        .where(models.Contract.status == "canceling")
+    )
+    await db.commit()
+    return remaining
+
+
 async def purge_canceling_contracts(
     db: AsyncSession, store: TempFileStore, *conditions, now: datetime
 ) -> bool:
