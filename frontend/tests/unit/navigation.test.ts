@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HEADER_NAV_ITEMS, isNavActive, NAV_ITEMS } from "@/lib/navigation";
+import { HEADER_NAV_ITEMS, isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
 
 describe("NAV_ITEMS", () => {
   it("Notion 화면 목록 경로와 팀 회의로 추가한 지원정책 경로를 순서대로 가진다", () => {
@@ -51,5 +51,17 @@ describe("HEADER_NAV_ITEMS (SCRUM-193)", () => {
 
   it("하단 탭(NAV_ITEMS)에는 데이터·한계가 남는다", () => {
     expect(NAV_ITEMS.some((item) => item.href === "/about-data")).toBe(true);
+  });
+});
+
+describe("isAppTab", () => {
+  it("앱 하단 탭은 데이터·한계를 빼고 시안의 다섯 메뉴만 둔다 (SCRUM-238)", () => {
+    expect(NAV_ITEMS.filter(isAppTab).map((item) => item.shortLabel)).toEqual([
+      "지도",
+      "진단",
+      "계약서",
+      "체크",
+      "지원정책",
+    ]);
   });
 });
