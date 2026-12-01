@@ -7,7 +7,8 @@ import type {
 } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
-import { calculateProfit, type ProfitInput } from "@/lib/profit";
+import { calculateProfit } from "@/lib/profit";
+import { locateInSample } from "@/lib/sample-location";
 
 /** 예시 진단 ID. 화면 이동 확인에 같은 ID를 쓴다 (frontend-task 스킬) */
 export const SAMPLE_DIAGNOSIS_ID = "00000000-0000-4000-8000-000000000001";
@@ -129,41 +130,40 @@ export const SAMPLE_DIAGNOSIS_DETAIL: DiagnosisDetail = {
   expires_at: SAMPLE_DIAGNOSIS_LIST_ITEM.expires_at,
 };
 
-// A11: 로그인 필요. 예시 진단 ID 만 있고 나머지는 404
-defineMock("GET", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => {
-  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
-  if (!path.endsWith(`/${SAMPLE_DIAGNOSIS_ID}`)) throw new ApiError("not_found", 404, "not_found");
-  return SAMPLE_DIAGNOSIS_DETAIL;
-});
+/**
+ * A09 로 만든 예시 진단. A11·A13 이 같은 진단을 쓰도록 메모리에만 둔다 (SCRUM-223).
+ * 새로고침하면 사라져 404 가 된다.
+ */
+const created = new Map<string, DiagnosisDetail>();
 
-/** A13 예시 계산의 기준 비용. 예시 진단 상세(A11)의 저장된 입력과 같다 */
-const SAMPLE_PROFIT_INPUT: ProfitInput = {
-  monthly_rent: SAMPLE_DIAGNOSIS_DETAIL.costs.monthly_rent,
-  rent_vat_included: SAMPLE_DIAGNOSIS_DETAIL.costs.rent_vat_included,
-  management_fee: SAMPLE_DIAGNOSIS_DETAIL.costs.management_fee,
-  labor_cost: SAMPLE_DIAGNOSIS_DETAIL.costs.labor_cost,
-  other_fixed_cost: SAMPLE_DIAGNOSIS_DETAIL.costs.other_fixed_cost,
-  variable_cost_rate: SAMPLE_DIAGNOSIS_DETAIL.costs.variable_cost_rate,
-  expected_monthly_sales: SAMPLE_DIAGNOSIS_DETAIL.costs.expected_monthly_sales,
-};
-
-// A13: 로그인 필요. 보낸 비용만 덮어쓰고 lib/profit.ts 로 계산한다(서버와 같은 산식). 예상 손실은 계산하지 않는다
-defineMock("POST", "/api/v1/diagnoses/{id}/simulations", ({ authenticated, body }): SimulationResponse => {
+/** 로그인한 사용자의 예시 진단. 예시 ID 와 A09 로 만든 진단만 있고 나머지는 404 */
+function findDiagnosis(authenticated: boolean, path: string): DiagnosisDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  // /api/v1/diagnoses/{id}[/simulations]
+  const id = path.split("/")[4] ?? "";
+  const found = id === SAMPLE_DIAGNOSIS_ID ? SAMPLE_DIAGNOSIS_DETAIL : created.get(id);
+  if (!found) throw new ApiError("not_found", 404, "not_found");
+  return found;
+}
+
+// A11
+defineMock("GET", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => findDiagnosis(authenticated, path));
+
+// A13: 로그인 필요. 그 진단의 비용에 보낸 값만 덮어쓰고 lib/profit.ts 로 계산한다(서버와 같은 산식). 예상 손실은 계산하지 않는다
+defineMock("POST", "/api/v1/diagnoses/{id}/simulations", ({ authenticated, path, body }): SimulationResponse => {
+  const { costs } = findDiagnosis(authenticated, path);
   const request = (body ?? {}) as SimulationCreateRequest;
   if (!request.overrides && !request.exit) throw new ApiError("validation", 422, "validation_error");
   const overrides = request.overrides ?? {};
   const result = calculateProfit({
-    monthly_rent: overrides.monthly_rent ?? SAMPLE_PROFIT_INPUT.monthly_rent,
-    rent_vat_included: overrides.rent_vat_included ?? SAMPLE_PROFIT_INPUT.rent_vat_included,
-    management_fee: overrides.management_fee ?? SAMPLE_PROFIT_INPUT.management_fee,
-    labor_cost: overrides.labor_cost ?? SAMPLE_PROFIT_INPUT.labor_cost,
-    other_fixed_cost: overrides.other_fixed_cost ?? SAMPLE_PROFIT_INPUT.other_fixed_cost,
-    variable_cost_rate: overrides.variable_cost_rate ?? SAMPLE_PROFIT_INPUT.variable_cost_rate,
+    monthly_rent: overrides.monthly_rent ?? costs.monthly_rent,
+    rent_vat_included: overrides.rent_vat_included ?? costs.rent_vat_included,
+    management_fee: overrides.management_fee ?? costs.management_fee,
+    labor_cost: overrides.labor_cost ?? costs.labor_cost,
+    other_fixed_cost: overrides.other_fixed_cost ?? costs.other_fixed_cost,
+    variable_cost_rate: overrides.variable_cost_rate ?? costs.variable_cost_rate,
     expected_monthly_sales:
-      overrides.expected_monthly_sales !== undefined
-        ? overrides.expected_monthly_sales
-        : SAMPLE_PROFIT_INPUT.expected_monthly_sales,
+      overrides.expected_monthly_sales !== undefined ? overrides.expected_monthly_sales : costs.expected_monthly_sales,
   });
   return {
     id: "00000000-0000-4000-8000-0000000000a1",
@@ -174,7 +174,21 @@ defineMock("POST", "/api/v1/diagnoses/{id}/simulations", ({ authenticated, body 
   };
 });
 
-// A09: 로그인 필요. 보낸 위치·업종·비용을 그대로 담고, 생존은 예시 값, 첫 손익은 lib/profit.ts 로 계산한다
+/** 새 예시 진단 ID. crypto.randomUUID 는 http 로 연 개발 서버(휴대폰 확인)에서 없어 쓰지 않는다 */
+function newDiagnosisId(): string {
+  const tail = Math.floor(Math.random() * 16 ** 12)
+    .toString(16)
+    .padStart(12, "0");
+  return `00000000-0000-4000-8000-${tail}`;
+}
+
+/** 좌표에서 가까운 예시 동. 예시 지도 밖이면 예시 진단의 동을 그대로 둔다 */
+function sampleRegionFor(position: { lat: number; lng: number }) {
+  const found = locateInSample(position)?.neighborhood;
+  return found ? { dong_code: found.dongCode, dong_name: found.shortName, gu_name: found.gu } : {};
+}
+
+// A09: 로그인 필요. 보낸 위치·업종·비용을 새 진단으로 담고, 생존은 예시 값, 첫 손익은 lib/profit.ts 로 계산한다
 defineMock("POST", "/api/v1/diagnoses", ({ authenticated, body }): DiagnosisDetail => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   const request = body as DiagnosisCreateRequest | undefined;
@@ -189,8 +203,10 @@ defineMock("POST", "/api/v1/diagnoses", ({ authenticated, body }): DiagnosisDeta
     variable_cost_rate: costs.variable_cost_rate,
     expected_monthly_sales: costs.expected_monthly_sales ?? null,
   });
-  return {
+  const detail: DiagnosisDetail = {
     ...SAMPLE_DIAGNOSIS_DETAIL,
+    id: newDiagnosisId(),
+    ...sampleRegionFor(request),
     address: request.address,
     lat: request.lat,
     lng: request.lng,
@@ -200,4 +216,6 @@ defineMock("POST", "/api/v1/diagnoses", ({ authenticated, body }): DiagnosisDeta
     ...exampleSurvivalFor(request.area_sqm),
     simulation: { ...SAMPLE_DIAGNOSIS_DETAIL.simulation, ...profit },
   };
+  created.set(detail.id, detail);
+  return detail;
 });

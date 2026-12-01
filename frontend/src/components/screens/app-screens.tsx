@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
+import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
@@ -40,8 +41,10 @@ import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
-import { parseGuideQuery } from "@/lib/routes";
+import { contractHref, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
+
+const noSubscribe = () => () => {};
 
 /**
  * S02·S03 상권 지도. 왼쪽 위에 시작 선택 패널을 늘 띄운다.
@@ -360,22 +363,103 @@ export function DiagnosisInputScreen() {
   );
 }
 
-/** S05 진단 결과. 바로 들어오면 현재 입력값으로 먼저 계산한다. */
+/** 주소의 진단(`/report?id=`)을 여는 중이거나 열지 못했을 때의 안내 */
+function DiagnosisOpenNotice({
+  errorKind,
+  onRetry,
+  onLogin,
+  onDiagnose,
+}: {
+  errorKind: ApiErrorKind | null;
+  onRetry: () => void;
+  onLogin: () => void;
+  onDiagnose: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-xl space-y-3">
+      {errorKind === null ? (
+        <p role="status" className="rounded-3xl border border-border bg-card p-5 text-sm text-ink-500 shadow-sm">
+          진단 결과를 불러오고 있어요.
+        </p>
+      ) : (
+        <>
+          <ErrorNotice kind={errorKind} context="이 진단 결과를 열지 못했어요." onRetry={onRetry} onLogin={onLogin} />
+          <button
+            type="button"
+            onClick={onDiagnose}
+            className="min-h-11 w-full rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+          >
+            진단 입력으로 가기
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * S05 진단 결과. 바로 들어오면 현재 입력값으로 먼저 계산한다.
+ * 주소에 진단 ID(`?id=`)가 있으면 그 진단을 보여 준다.
+ */
 export function DiagnosisReportScreen() {
   const go = useGoScreen();
+  const { navigate, openLogin } = useRequireLogin();
   const s = useStartup();
-  const { report, prepareReport, buildCostParams, sliderRentMan } = s;
+  const { report, prepareReport, openDiagnosisById, matchedDiagnosisId, buildCostParams, sliderRentMan } = s;
+  const search = useSyncExternalStore(
+    noSubscribe,
+    () => window.location.search,
+    () => "",
+  );
+  const requestedId = parseReportQuery(new URLSearchParams(search))?.id ?? null;
+  // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다
+  const idToOpen = requestedId !== null && requestedId !== matchedDiagnosisId ? requestedId : null;
+  const [openFailure, setOpenFailure] = useState<{ id: string; kind: ApiErrorKind } | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
+  const failureKind = openFailure && openFailure.id === idToOpen ? openFailure.kind : null;
 
-  // 진단하기를 거치지 않고 열었으면 손익만 계산해 둔다. 생존은 진단하기 전 상태로 보여 준다
+  const openRequested = useEffectEvent((id: string, signal: AbortSignal) => {
+    openDiagnosisById(id, signal).catch((error: unknown) => {
+      if (!signal.aborted) setOpenFailure({ id, kind: toErrorKind(error) });
+    });
+  });
   useEffect(() => {
-    if (!report) prepareReport();
-  }, [report, prepareReport]);
+    if (idToOpen === null) return;
+    const controller = new AbortController();
+    openRequested(idToOpen, controller.signal);
+    // 화면을 벗어나거나 다른 ID 로 바뀌면 늦게 온 응답을 반영하지 않는다
+    return () => controller.abort();
+  }, [idToOpen, openAttempt]);
+
+  // 진단하기를 거치지 않고 열었으면 손익만 계산해 둔다. 생존은 진단하기 전 상태로 보여 준다.
+  // 주소에 진단 ID 가 있으면 그 진단을 연다. 새로고침 직후에는 search 가 아직 비어 있어 주소를 직접 읽는다
+  useEffect(() => {
+    if (report || parseReportQuery(new URLSearchParams(window.location.search))) return;
+    prepareReport();
+  }, [report, prepareReport, requestedId]);
 
   // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 응답의 값이다
   const rentSimulation = useRentSimulation(s.diagnosisId);
 
   // 중도 종료 조건은 결과 화면에서 바꾸므로 손실만 지금 입력값으로 다시 계산한다. 생존확률은 그대로다.
   const loss = useMemo(() => calcLoss(buildCostParams(sliderRentMan)), [buildCostParams, sliderRentMan]);
+
+  // 주소의 진단을 열기 전이나 열지 못했을 때는 보관 중인 다른 결과를 보여 주지 않는다
+  if (idToOpen !== null) {
+    return (
+      <PageShell>
+        <DiagnosisOpenNotice
+          errorKind={failureKind}
+          onRetry={() => {
+            setOpenFailure(null);
+            setOpenAttempt((n) => n + 1);
+          }}
+          onLogin={() => openLogin()}
+          onDiagnose={() => go("diagnose")}
+        />
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell>
@@ -395,7 +479,8 @@ export function DiagnosisReportScreen() {
           isSliderSyncing={rentSimulation.syncing}
           apiFallbackMessage={rentSimulation.failed ? "월세를 바꾼 계산은 서버에 저장되지 않았어요." : ""}
           onEditInputs={() => go("diagnose")}
-          onGoContract={() => go("contract")}
+          // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
+          onGoContract={() => navigate(contractHref(matchedDiagnosisId))}
         />
       )}
     </PageShell>
@@ -405,6 +490,7 @@ export function DiagnosisReportScreen() {
 /** S06–S08 계약서 검토 */
 export function ContractScreen() {
   const go = useGoScreen();
+  const { navigate } = useRequireLogin();
   const s = useStartup();
   return (
     <PageShell>
@@ -421,15 +507,14 @@ export function ContractScreen() {
         setContractDraft={s.setContractDraft}
         appliedContract={s.appliedContract}
         setAppliedContract={s.setAppliedContract}
-        onGoReport={() => go("report")}
+        // 결과 화면은 아직 계산한 결과가 없으면 스스로 계산하므로 go() 를 거치지 않는다
+        onGoReport={(diagnosisId) => navigate(reportHref(diagnosisId))}
         onGoPolicy={() => go("policy")}
         onGoGuide={() => go("guide")}
       />
     </PageShell>
   );
 }
-
-const noSubscribe = () => () => {};
 
 /**
  * S12 체크리스트. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다.

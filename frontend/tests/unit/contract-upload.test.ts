@@ -17,9 +17,13 @@ import {
   addContractFiles,
   buildContractForm,
   canSubmitContract,
+  linkableDiagnosisId,
   MAX_FILE_BYTES,
   MAX_TOTAL_BYTES,
+  reportDiagnosisId,
+  restartsContract,
   uploadFailure,
+  type ContractDraft,
   type DiagnosisLinkStatus,
 } from "@/lib/contract-upload";
 import { SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
@@ -272,5 +276,41 @@ describe("S06 화면", () => {
     expect(target("not_found")).toContain("연결 없이 올리기");
     expect(target("not_found")).not.toContain("다시 불러오기");
     expect(target("error")).toContain("다시 불러오기");
+  });
+});
+
+describe("계약 화면과 진단 결과 사이에서 연결한 진단 (SCRUM-223)", () => {
+  const draft = (diagnosisId: string | null): ContractDraft => ({ files: [], diagnosisId, contractId: null });
+
+  it.each<DiagnosisLinkStatus>(["loading", "ready", "error"])("%s 상태면 그 진단을 연결 대상으로 본다", (status) => {
+    expect(linkableDiagnosisId("diag_1", status)).toBe("diag_1");
+  });
+
+  it("진단을 찾을 수 없거나 연결을 해제했으면 연결 대상이 없다", () => {
+    expect(linkableDiagnosisId("diag_1", "not_found")).toBeNull();
+    expect(linkableDiagnosisId(null, "none")).toBeNull();
+  });
+
+  it("올리기 단계의 진단 결과는 지금 연결하려는 진단이다", () => {
+    expect(reportDiagnosisId("upload", "diag_2", draft("diag_1"))).toBe("diag_2");
+    expect(reportDiagnosisId("upload", null, draft("diag_1"))).toBeNull();
+  });
+
+  it.each(["review", "result"] as const)("%s 단계의 진단 결과는 올릴 때 연결한 진단이다", (stage) => {
+    expect(reportDiagnosisId(stage, "diag_2", draft("diag_1"))).toBe("diag_1");
+    expect(reportDiagnosisId(stage, "diag_2", draft(null))).toBeNull();
+    expect(reportDiagnosisId(stage, "diag_2", null)).toBeNull();
+  });
+
+  it("같은 진단의 계약을 보던 중이면 그 단계를 둔다", () => {
+    expect(restartsContract("diag_1", draft("diag_1"))).toBe(false);
+  });
+
+  it.each([
+    ["다른 진단의 계약", draft("diag_2")],
+    ["연결 없는 계약", draft(null)],
+    ["보던 계약 없음", null],
+  ])("%s: 올리기부터 시작한다", (_name, current) => {
+    expect(restartsContract("diag_1", current)).toBe(true);
   });
 });
