@@ -1636,6 +1636,134 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/checklist-record:
+    get:
+      tags:
+      - checklist
+      summary: 내 체크리스트 기록 (A35)
+      description: '로그인한 사용자의 체크리스트 기록을 돌려준다. 저장한 기록이 없으면 404가 아니라 200과 `record: null`이다.'
+      operationId: get_checklist_record_api_v1_checklist_record_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistRecordResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+    put:
+      tags:
+      - checklist
+      summary: 체크리스트 기록 저장 (A36)
+      description: 기록을 통째로 저장한다. 없으면 만들고 있으면 바꾼다. 다른 업종을 보내면 이전 기록은 새 기록으로 대체된다. `conditions`와
+        `done`의 중복은 제거하고 `done`은 정렬해 저장한다. 같은 값을 다시 보내도 오류가 아니다. 업종이 없거나 형식이 틀리면 422
+        `validation_error`다.
+      operationId: put_checklist_record_api_v1_checklist_record_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChecklistRecordRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistRecordResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+    delete:
+      tags:
+      - checklist
+      summary: 체크리스트 기록 삭제 (A37)
+      description: 내 기록을 지운다. 기록이 없어도 204다.
+      operationId: delete_checklist_record_api_v1_checklist_record_delete
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
 components:
   schemas:
     AreaRegion:
@@ -1742,6 +1870,114 @@ components:
       required:
       - items
       title: CategoryListResponse
+    ChecklistRecord:
+      properties:
+        category_id:
+          type: string
+          title: Category Id
+          examples:
+          - cafe
+        report_type:
+          anyOf:
+          - type: string
+            enum:
+            - 일반음식점
+            - 휴게음식점
+            - 제과점
+          - type: 'null'
+          title: Report Type
+          examples:
+          - 휴게음식점
+        conditions:
+          items:
+            type: string
+          type: array
+          title: Conditions
+          examples:
+          - - franchise
+        done:
+          items:
+            type: string
+          type: array
+          title: Done
+          examples:
+          - - building-use
+            - lease-contract
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+          examples:
+          - '2026-12-02T00:00:00Z'
+      type: object
+      required:
+      - category_id
+      - report_type
+      - conditions
+      - done
+      - updated_at
+      title: ChecklistRecord
+    ChecklistRecordRequest:
+      properties:
+        category_id:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Category Id
+          description: A03의 업종 id
+          examples:
+          - cafe
+        report_type:
+          anyOf:
+          - type: string
+            enum:
+            - 일반음식점
+            - 휴게음식점
+            - 제과점
+          - type: 'null'
+          title: Report Type
+          description: 사용자가 고른 신고 종류. 업종으로 정해지면 null
+          examples:
+          - 휴게음식점
+        conditions:
+          items:
+            type: string
+            pattern: ^[a-z0-9_]{1,32}$
+          type: array
+          maxItems: 20
+          title: Conditions
+          description: 고른 조건 키. 중복은 서버가 제거한다
+          examples:
+          - - franchise
+        done:
+          items:
+            type: string
+            pattern: ^[a-z0-9-]{1,64}$
+          type: array
+          maxItems: 200
+          title: Done
+          description: 완료한 항목 id. 중복은 서버가 제거하고 정렬해 저장한다
+          examples:
+          - - building-use
+            - lease-contract
+      type: object
+      required:
+      - category_id
+      - report_type
+      - conditions
+      - done
+      title: ChecklistRecordRequest
+    ChecklistRecordResponse:
+      properties:
+        record:
+          anyOf:
+          - $ref: '#/components/schemas/ChecklistRecord'
+          - type: 'null'
+          description: 저장한 기록이 없으면 null
+      type: object
+      required:
+      - record
+      title: ChecklistRecordResponse
     ConsentRequest:
       properties:
         terms_version:
