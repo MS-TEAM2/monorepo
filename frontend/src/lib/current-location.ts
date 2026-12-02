@@ -1,11 +1,14 @@
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { locateInSample } from "@/lib/sample-location";
 
+/** 기기가 알려 준 실제 위경도. 지도는 이 자리로 옮겨 간다 */
+export type Coords = { lat: number; lng: number };
+
 /** 현재 위치를 예시 지도의 동·핀으로 바꾼 결과 */
 export type LocateResult =
-  | { kind: "found"; neighborhood: Neighborhood; pin: Point }
-  /** 위치는 얻었지만 예시 상권 근처가 아니다 */
-  | { kind: "outside" }
+  | { kind: "found"; neighborhood: Neighborhood; pin: Point; coords: Coords }
+  /** 위치는 얻었지만 예시 상권 근처가 아니다. 지도는 그 자리로 옮길 수 있다 */
+  | { kind: "outside"; coords: Coords }
   /** 권한 거부·시간 초과 등으로 위치를 얻지 못했다 */
   | { kind: "failed" }
   /** 이 기기·브라우저에 위치 기능이 없다 */
@@ -20,8 +23,9 @@ export function locateCurrent(geolocation: Geolocation | undefined = globalGeolo
   return new Promise((resolve) => {
     geolocation.getCurrentPosition(
       (position) => {
-        const found = locateInSample({ lat: position.coords.latitude, lng: position.coords.longitude });
-        resolve(found ? { kind: "found", ...found } : { kind: "outside" });
+        const coords = { lat: position.coords.latitude, lng: position.coords.longitude };
+        const found = locateInSample(coords);
+        resolve(found ? { kind: "found", ...found, coords } : { kind: "outside", coords });
       },
       () => resolve({ kind: "failed" }),
       { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },

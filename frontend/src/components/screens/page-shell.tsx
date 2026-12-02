@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { META } from "@/lib/mock/startup/data";
@@ -11,17 +12,24 @@ export function PageShell({ children, appFooter = false }: { children: ReactNode
   return (
     // 앱: 떠 있는 하단 탭바에 맨 아래 내용이 가려지지 않게 탭바만큼 더 비운다
     <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-5 sm:px-6 sm:py-8 app:pb-[calc(var(--tabbar-space)+1.25rem)]">
+      {/* 본문 뒤 바탕: 상권 지도의 골목처럼 옅은 격자와 위쪽의 따뜻한 빛. 아래로 갈수록 사라져 글 읽기를 방해하지 않는다 (globals.css) */}
+      <div aria-hidden="true" className="page-backdrop" />
       {children}
       <footer
         className={cn(
-          "mt-8 space-y-1 border-t border-line pt-4 text-center text-[13px] text-ink-400",
+          "mt-10 space-y-1 border-t border-line pt-4 text-[12px] leading-relaxed text-ink-400",
           !appFooter && "app:hidden",
         )}
       >
         <p>
-          전지적 창업시점 · 서울시 인허가({META.licenseDate}) 및 서울시 상권분석({META.commercialQuarter}) 참고 도구
+          서울시 인허가({META.licenseDate})와 서울시 상권분석({META.commercialQuarter}) 자료를 참고해 계산해요. 진단과
+          계약서 특약 분석은 투자 권유나 법률 자문이 아니에요.
         </p>
-        <p>화면의 상권·진단 수치는 예시 데이터예요. 결과와 계약서 특약 분석은 투자 권유나 법률 자문이 아닙니다.</p>
+        <p>
+          <Link href="/about-data" className="font-semibold text-ink-500 underline underline-offset-2">
+            자료 기준과 한계 보기
+          </Link>
+        </p>
       </footer>
     </main>
   );

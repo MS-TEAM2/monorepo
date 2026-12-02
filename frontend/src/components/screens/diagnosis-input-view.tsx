@@ -1,14 +1,18 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Eye, MapPin, MapPinOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, MapPin } from "lucide-react";
 import { useState } from "react";
 
+import { alertAt } from "@/components/feedback/toast";
+import { StreetScene } from "@/components/illustrations";
 import { MascotTip } from "@/components/mascot";
 import { PageIntro } from "@/components/screens/page-intro";
+import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
-import { REQUIRED_FIELDS, validateCostForm, type CostField } from "@/lib/diagnosis-costs";
+import { validateCostForm, type CostField } from "@/lib/diagnosis-costs";
 import type { Category, FormState, Neighborhood, RadiusM } from "@/lib/mock/startup/types";
+import { cn } from "@/lib/utils";
 
 type DiagnosisInputViewProps = {
   neighborhood: Neighborhood;
@@ -73,12 +77,31 @@ export function DiagnosisInputView({
   const errors = validateCostForm(formState);
   const fieldError = (key: CostField) => (formState[key].trim() === "" ? undefined : errors[key]);
   const pageInvalid = PAGE_FIELDS.map((fields) => fields.some((key) => errors[key] !== undefined));
-  // 빈 필수 칸이 있으면 다음 버튼 아래에 한 줄로 알린다. 어느 칸인지는 `필수` 표시로 보인다
-  const hasMissing = (PAGE_FIELDS[page] ?? []).some((key) => key in REQUIRED_FIELDS && formState[key].trim() === "");
 
   const pageBlocked = [needsMap || pageInvalid[0], pageInvalid[1], pageInvalid[2], pageInvalid[3]];
   const canRun = !pageInvalid.some(Boolean) && !isRunning;
   const current = PAGES[page] ?? PAGES[0];
+
+  /** 이 단계에서 빠졌거나 잘못된 첫 칸으로 데려간다. 고칠 것이 없으면 false */
+  const alertInvalid = (pageIndex: number): boolean => {
+    const key = (PAGE_FIELDS[pageIndex] ?? []).find((field) => errors[field] !== undefined);
+    if (key === undefined) return false;
+    alertAt(document.querySelector(`[data-field="${key}"]`), errors[key] ?? "필수 항목을 입력해 주세요.");
+    return true;
+  };
+
+  const goNext = () => {
+    if (!alertInvalid(page)) setPage(page + 1);
+  };
+
+  const run = () => {
+    if (isRunning) return;
+    // 지금 단계부터 보고, 앞 단계에 남은 오류가 있으면 그 단계로 돌아가 알린다
+    const wrong = pageInvalid.findIndex(Boolean);
+    if (wrong === -1) return onRunDiagnosis();
+    if (wrong !== page) setPage(wrong);
+    requestAnimationFrame(() => alertInvalid(wrong));
+  };
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     onChangeForm((previous) => ({ ...previous, [key]: value }));
@@ -97,6 +120,7 @@ export function DiagnosisInputView({
           <button
             type="button"
             onClick={onPreviewResult}
+            data-coach="diagnose-preview"
             className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-brand-200 bg-primary-soft px-2.5 text-sm font-bold text-primary transition-colors hover:bg-brand-100 sm:px-3"
           >
             {/* 375px 폭에서 제목이 두 줄로 밀리지 않게 휴대폰 폭에서는 아이콘을 뺀다 */}
@@ -122,25 +146,26 @@ export function DiagnosisInputView({
                   </span>
                 )}
               </h2>
-              <MascotTip mood={page === 0 ? "happy" : "default"}>
-                {needsMap ? "진단하려면 위치와 업종이 필요해요. 상권지도에서 먼저 골라 주세요." : current.tip}
-              </MascotTip>
+              {!needsMap && <MascotTip mood={page === 0 ? "happy" : "default"}>{current.tip}</MascotTip>}
             </div>
 
             {page === 0 && (
               <div className="space-y-5">
                 {needsMap ? (
-                  <div className="space-y-4 rounded-2xl border border-border bg-secondary p-5 text-center">
-                    <MapPinOff className="mx-auto size-8 text-brand" aria-hidden="true" />
-                    <div className="space-y-1">
-                      <p className="font-bold text-foreground">아직 고른 위치와 업종이 없어요</p>
-                      <p className="text-sm text-ink-500">
-                        상권지도에서 동과 업종을 고르면 여기로 돌아와 이어서 진단해요.
+                  <div className="space-y-5 py-4 text-center">
+                    <StreetScene className="mx-auto max-w-xs" />
+                    <div className="space-y-1.5">
+                      <p className="text-lg font-extrabold text-foreground">어느 자리를 진단할까요?</p>
+                      <p className="text-[15px] text-ink-500">
+                        상권지도에서 동과 업종을 고르면
+                        <br />
+                        여기로 돌아와 월 비용부터 이어서 입력해요.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={onBackToMap}
+                      data-coach="diagnose-main"
                       className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
                     >
                       <MapPin className="size-5" aria-hidden="true" />
@@ -149,7 +174,10 @@ export function DiagnosisInputView({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4">
+                  <div
+                    data-coach="diagnose-main"
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-secondary p-4"
+                  >
                     <div className="flex min-w-0 items-start gap-3">
                       <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
                       <div className="min-w-0">
@@ -185,6 +213,7 @@ export function DiagnosisInputView({
                     max={1000}
                     value={formState.areaM2}
                     onChange={(value) => updateField("areaM2", value)}
+                    name="areaM2"
                     error={fieldError("areaM2")}
                     placeholder={`예: ${Math.round((areaMin + areaMax) / 2)}`}
                     note={
@@ -212,6 +241,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.rentMan}
                     onChange={(value) => updateField("rentMan", value)}
+                    name="rentMan"
                     error={fieldError("rentMan")}
                     labelAside={
                       <label className="-my-1.5 inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none">
@@ -232,6 +262,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.maintenanceMan}
                     onChange={(value) => updateField("maintenanceMan", value)}
+                    name="maintenanceMan"
                     error={fieldError("maintenanceMan")}
                   />
                   <NumberField
@@ -241,6 +272,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.depositMan}
                     onChange={(value) => updateField("depositMan", value)}
+                    name="depositMan"
                     error={fieldError("depositMan")}
                     description="손익 계산에는 쓰지 않고, 돌려받는다고 가정해요."
                   />
@@ -256,6 +288,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.laborMan}
                     onChange={(value) => updateField("laborMan", value)}
+                    name="laborMan"
                     error={fieldError("laborMan")}
                   />
                   <NumberField
@@ -265,6 +298,7 @@ export function DiagnosisInputView({
                     increments={INC.monthlyMan}
                     value={formState.otherFixedMan}
                     onChange={(value) => updateField("otherFixedMan", value)}
+                    name="otherFixedMan"
                     error={fieldError("otherFixedMan")}
                     description="통신비, 보험료, 소모품처럼 매달 나가는 돈이에요."
                   />
@@ -277,6 +311,7 @@ export function DiagnosisInputView({
                     value={formState.variableCostRate}
                     onChange={(value) => updateField("variableCostRate", value)}
                     description="매출에서 재료비 등으로 나가는 비율이에요. 0~95%"
+                    name="variableCostRate"
                     error={fieldError("variableCostRate")}
                   />
                   <NumberField
@@ -286,6 +321,7 @@ export function DiagnosisInputView({
                     increments={SALES_INC}
                     value={formState.expectedSalesMan}
                     onChange={(value) => updateField("expectedSalesMan", value)}
+                    name="expectedSalesMan"
                     error={fieldError("expectedSalesMan")}
                     description="비워 두면 손익분기 매출만 계산하고, 월손익·감당 가능한 월세·예상 손실은 보여 주지 않아요."
                   />
@@ -301,6 +337,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.keyMoneyMan}
                     onChange={(value) => updateField("keyMoneyMan", value)}
+                    name="keyMoneyMan"
                     error={fieldError("keyMoneyMan")}
                   />
                   <NumberField
@@ -310,6 +347,7 @@ export function DiagnosisInputView({
                     increments={INC.largeMan}
                     value={formState.facilityCostMan}
                     onChange={(value) => updateField("facilityCostMan", value)}
+                    name="facilityCostMan"
                     error={fieldError("facilityCostMan")}
                   />
                 </>
@@ -318,7 +356,7 @@ export function DiagnosisInputView({
           </div>
 
           {!(needsMap && page === 0) && (
-            <div className="mt-6 flex gap-2">
+            <StickyActions className="mt-1 flex gap-2">
               {page > 0 && (
                 <button
                   type="button"
@@ -332,9 +370,16 @@ export function DiagnosisInputView({
               {page < LAST_PAGE ? (
                 <button
                   type="button"
-                  disabled={pageBlocked[page]}
-                  onClick={() => setPage(page + 1)}
-                  className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+                  // 빈 칸이 있어도 누를 수 있다. 누르면 토스트로 알리고 그 칸으로 데려간다
+                  aria-disabled={pageBlocked[page] || undefined}
+                  onClick={goNext}
+                  data-coach="diagnose-next"
+                  className={cn(
+                    "flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl font-extrabold transition-colors",
+                    pageBlocked[page]
+                      ? "bg-line-strong text-ink-400"
+                      : "bg-primary text-primary-foreground hover:bg-primary-hover",
+                  )}
                 >
                   다음
                   <ChevronRight className="size-5" aria-hidden="true" />
@@ -342,16 +387,22 @@ export function DiagnosisInputView({
               ) : (
                 <button
                   type="button"
-                  disabled={!canRun}
-                  onClick={onRunDiagnosis}
-                  className="flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+                  disabled={isRunning}
+                  aria-disabled={!canRun || undefined}
+                  onClick={run}
+                  data-coach="diagnose-run"
+                  className={cn(
+                    "flex min-h-12 flex-1 items-center justify-center rounded-2xl font-extrabold transition-colors disabled:cursor-not-allowed",
+                    canRun || isRunning
+                      ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                      : "bg-line-strong text-ink-400",
+                  )}
                 >
                   {isRunning ? "진단하고 있어요" : "진단하기"}
                 </button>
               )}
-            </div>
+            </StickyActions>
           )}
-          {hasMissing && <p className="mt-2 text-center text-sm text-ink-500">필수 항목을 입력해 주세요.</p>}
         </section>
       </div>
     </div>

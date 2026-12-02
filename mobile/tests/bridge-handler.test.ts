@@ -6,13 +6,25 @@ const browserMocks = vi.hoisted(() => ({
   dismissAuthSession: vi.fn(),
 }));
 
+const nativeMocks = vi.hoisted(() => ({
+  impactAsync: vi.fn(),
+  notificationAsync: vi.fn(),
+}));
+
 vi.mock("expo-web-browser", () => browserMocks);
+vi.mock("expo-haptics", () => ({
+  impactAsync: nativeMocks.impactAsync,
+  notificationAsync: nativeMocks.notificationAsync,
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+  NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+}));
 vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
   Share: { share: vi.fn(), sharedAction: "shared" },
 }));
 
 import { handleBridgeMessage } from "../src/lib/bridge-handler";
+import { currentScan, finishScan } from "../src/lib/scan-session";
 
 const authMessage = (url = "https://api.example.com/api/v1/auth/google/start") => {
   const startUrl = new URL(url);
@@ -82,5 +94,52 @@ describe("로그인 브리지 처리", () => {
       ok: false,
     });
     expect(browserMocks.openAuthSessionAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("문서 스캔·진동 브리지 처리 (bridgeVersion 3)", () => {
+  afterEach(() => vi.clearAllMocks());
+
+  it("스캐너 화면을 띄우고, 찍은 이미지를 base64 로 돌려주며 요청 쪽수를 넘으면 자른다", async () => {
+    const pending = handleBridgeMessage({
+      id: "s1",
+      type: "scanDocument",
+      payload: { maxPages: 2, quality: 70 },
+    });
+
+    const request = currentScan();
+    expect(request).toMatchObject({ maxPages: 2, quality: 70 });
+    finishScan(request?.id ?? -1, ["a", "b", "c"]);
+
+    expect(await pending).toEqual({ id: "s1", ok: true, result: { images: ["a", "b"] } });
+    expect(currentScan()).toBeNull();
+  });
+
+  it("스캔을 취소하면 빈 목록", async () => {
+    const pending = handleBridgeMessage({
+      id: "s2",
+      type: "scanDocument",
+      payload: { maxPages: 3, quality: 70 },
+    });
+    finishScan(currentScan()?.id ?? -1, []);
+
+    expect(await pending).toEqual({ id: "s2", ok: true, result: { images: [] } });
+  });
+
+  it("스캐너가 열린 채로 새 요청이 오면 앞의 요청은 빈 목록으로 끝낸다", async () => {
+    const first = handleBridgeMessage({ id: "s3", type: "scanDocument", payload: { maxPages: 3, quality: 70 } });
+    const second = handleBridgeMessage({ id: "s4", type: "scanDocument", payload: { maxPages: 3, quality: 70 } });
+
+    expect(await first).toEqual({ id: "s3", ok: true, result: { images: [] } });
+    finishScan(currentScan()?.id ?? -1, ["x"]);
+    expect(await second).toEqual({ id: "s4", ok: true, result: { images: ["x"] } });
+  });
+
+  it("진동 종류에 맞는 햅틱을 부른다", async () => {
+    await handleBridgeMessage({ id: "h1", type: "haptic", payload: { style: "success" } });
+    await handleBridgeMessage({ id: "h2", type: "haptic", payload: { style: "light" } });
+
+    expect(nativeMocks.notificationAsync).toHaveBeenCalledWith("success");
+    expect(nativeMocks.impactAsync).toHaveBeenCalledWith("light");
   });
 });

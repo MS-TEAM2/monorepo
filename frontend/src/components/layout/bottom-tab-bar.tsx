@@ -1,63 +1,69 @@
 "use client";
 
 import { UserRound } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { useRequireLogin } from "@/components/auth/login-required";
 import { NavIcon } from "@/components/layout/nav-icon";
+import { useInstantTab } from "@/components/layout/use-instant-tab";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
-import { isNavActive, NAV_ITEMS, type NavItem } from "@/lib/navigation";
+import { isNavActive, NAV_ITEMS, type NavItem, WEB_TAB_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** 탭 한 칸의 모양 */
-const TAB = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-xs transition-colors";
+const TAB =
+  "relative flex h-14 w-full touch-manipulation flex-col items-center justify-center gap-0.5 text-xs transition-[color,transform] active:scale-95";
 const TAB_IDLE = "font-medium text-muted-foreground";
 const TAB_ACTIVE = "font-bold text-primary";
 
 /**
  * 모바일 하단 탭바 (768px 미만). 엄지가 닿는 아래쪽에 주요 이동을 둔다.
- * 탭 높이 56px(h-14), 375px에서 탭 폭 약 62px이라 터치 영역 44×44px 이상이다.
+ * 웹 탭은 지도·진단·계약서·체크·MY 다섯 칸이다. 375px에서 한 칸 75px, 높이 56px(h-14)라 터치 영역 44×44px 이상이다.
  * 현재 탭은 색뿐 아니라 굵기와 위쪽 막대로도 구분한다.
  * 앱(웹뷰)에서는 본문이 가려지지 않도록 PageShell 이 탭바만큼 아래 여백을 둔다.
  *
  * 앱(웹뷰)에서는 가장자리 여백을 두고 지도 위에 떠 있는 둥근 바로 둔다 (SCRUM-238). 지도는 탭바 아래까지 깔린다.
- * 앱 탭은 웹과 따로 지도·진단·계약서·MY 네 개다(AppTabs). 체크리스트·지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
+ * 앱 탭은 웹과 따로 지도·진단·계약서·체크·MY 다섯 개다(AppTabs). 지원정책은 오른쪽 위 ≡ 사이드바(AppSidebar)에 둔다.
  * 지도 화면의 하단 분석창은 이 탭바 뒤에 겹쳐 깔린다.
  * 앱인지는 `<html data-app>`(app: 변형)로 가려 첫 화면부터 앱 모양으로 그린다.
  */
-export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[] }) {
+export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavItem[] }) {
   const pathname = usePathname() ?? "/";
-  const { prompt } = useRequireLogin();
+  // 누르는 순간 이동하고 누른 탭을 먼저 강조한다(로그인 안내가 필요한 탭은 click 에서 안내 창을 띄운다)
+  const tab = useInstantTab();
+  const myActive = tab.isActive(MY_REPORT_PATHS.home, isNavActive(pathname, MY_REPORT_PATHS.home));
 
   return (
     <nav
       aria-label="하단 메뉴"
+      data-tab-bar
+      data-coach="tabs"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] backdrop-blur-md md:hidden",
+        "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-bottom)] md:hidden",
         // 앱: 태블릿 폭에서도 헤더가 없으므로 숨기지 않고, 가장자리에서 띄운 둥근 바로 그린다
-        "app:block app:inset-x-edge app:bottom-[calc(var(--edge)+var(--safe-bottom))] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
+        "app:block app:inset-x-edge app:bottom-[var(--tabbar-bottom)] app:overflow-hidden app:rounded-full app:border app:border-border app:bg-white app:pb-0 app:shadow-[0_0_0_1px_rgb(41_31_27/0.04),0_-2px_12px_rgb(41_31_27/0.06),0_2px_6px_rgb(41_31_27/0.09),0_10px_28px_rgb(41_31_27/0.16)] app:backdrop-blur-none",
         // 앱: 지도 위에 뜬 탭바를 자기 층에 따로 둔다 (지도가 움직일 때 아래 분석창과 함께 다시 그려지며 깜빡이지 않게)
         "app:will-change-transform",
       )}
     >
       <ul className="grid auto-cols-fr grid-flow-col app:hidden">
         {items.map((item) => {
-          const active = isNavActive(pathname, item.href);
+          const active = tab.isActive(item.href, isNavActive(pathname, item.href));
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
-                onClick={(event) => {
-                  if (prompt(item.href)) event.preventDefault();
-                }}
+                {...tab.handlers(item.href)}
                 className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
               >
                 {active && (
-                  <span
+                  // 탭을 옮기면 막대가 다음 탭으로 미끄러진다
+                  <motion.span
+                    layoutId="web-tab-indicator"
+                    transition={{ type: "spring", stiffness: 500, damping: 38 }}
                     aria-hidden="true"
                     className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary app:inset-x-6 app:top-1"
                   />
@@ -68,8 +74,28 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
             </li>
           );
         })}
+        <li>
+          <Link
+            href={MY_REPORT_PATHS.home}
+            aria-current={myActive ? "page" : undefined}
+            aria-label="MY: 마이페이지"
+            {...tab.handlers(MY_REPORT_PATHS.home)}
+            className={cn(TAB, myActive ? TAB_ACTIVE : TAB_IDLE)}
+          >
+            {myActive && (
+              <motion.span
+                layoutId="web-tab-indicator"
+                transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                aria-hidden="true"
+                className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary"
+              />
+            )}
+            <UserRound className="size-5" aria-hidden="true" />
+            MY
+          </Link>
+        </li>
       </ul>
-      <AppTabs pathname={pathname} />
+      <AppTabs pathname={pathname} tab={tab} />
     </nav>
   );
 }
@@ -78,7 +104,14 @@ export function BottomTabBar({ items = NAV_ITEMS }: { items?: readonly NavItem[]
 function TabFace({ active, icon, label }: { active: boolean; icon: ReactNode; label: string }) {
   return (
     <>
-      {active && <span aria-hidden="true" className="absolute inset-x-6 top-1 h-0.5 rounded-full bg-primary" />}
+      {active && (
+        <motion.span
+          layoutId="app-tab-indicator"
+          transition={{ type: "spring", stiffness: 500, damping: 38 }}
+          aria-hidden="true"
+          className="absolute inset-x-6 top-1 h-0.5 rounded-full bg-primary"
+        />
+      )}
       {icon}
       {label}
     </>
@@ -89,26 +122,25 @@ const APP_TAB_ITEMS = {
   map: NAV_ITEMS.find((item) => item.href === "/explore")!,
   diagnose: NAV_ITEMS.find((item) => item.href === "/diagnose")!,
   contract: NAV_ITEMS.find((item) => item.href === "/contract")!,
+  guide: NAV_ITEMS.find((item) => item.href === "/guide")!,
 };
 
 /**
- * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·MY. 웹에서는 그리지 않는다.
+ * 앱(웹뷰) 하단 탭: 지도·창업진단·계약서·체크·MY. 웹에서는 그리지 않는다.
+ * - 체크: 체크리스트(/guide). 계약서 오른쪽, MY 왼쪽에 둔다.
  * - 지도: `/`(첫 화면)도 지도라서 함께 강조한다. 홈 탭은 뺐다(지도 탭과 겹친다).
- * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useRequireLogin). 로그아웃은 마이페이지에 있다.
+ * - MY: 메뉴 없이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다(useInstantTab → useRequireLogin). 로그아웃은 마이페이지에 있다.
  */
-function AppTabs({ pathname }: { pathname: string }) {
-  const { prompt } = useRequireLogin();
-
-  function linkTab(href: string, label: string, icon: ReactNode, active: boolean, ariaLabel?: string) {
+function AppTabs({ pathname, tab }: { pathname: string; tab: ReturnType<typeof useInstantTab> }) {
+  function linkTab(href: string, label: string, icon: ReactNode, current: boolean, ariaLabel?: string) {
+    const active = tab.isActive(href, current);
     return (
       <li key={href}>
         <Link
           href={href}
           aria-current={active ? "page" : undefined}
           aria-label={ariaLabel}
-          onClick={(event) => {
-            if (prompt(href)) event.preventDefault();
-          }}
+          {...tab.handlers(href)}
           className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
         >
           <TabFace active={active} icon={icon} label={label} />
@@ -124,9 +156,10 @@ function AppTabs({ pathname }: { pathname: string }) {
   return (
     <ul className="hidden auto-cols-fr grid-flow-col app:grid">
       {navTab(APP_TAB_ITEMS.map, pathname === "/" || isNavActive(pathname, APP_TAB_ITEMS.map.href))}
-      {/* 앱 탭은 4칸이라 폭이 넉넉해 `창업진단`으로 적는다 (웹 하단 탭은 `진단` 그대로) */}
+      {/* 앱 탭은 5칸이어도 한 칸이 약 70px 라 `창업진단`(약 48px)이 한 줄에 들어간다 (웹 하단 탭은 `진단`) */}
       {navTab(APP_TAB_ITEMS.diagnose, undefined, "창업진단")}
       {navTab(APP_TAB_ITEMS.contract)}
+      {navTab(APP_TAB_ITEMS.guide)}
       {linkTab(
         MY_REPORT_PATHS.home,
         "MY",

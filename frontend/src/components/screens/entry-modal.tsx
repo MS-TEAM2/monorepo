@@ -97,7 +97,7 @@ const STEPS: { id: StepId; label: string }[] = [
 const CHIP = "min-h-11 rounded-full border px-4 text-sm font-bold transition-colors";
 const CHIP_ON = "border-primary bg-primary text-primary-foreground";
 const CHIP_OFF =
-  "border-input bg-card text-ink-600 hover:border-brand-light app:border-line-strong app:bg-[#faf5f0] app:text-foreground";
+  "border-input bg-card text-ink-600 hover:border-brand-light app:border-line-strong app:bg-field app:text-foreground";
 /** 추천 상권 칩. 한 줄에 3개씩 두고 구·동을 두 줄로 보여 패널 너비를 채운다 */
 const AREA_CHIP = "min-h-11 min-w-0 rounded-2xl border px-2 py-1.5 text-center transition-colors";
 
@@ -116,7 +116,7 @@ const APP_PILL_TEXT = "app:text-[calc(13px/0.85)]";
  * 글자는 16px 그대로 둔다(그보다 작으면 iOS 가 입력할 때 화면을 확대한다)
  */
 const APP_SEARCH_INPUT =
-  "app:h-[calc(2.5rem/0.85)] app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0] app:text-[calc(16px/0.85)]";
+  "app:h-[calc(2.5rem/0.85)] app:min-h-0 app:rounded-full app:border-line-strong app:bg-field app:text-[calc(16px/0.85)]";
 
 /** SCRUM-191 시안의 단계 전환 움직임 (진단 입력과 같은 모양) */
 const STEP_MOTION =
@@ -147,6 +147,18 @@ type SearchState =
 
 /** 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소 */
 export type LocatedArea = { neighborhood: Neighborhood; pin: Point; address?: string; label?: string };
+
+/** 검색 결과가 모두 서울 밖일 때 */
+export const SEOUL_ONLY_MESSAGE =
+  "서울시 주소만 검색할 수 있어요. 지금은 서울 외식업 상권만 분석해요. 서울 안의 주소나 상호로 다시 찾아 주세요.";
+
+/** 검색 후보를 서울과 서울 밖으로 나눈다. 서울 후보만 목록에 보여 준다 */
+export function splitSeoulCandidates<T extends Pick<GeocodeResult, "address">>(
+  items: readonly T[],
+): { seoul: T[]; outsideCount: number } {
+  const seoul = items.filter((item) => isSeoulAddress(item.address));
+  return { seoul, outsideCount: items.length - seoul.length };
+}
 
 export const SAMPLE_MAP_OUTSIDE_MESSAGE =
   "이 위치는 아직 예시 지도에 없어요. 예시 상권 6곳 근처의 주소나 상호를 골라 주세요.";
@@ -309,7 +321,8 @@ function KakaoAreaSearch({
   const trimmed = query.trim();
   const { state, searchNow, retry } = useAddressAutocomplete(geocoder, query, closedQuery === trimmed);
 
-  const items = state.kind === "results" ? state.items : [];
+  // 서울시 대상 서비스라 서울 밖 후보는 목록에서 뺀다. 모두 서울 밖이면 서울 주소만 찾을 수 있다고 알린다
+  const { seoul: items, outsideCount } = splitSeoulCandidates(state.kind === "results" ? state.items : []);
   const activeIndex = state.kind === "results" && active.query === state.query ? active.index : -1;
   const open = state.kind === "results" && items.length > 0;
 
@@ -415,12 +428,27 @@ function KakaoAreaSearch({
             다시 시도
           </button>
         </div>
+      ) : state.kind === "results" && items.length === 0 && outsideCount > 0 ? (
+        <p
+          role="alert"
+          className="flex items-start gap-1.5 rounded-xl bg-warning-soft px-3 py-2.5 text-sm text-warning-700"
+        >
+          <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {SEOUL_ONLY_MESSAGE}
+        </p>
       ) : state.kind === "results" && items.length === 0 ? (
         <p className="text-sm text-ink-500">
           찾는 주소나 상호가 없어요. 도로명(예: 마포대로 92)이나 상호로 다시 찾거나, 지도를 길게 눌러 골라 주세요.
         </p>
       ) : open ? (
-        <AddressCandidates id={listId} items={items} activeIndex={activeIndex} onChoose={choose} />
+        <>
+          <AddressCandidates id={listId} items={items} activeIndex={activeIndex} onChoose={choose} />
+          {outsideCount > 0 && (
+            <p className="text-xs text-ink-500">
+              서울 밖 결과 {outsideCount}건은 빼고 보여 드려요. 서울시 주소만 검색할 수 있어요.
+            </p>
+          )}
+        </>
       ) : null}
     </div>
   );
@@ -638,7 +666,7 @@ function AreaSearchStep({
       </div>
     );
     const remember = (entry: RecentArea) => updateRecent(addRecentArea(loadRecentAreas(), entry));
-    const dialogInput = "app:h-12 app:min-h-0 app:rounded-full app:border-line-strong app:bg-[#faf5f0]";
+    const dialogInput = "app:h-12 app:min-h-0 app:rounded-full app:border-line-strong app:bg-field";
 
     return (
       <div className="space-y-2">
@@ -648,7 +676,7 @@ function AreaSearchStep({
             onClick={openSearch}
             aria-haspopup="dialog"
             className={cn(
-              "flex h-[calc(2.5rem/0.85)] min-w-0 items-center gap-1.5 rounded-full border border-line-strong bg-[#faf5f0] px-3.5 text-left text-[calc(14px/0.85)] font-bold text-ink-500",
+              "flex h-[calc(2.5rem/0.85)] min-w-0 items-center gap-1.5 rounded-full border border-line-strong bg-field px-3.5 text-left text-[calc(14px/0.85)] font-bold text-ink-500",
             )}
           >
             <Search className="size-[calc(1rem/0.85)] shrink-0 text-ink-400" aria-hidden="true" />
@@ -844,6 +872,7 @@ export function EntryModal({
       <section
         ref={sheetRef}
         aria-label="상권 · 업종 · 반경 선택"
+        data-coach="explore-panel"
         data-entry-open={appOpen || undefined}
         // 앱: 분석 결과가 화면 위쪽까지 펼쳐졌다. 현위치 버튼을 숨기는 데 쓴다
         data-entry-full={(showResults && appOpen) || undefined}
@@ -855,7 +884,7 @@ export function EntryModal({
           // 앱: 창은 안쪽 조건 칩·분석 결과 카드와 같은 흰 바탕(불투명)으로 두어 색이 어긋나지 않게 한다.
           // 위에 뜬 탭바와는 테두리·진한 그림자로 구분한다. 흐림(backdrop-blur)은 안드로이드 웹뷰를 느리게 해 쓰지 않는다
           "app:border-border app:bg-white app:backdrop-blur-none",
-          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--edge)+var(--safe-bottom)+0.25rem)] app:shadow-float",
+          "app:top-auto app:right-0 app:bottom-0 app:left-0 app:border-x-0 app:border-b-0 app:pb-[calc(var(--tabbar-h)+var(--tabbar-bottom)+0.25rem)] app:shadow-float",
           // 분석 결과는 한 화면에 다 보이도록 위쪽 메뉴·홈 버튼 아래까지 늘린다
           showResults && !collapsed
             ? "app:max-h-[calc(100%-var(--edge)*2-var(--ctrl-h)-var(--safe-top))]"
@@ -948,8 +977,8 @@ export function EntryModal({
                         active
                           ? "border-primary bg-primary-soft text-primary"
                           : values[e.id]
-                            ? "border-line-strong bg-[#faf5f0] text-foreground"
-                            : "border-line-strong bg-[#faf5f0] text-ink-500",
+                            ? "border-line-strong bg-field text-foreground"
+                            : "border-line-strong bg-field text-ink-500",
                       )}
                       key={e.id}
                     >
@@ -991,7 +1020,7 @@ export function EntryModal({
                         }}
                         aria-label={`${e.label}: ${values[e.id] ?? "선택해 주세요"}`}
                         // 375px 에서 `관심상권: 연남동` 한 줄은 잘리므로 이름과 값을 두 줄로 둔다. 높이 44px(터치 영역)
-                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-[#faf5f0] px-2 transition-colors hover:bg-primary-soft"
+                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-field px-2 transition-colors hover:bg-primary-soft"
                       >
                         <span className="text-[11px] leading-tight text-ink-600">{CHIP_LABEL[e.id]}</span>
                         <span
@@ -1009,6 +1038,7 @@ export function EntryModal({
                     type="button"
                     onClick={analyze}
                     disabled={!complete}
+                    data-coach="explore-analyze"
                     className="h-11 shrink-0 rounded-2xl bg-primary px-3.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
                   >
                     분석하기
@@ -1221,7 +1251,7 @@ export function EntryModal({
                         onClick={onReset}
                         aria-label="초기화"
                         title="초기화"
-                        className="inline-flex size-[calc(2rem/0.85)] shrink-0 items-center justify-center rounded-full border border-border bg-card text-ink-500 transition-colors app:border-line-strong app:bg-[#faf5f0] hover:border-brand-300 hover:text-primary"
+                        className="inline-flex size-[calc(2rem/0.85)] shrink-0 items-center justify-center rounded-full border border-border bg-card text-ink-500 transition-colors app:border-line-strong app:bg-field hover:border-brand-300 hover:text-primary"
                       >
                         <RotateCcw className="size-5" aria-hidden="true" />
                       </button>
@@ -1230,6 +1260,7 @@ export function EntryModal({
                       type="button"
                       onClick={analyze}
                       disabled={!complete}
+                      data-coach="explore-analyze"
                       className="flex min-h-12 w-full min-w-0 flex-1 app:h-[calc(2rem/0.85)] app:min-h-0 app:rounded-full app:text-[calc(14px/0.85)] items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
                     >
                       분석하기

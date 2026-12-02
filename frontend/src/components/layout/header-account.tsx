@@ -1,21 +1,19 @@
 "use client";
 
-import { LogIn, LogOut, UserRound } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { LogIn, UserRound } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
+import { notify } from "@/components/feedback/toast";
 import { useOptionalStartup } from "@/components/screens/startup-provider";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { logout } from "@/lib/api/users";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
+import { isNavActive } from "@/lib/navigation";
 import { isProtectedPath, markLogoutRedirect, showsHeaderAccount } from "@/lib/return-to";
 import { useSessionStatus } from "@/lib/use-session";
+import { cn } from "@/lib/utils";
 
 /** 참고 시안처럼 테두리만 있는 네모 버튼 */
 const PILL =
@@ -49,94 +47,33 @@ export function useLogout() {
     await logout();
     startup?.resetAll();
     setBusy(false);
+    notify.success("로그아웃했어요");
   }
 
   return { busy, logout: run };
 }
 
-/** 마우스가 메뉴 밖으로 나간 뒤 닫기까지 기다리는 시간. 버튼에서 메뉴로 옮겨 가는 동안 닫히지 않게 한다 */
-const HOVER_CLOSE_MS = 150;
-
 /**
- * 헤더 우상단 로그인·계정 메뉴 (SCRUM-193, Notion 기획서 S01·S09).
- * 로그아웃 상태: `로그인`. 로그인 상태: 사람 아이콘 버튼에 마우스를 올리거나 누르면 `마이페이지`(S09)·`로그아웃`(A29) (SCRUM-248).
- * 터치 기기는 누를 때만 열린다. 로그인·콜백 화면에서는 숨긴다.
+ * 헤더 우상단 로그인·마이페이지 버튼 (SCRUM-193, Notion 기획서 S01·S09).
+ * 로그아웃 상태: `로그인`. 로그인 상태: 사람 아이콘 버튼을 누르면 바로 마이페이지(S09)로 간다.
+ * 로그아웃은 마이페이지 아래 계정 메뉴에서 한다. 로그인·콜백 화면에서는 숨긴다.
  */
 export function HeaderAccount() {
   const pathname = usePathname() ?? "/";
-  const router = useRouter();
   const session = useSessionStatus();
-  const { busy, logout: onLogout } = useLogout();
-  const [open, setOpen] = useState(false);
-  const closeTimer = useRef<number | null>(null);
-  const overTrigger = useRef(false);
-
-  useEffect(
-    () => () => {
-      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-    },
-    [],
-  );
-
-  function cancelClose() {
-    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  }
-
-  function hoverOpen(event: PointerEvent) {
-    if (event.pointerType !== "mouse") return;
-    cancelClose();
-    setOpen(true);
-  }
-
-  function hoverClose(event: PointerEvent) {
-    if (event.pointerType !== "mouse") return;
-    cancelClose();
-    closeTimer.current = window.setTimeout(() => setOpen(false), HOVER_CLOSE_MS);
-  }
 
   if (!showsHeaderAccount(pathname)) return null;
   if (session !== "logged_in") return <HeaderLoginButton />;
 
+  const current = isNavActive(pathname, MY_REPORT_PATHS.home);
   return (
-    <DropdownMenu
-      modal={false}
-      open={open}
-      onOpenChange={(next) => {
-        // 마우스를 올려 연 상태에서 버튼을 눌러도 닫히지 않게 한다
-        if (!next && overTrigger.current) return;
-        setOpen(next);
-      }}
+    <Link
+      href={MY_REPORT_PATHS.home}
+      aria-label="마이페이지"
+      aria-current={current ? "page" : undefined}
+      className={cn(ICON_BUTTON, current && "border-brand-light bg-primary-soft text-primary")}
     >
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={busy ? "로그아웃하는 중" : "마이페이지 메뉴"}
-          className={ICON_BUTTON}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") overTrigger.current = true;
-            hoverOpen(event);
-          }}
-          onPointerLeave={(event) => {
-            overTrigger.current = false;
-            hoverClose(event);
-          }}
-        >
-          <UserRound className="size-5" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onPointerEnter={hoverOpen} onPointerLeave={hoverClose}>
-        {/* 두 항목을 같은 구조(아이콘 + 글자)로 두어 줄을 맞춘다 */}
-        <DropdownMenuItem className="min-h-11" onSelect={() => router.push(MY_REPORT_PATHS.home)}>
-          <UserRound aria-hidden="true" />
-          마이페이지
-        </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onSelect={() => void onLogout()}>
-          <LogOut aria-hidden="true" />
-          로그아웃
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      <UserRound className="size-5" aria-hidden="true" />
+    </Link>
   );
 }

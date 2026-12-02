@@ -3,6 +3,7 @@
 import { Copy, Share2 } from "lucide-react";
 import { useState } from "react";
 
+import { notify } from "@/components/feedback/toast";
 import type { FindingCard } from "@/lib/contract-findings";
 import {
   brokerQuestions,
@@ -23,7 +24,12 @@ export function ContractQuestionActions({
   sample: boolean;
   target?: readonly string[];
 }) {
-  const [notice, setNotice] = useState<QuestionNotice | null>(null);
+  const [notice, setNoticeState] = useState<QuestionNotice | null>(null);
+  // 복사했으면 토스트로 알린다. 복사가 막혀 직접 복사해야 하면 안내와 글 상자를 화면에 남긴다
+  const setNotice = (next: QuestionNotice | null) => {
+    setNoticeState(next?.showText ? next : null);
+    if (next && !next.showText) notify.success(next.message.replace(/\.$/, ""));
+  };
   const [sharing, setSharing] = useState(false);
   const { text, count } = brokerQuestions(cards, { sample, target });
 
@@ -65,7 +71,7 @@ export function ContractQuestionActions({
       {notice && (
         <p
           role="status"
-          className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-bold text-success-700"
+          className="rounded-2xl border border-warning-line bg-warning-soft px-4 py-3 text-sm font-bold text-warning-700"
         >
           {notice.message}
         </p>

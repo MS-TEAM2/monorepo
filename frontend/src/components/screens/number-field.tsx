@@ -16,6 +16,8 @@ export type Preset = { value: number; label: string; shortLabel?: string };
 export const SMALL_TAP = "relative before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']";
 
 type NumberFieldProps = {
+  /** 칸 이름. 바깥 div 의 data-field 가 된다. 빠진 칸으로 스크롤해 데려갈 때 찾는다 */
+  name?: string;
   label: string;
   unit: string;
   value: string;
@@ -43,6 +45,7 @@ type NumberFieldProps = {
 
 /** 진단 입력·결과 화면이 함께 쓰는 숫자 입력 칸. 직접 쓰거나 단위 버튼으로 더한다. */
 export function NumberField({
+  name,
   label,
   unit,
   value,
@@ -105,7 +108,7 @@ export function NumberField({
     </button>
   );
   return (
-    <div>
+    <div data-field={name ?? ""} className="rounded-2xl">
       <div className="mb-1.5 flex min-h-8 items-center gap-3">
         <label
           htmlFor={id}

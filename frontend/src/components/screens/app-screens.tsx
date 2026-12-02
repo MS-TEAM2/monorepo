@@ -3,8 +3,10 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { ChevronLeft, Eye, TriangleAlert } from "lucide-react";
+import { Calculator, ChevronLeft, CircleAlert, ClipboardList, Eye, TriangleAlert } from "lucide-react";
 
+import { CoachMarks } from "@/components/coach/coach-marks";
+import { notify } from "@/components/feedback/toast";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
@@ -14,6 +16,7 @@ import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagno
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
 import { EntryModal, type StepId } from "@/components/screens/entry-modal";
 import { ExploreMapView } from "@/components/screens/explore-map-view";
+import type { MyLocation } from "@/components/screens/naver-map-layer";
 import { GuideView } from "@/components/screens/guide-view";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
@@ -27,6 +30,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
@@ -41,11 +45,10 @@ import {
   opensSummary,
   type EntryDraft,
 } from "@/lib/entry-draft";
-import { APP_MODE_ATTRIBUTE, MAP_HOME_EVENT } from "@/lib/app-mode";
+import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
-import { mapPointToLatLng } from "@/lib/mock/startup/geo";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { loadChecklistRecord } from "@/lib/checklist/progress";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
@@ -86,6 +89,8 @@ export function ExploreScreen() {
   const [locateError, setLocateError] = useState<string | null>(null);
   // 앱 GPS 버튼으로 찾은 위치. 바뀌면 지도가 확대하며 그곳으로 옮겨 간다
   const [flyTo, setFlyTo] = useState<{ key: number; lat: number; lng: number } | null>(null);
+  // GPS 버튼으로 찾은 내 위치. 지도에 깜빡이는 파란 점으로 보여 준다(누를 때마다 key 가 바뀌어 다시 깜빡인다)
+  const [myLocation, setMyLocation] = useState<MyLocation | null>(null);
   // `지도에서 선택`으로 조건을 비운 뒤에도 보던 동의 지도를 그대로 둔다
   const [viewNeighborhood, setViewNeighborhood] = useState<Neighborhood | null>(null);
   const layers = mapLayers({ applied: applied !== null, analyzed });
@@ -240,23 +245,39 @@ export function ExploreScreen() {
     return () => window.removeEventListener(MAP_HOME_EVENT, onHome);
   }, []);
 
-  /** 지도 오른쪽 아래 GPS 버튼. 지금 업종·반경은 두고 관심 상권만 현재 위치로 바꾼다 */
+  /**
+   * 지도 오른쪽 아래 GPS 버튼 (웹·앱 같다). 기기 위치를 받아 지도를 그 자리로 부드럽게 옮기고, 파란 점을 깜빡여 알린다.
+   * 예시 상권 근처면 지금 업종·반경은 두고 관심 상권도 그 자리로 바꾼다. 멀면 지도만 옮기고 안내한다.
+   */
   function locateOnMap() {
     setLocating(true);
     setLocateError(null);
     setPicking(false);
     void locateCurrent().then((result) => {
       setLocating(false);
-      if (result.kind !== "found") {
+      if (result.kind === "failed" || result.kind === "unsupported") {
         setLocateError(locateMessage(result.kind));
         return;
       }
-      // 앱: 보던 배율에서 확대하며 현재 위치로 옮겨 간다. 웹은 예전처럼 핀만 옮긴다
-      const inApp = document.documentElement.hasAttribute(APP_MODE_ATTRIBUTE);
-      const at = mapPointToLatLng(result.pin, { lat: result.neighborhood.lat, lng: result.neighborhood.lng });
-      placeAt(result.neighborhood, result.pin, undefined, undefined, () => {
-        if (inApp) setFlyTo((prev) => ({ key: (prev?.key ?? 0) + 1, lat: at.lat, lng: at.lng }));
-      });
+      const { lat, lng } = result.coords;
+      const fly = () => {
+        setFlyTo((prev) => ({ key: (prev?.key ?? 0) + 1, lat, lng }));
+        setMyLocation((prev) => ({
+          key: (prev?.key ?? 0) + 1,
+          lat,
+          lng,
+          point: result.kind === "found" ? result.pin : null,
+        }));
+      };
+      if (result.kind === "outside") {
+        fly();
+        notify.info("지도를 내 위치로 옮겼어요", {
+          description: "이 근처는 아직 예시 지도에 없어 분석은 예시 상권 6곳에서 할 수 있어요.",
+        });
+        return;
+      }
+      // 동이 바뀌면 지도가 바로 옮겨 가지 않고, 같은 그리기에서 바뀐 flyTo 로 부드럽게 날아간다
+      placeAt(result.neighborhood, result.pin, undefined, undefined, fly);
     });
   }
 
@@ -284,6 +305,7 @@ export function ExploreScreen() {
         locateError={locateError}
         onDismissLocateError={() => setLocateError(null)}
         flyTo={flyTo}
+        myLocation={myLocation}
         // 상권 요약에서 보고 있던 업종으로 진단·계약서를 채운다 (업종을 여러 개 골랐을 때 SCRUM-212)
         onGoDiagnose={(category) => {
           s.setCategory(category);
@@ -327,6 +349,7 @@ export function ExploreScreen() {
         hasResults={layers.summary}
         resultSlotRef={setResultSlot}
       />
+      <CoachMarks page="explore" />
     </main>
   );
 }
@@ -370,33 +393,33 @@ export function DiagnosisInputScreen() {
 
   return (
     <PageShell>
+      <CoachMarks page="diagnose" />
       {isRunning && <DiagnosisProgress />}
       <AlertDialog open={errorCopy !== null} onOpenChange={(open) => !open && setRunError(null)}>
-        <AlertDialogContent className="max-w-sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-extrabold text-foreground">진단하지 못했어요</AlertDialogTitle>
-            <AlertDialogDescription className="text-ink-600">
+            <AlertDialogIcon tone="destructive">
+              <CircleAlert />
+            </AlertDialogIcon>
+            <AlertDialogTitle>진단하지 못했어요</AlertDialogTitle>
+            <AlertDialogDescription>
               {errorCopy?.title}. {errorCopy?.description} 입력한 값은 그대로 있어요.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="min-h-11 rounded-xl font-bold">닫기</AlertDialogCancel>
-            {errorCopy?.retryable && (
-              <AlertDialogAction className="min-h-11 rounded-xl font-bold" onClick={() => void handleRun()}>
-                다시 시도
-              </AlertDialogAction>
-            )}
+            <AlertDialogCancel>닫기</AlertDialogCancel>
+            {errorCopy?.retryable && <AlertDialogAction onClick={() => void handleRun()}>다시 시도</AlertDialogAction>}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면은 공통 모달 크기. 보통 화면에서는 스크롤 없이 들어가고,
-            아주 작은 화면에서만 요약 칸 안에서 스크롤한다 (SCRUM-253) */}
-        <AlertDialogContent className="flex max-h-[90dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+        {/* 입력값 요약이 들어가 넓게 둔다. 아주 작은 화면에서만 요약 칸 안에서 스크롤한다 (SCRUM-253) */}
+        <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
-              이 값으로 진단할까요?
-            </AlertDialogTitle>
+            <AlertDialogIcon>
+              <Calculator />
+            </AlertDialogIcon>
+            <AlertDialogTitle>이 값으로 진단할까요?</AlertDialogTitle>
             <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft px-3 py-2 text-left text-[13px] text-warning-700 sm:text-sm">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>
@@ -412,16 +435,9 @@ export function DiagnosisInputScreen() {
               form: s.formState,
             })}
           />
-          <AlertDialogFooter className="flex-row">
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              다시 보기
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
-              onClick={() => void handleRun()}
-            >
-              이대로 진단하기
-            </AlertDialogAction>
+          <AlertDialogFooter>
+            <AlertDialogCancel>다시 보기</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleRun()}>이대로 진단하기</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -566,12 +582,13 @@ export function DiagnosisReportScreen() {
         />
       )}
       <AlertDialog open={inputsOpen && s.diagnosedForm !== null} onOpenChange={setInputsOpen}>
-        <AlertDialogContent className="flex max-h-[90dvh] max-w-80 flex-col gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+        <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
-              진단에 쓴 입력값
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+            <AlertDialogIcon>
+              <ClipboardList />
+            </AlertDialogIcon>
+            <AlertDialogTitle>진단에 쓴 입력값</AlertDialogTitle>
+            <AlertDialogDescription>
               진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -586,9 +603,8 @@ export function DiagnosisReportScreen() {
             />
           )}
           {/* 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253) */}
-          <AlertDialogFooter className="flex-row">
+          <AlertDialogFooter>
             <AlertDialogAction
-              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
               onClick={() => {
                 s.startNewDiagnosis();
                 go("diagnose");
@@ -596,9 +612,7 @@ export function DiagnosisReportScreen() {
             >
               새로 진단하기
             </AlertDialogAction>
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              닫기
-            </AlertDialogCancel>
+            <AlertDialogCancel>닫기</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -670,6 +684,7 @@ export function ContractScreen() {
   const s = useStartup();
   return (
     <PageShell>
+      <CoachMarks page="contract" />
       <ContractView
         neighborhood={s.neighborhood}
         category={s.category}
@@ -713,6 +728,7 @@ export function GuideScreen() {
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
+      <CoachMarks page="guide" />
       <GuideView
         key={`${search}|${hydrated}`}
         initialCategory={category}
