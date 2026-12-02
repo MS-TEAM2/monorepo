@@ -52,6 +52,7 @@ const SAMPLE_VALUES: readonly (readonly [ContractTerm["term_key"], string, Contr
 ];
 
 type ContractFinding = components["schemas"]["ContractFinding"];
+type AdditionalCheck = components["schemas"]["ContractAdditionalCheck"];
 
 type SampleFinding = Pick<
   ContractFinding,
@@ -115,6 +116,50 @@ function sampleFindings(): ContractFinding[] {
   }));
 }
 
+/**
+ * A16 `law_check` 예시 (SCRUM-267). 원문은 예시 문장이다. 조문 값은
+ * `ai/src/ai_core/contract/legal_articles.csv` 에서 원문 대조를 마친 행을 옮겼다.
+ * 이유·확인할 내용·질문은 서버 고정 문구(`ai_core.contract.law_review`)와 같다.
+ */
+const SAMPLE_REASON = "검색한 법령과 함께 계약 전에 확인해 볼 조항입니다.";
+const SAMPLE_CHECK_POINTS = ["이 조항이 실제로 뜻하는 범위와 조건", "함께 표시한 법령이 이 계약에 적용되는지"];
+const SAMPLE_QUESTION = "이 조항은 어떤 경우에 적용되고, 임차인이 지게 되는 부담은 무엇인가요?";
+const SANGIM = {
+  law_name: "상가건물 임대차보호법",
+  effective_on: "2026-05-12",
+  source_url: "https://www.law.go.kr/법령/상가건물임대차보호법",
+};
+const CIVIL = { law_name: "민법", effective_on: "2026-03-17", source_url: "https://www.law.go.kr/법령/민법" };
+
+function sampleLawCheck(): NonNullable<ContractDetail["law_check"]> {
+  const item = (
+    index: number,
+    page_no: number,
+    evidence_text: string,
+    laws: AdditionalCheck["laws"],
+  ): AdditionalCheck => ({
+    id: `00000000-0000-4000-8000-0000000000a${index}`,
+    page_no,
+    evidence_text,
+    reason: SAMPLE_REASON,
+    check_points: [...SAMPLE_CHECK_POINTS],
+    question: SAMPLE_QUESTION,
+    laws,
+  });
+  return {
+    status: "ok",
+    items: [
+      item(1, 1, "임차인은 임대인의 서면 동의 없이 임차권을 양도하거나 점포를 전대할 수 없다.", [
+        { ...CIVIL, article_no: "629", title: "임차권의 양도, 전대의 제한" },
+        { ...SANGIM, article_no: "13", title: "전대차관계에 대한 적용 등" },
+      ]),
+      item(2, 2, "임차인이 차임을 2회 이상 연체하면 임대인은 최고 없이 계약을 해지할 수 있다.", [
+        { ...SANGIM, article_no: "10의8", title: "차임연체와 해지" },
+      ]),
+    ],
+  };
+}
+
 /** A16 예시 응답. 근거 문장과 신뢰도는 예시 계약서 칸과 같다 */
 export function sampleContractDetail(): ContractDetail {
   const fields = createContractFields();
@@ -136,7 +181,7 @@ export function sampleContractDetail(): ContractDetail {
       };
     }),
     findings: sampleFindings(),
-    law_check: null,
+    law_check: sampleLawCheck(),
     application: null,
     error_code: null,
     created_at: "2026-11-30T00:00:00Z",

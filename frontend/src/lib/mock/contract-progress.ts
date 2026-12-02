@@ -73,8 +73,15 @@ export function sampleProgressDetail(id: string, analyzed: ContractDetail): Cont
     throw new ApiError("server", 503, "service_unavailable");
   }
 
-  // 처리 중과 실패에는 terms, findings 가 빈 배열이다 (A16)
-  const unfinished: ContractDetail = { ...analyzed, id, terms: [], findings: [], original_deleted: false };
+  // 처리 중과 실패에는 terms, findings 가 빈 배열이고 법령 확인은 실행 전이라 law_check 가 null 이다 (A16)
+  const unfinished: ContractDetail = {
+    ...analyzed,
+    id,
+    terms: [],
+    findings: [],
+    law_check: null,
+    original_deleted: false,
+  };
   const index = Math.floor(elapsed / SAMPLE_STEP_MS);
   if (scenario.steps === null || index < scenario.steps) {
     // 끝나지 않는 예시는 조항 분석에 머문다
