@@ -178,16 +178,24 @@ describe("진행률 링", () => {
     expect(ringFade(130).end).toBe(1);
   });
 
-  it("진행 중이면 주황 단색이고 끝부분만 투명해진다", () => {
+  it("모두 끝내면 흐리는 구간이 없다", () => {
+    expect(ringFade(100, true)).toEqual({ solid: 1, end: 1 });
+  });
+
+  it("진행 중이면 SVG 주황 단색 선이고, 끝부분은 점점 흐려지는 조각으로 이어진다", () => {
     const markup = render(summary);
-    expect(markup).toContain("conic-gradient(var(--primary) 0turn, var(--primary) 0.55turn, transparent 0.75turn");
-    expect(markup).not.toContain("linearGradient");
-    expect(markup).not.toContain("opacity-50");
+    expect(markup).toContain("stroke-primary");
+    expect(markup).not.toContain("conic-gradient");
+    const opacities = [...markup.matchAll(/data-ring-fade=""[^>]*opacity:([\d.]+)/g)].map((m) => Number(m[1]));
+    expect(opacities).toHaveLength(12);
+    expect(opacities[0]).toBeGreaterThan(opacities[11]);
+    // 링이 바뀔 때 부드럽게 따라간다
+    expect(markup).toContain("motion-safe:transition-[stroke-dasharray,transform,stroke,opacity]");
   });
 
   it("모두 끝내면 끊김 없는 초록 링이다", () => {
     const markup = render({ ...summary, done: 4, percent: 100, phases: [{ ...phases[0], done: 4 }], next: null });
-    expect(markup).toContain("background:var(--success-500)");
-    expect(markup).not.toContain("conic-gradient");
+    expect(markup).toContain("stroke-success-500");
+    expect(markup).not.toContain("stroke-primary");
   });
 });
