@@ -9,10 +9,11 @@ import {
   LocateFixed,
   Lock,
   LogIn,
+  MousePointer2,
   RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 
@@ -32,7 +33,21 @@ import { APP_OVERLAY_ZOOM } from "@/lib/app-mode";
 import { cn } from "@/lib/utils";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
-const LONG_PRESS_MS = 550;
+const LONG_PRESS_MS = 600;
+const LONG_PRESS_HINT_KEY = "ax:map-long-press-hint";
+const hintListeners = new Set<() => void>();
+function subscribeHint(listener: () => void) {
+  hintListeners.add(listener);
+  return () => void hintListeners.delete(listener);
+}
+function readHintSeen() {
+  try {
+    return window.localStorage.getItem(LONG_PRESS_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 const LONG_PRESS_SLOP_PX = 10;
 
 const NO_CATEGORIES: Category[] = [];
@@ -163,6 +178,16 @@ export function ExploreMapView({
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
+  // 길게 누르기 안내: 한 번 닫거나 길게 눌러 써 보면 이 브라우저에서는 다시 띄우지 않는다
+  const hintSeen = useSyncExternalStore(subscribeHint, readHintSeen, () => true);
+  const dismissHint = () => {
+    try {
+      window.localStorage.setItem(LONG_PRESS_HINT_KEY, "1");
+    } catch {
+      // 저장하지 못하면 이번 화면이 다시 그려질 때까지만 닫아 둔다
+    }
+    hintListeners.forEach((listener) => listener());
+  };
   const cancelLongPress = () => {
     if (longPress.current) window.clearTimeout(longPress.current.timer);
     longPress.current = null;
@@ -287,6 +312,8 @@ export function ExploreMapView({
         .sort((e, t) => e.distM - t.distM),
     [storesWithDistance],
   );
+  // 지도에는 선택한 반경(행정동 탭이면 경계) 안의 매장만 그린다
+  const storesInside = useMemo(() => storesWithDistance.filter((e) => e.inside), [storesWithDistance]);
   /** 반경 안 영업 매장 목록. 누르면 그 매장을 고르고 지도를 매장 위치로 옮긴다 */
   const storeRows = (
     <ul className="divide-y divide-border overflow-y-auto">
@@ -333,8 +360,17 @@ export function ExploreMapView({
     <div
       role="tablist"
       aria-label="집계 기준"
-      className="grid grid-cols-2 gap-1 rounded-2xl bg-secondary p-1 app:hidden"
+      className="relative grid grid-cols-2 gap-1 rounded-2xl bg-secondary p-1 app:hidden"
     >
+      {/* 선택 표시는 크기를 늘리거나 튕기지 않고 옆으로 밀리기만 한다 */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.75rem)/2)] rounded-xl bg-primary-soft shadow-sm",
+          "transition-transform duration-200 ease-out motion-reduce:transition-none",
+          summaryView === "dong" && "translate-x-[calc(100%+0.25rem)]",
+        )}
+      />
       {(
         [
           ["radius", `반경 ${radiusLabel} 기준`],
@@ -348,19 +384,11 @@ export function ExploreMapView({
           aria-selected={summaryView === id}
           onClick={() => setSummaryView(id)}
           className={cn(
-            "relative min-h-10 rounded-xl text-sm font-bold transition-colors",
+            "relative min-h-10 rounded-xl text-sm font-bold transition-colors duration-200",
             summaryView === id ? "text-primary" : "text-ink-500 hover:text-foreground",
           )}
         >
-          {summaryView === id && (
-            <motion.span
-              layoutId="area-tab-pill"
-              transition={{ type: "spring", stiffness: 520, damping: 40 }}
-              aria-hidden="true"
-              className="absolute inset-0 rounded-xl bg-card shadow-sm"
-            />
-          )}
-          <span className="relative">{label}</span>
+          {label}
         </button>
       ))}
     </div>
@@ -376,10 +404,11 @@ export function ExploreMapView({
         role="tabpanel"
         aria-label={`반경 ${radiusLabel} 기준`}
         hidden={area !== "radius"}
-        className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-2 motion-safe:duration-300"
+        className="space-y-2 pb-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="rounded-full bg-primary-soft px-2.5 py-1 text-xs font-extrabold text-primary">
+          <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
             반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 인허가 기준
           </span>
           <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
@@ -409,11 +438,12 @@ export function ExploreMapView({
         role="tabpanel"
         aria-label={`${dongLabel} 기준`}
         hidden={area !== "dong"}
-        className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-300"
+        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
       >
         {dongLocked ? (
           <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
-            <span className="inline-block rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
+            <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
               {dongLabel} 집계 · {dongSummary.quarter}
             </span>
             <p className="flex gap-2 text-sm text-ink-600">
@@ -434,7 +464,8 @@ export function ExploreMapView({
         ) : (
           <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="rounded-full bg-foreground px-2.5 py-1 text-xs font-bold text-white">
+              <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
                 {dongLabel} 집계 · {dongSummary.quarter} · {summaryCategory.label}
               </span>
               <span className="text-sm font-bold text-primary tabular-nums">
@@ -567,6 +598,26 @@ export function ExploreMapView({
         data-coach="explore-map"
         className="pointer-events-none absolute top-[36%] left-1/2 size-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
       />
+      {onLongPress && !hintSeen && !picking && (
+        <div
+          role="note"
+          className="pointer-events-auto absolute top-4 left-1/2 z-10 hidden max-w-[min(520px,calc(100%-32rem))] -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm text-ink-700 shadow-float md:flex app:hidden"
+        >
+          <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          <span>
+            지도를 마우스 왼쪽 버튼으로 <b className="font-extrabold text-foreground">0.6초 길게 누르면</b> 그 자리로
+            반경이 옮겨져요
+          </span>
+          <button
+            type="button"
+            onClick={dismissHint}
+            aria-label="안내 닫기"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {clientId !== null && showNaver ? (
         <NaverMapLayer
           clientId={clientId}
@@ -578,7 +629,7 @@ export function ExploreMapView({
           area={area}
           boundary={layers.radius ? boundary : null}
           draftPin={draftPin}
-          stores={layers.stores ? storesWithDistance : NO_STORES}
+          stores={layers.stores ? storesInside : NO_STORES}
           selectedStoreId={selectedStore?.id ?? null}
           onPressMap={(point) => {
             if (!pinMovable) return;
@@ -589,6 +640,7 @@ export function ExploreMapView({
             onLongPress
               ? (point) => {
                   selectStore(null);
+                  dismissHint();
                   onLongPress(point);
                 }
               : undefined
