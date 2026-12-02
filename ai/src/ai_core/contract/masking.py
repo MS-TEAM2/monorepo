@@ -8,9 +8,9 @@ LLM 에는 `MaskedContract` 의 글만 보낸다. 마스킹 뒤에 번호 형식
 금액·날짜·기간·인상률은 가리지 않는다.
 
 규칙 기반이라 놓치는 경우가 있다:
-- 항목명(임대인·성명 등) 없이 문장 속에만 나오는 이름
+- 항목명(임대인·성명 등) 없이 문장 속에만 나오는 이름. '관리인 홍길동(번호)' 꼴만 잡는다
 - 항목명이 없고 광역 지명(서울·경기 등)으로 시작하지 않는 주소
-- 글자 사이에 공백이 들어간 이름
+- 글자 사이에 공백이 들어간 이름 (서명란의 '임차인 홍 길 동 (인)' 꼴은 잡는다)
 다시 검사는 번호 형식만 잡으므로 이름·주소의 누락은 실행 중에 막지 못한다. 그래서 운영에서는
 `mask_pages_with_detector` 로 Azure PII detection(`pii_detect`)의 결과를 더한다. 그래도 놓치는
 경우(예: 광역 지명 없는 주소)가 있다. 누락률은 `ai_core.contract.mask_eval` 로 측정해 보고한다.
@@ -122,6 +122,16 @@ _NAME_PATTERNS = (
     re.compile(rf"{_ROLE}{_PARTY}[ \t]+{_NAME}[ \t]*\((?:인|서명)\)"),
     # 줄 첫머리의 '임차인 홍길동' 으로 끝나는 줄
     re.compile(rf"^[ \t]*{_ROLE}{_PARTY}[ \t]+{_NAME}[ \t]*$", re.M),
+    # 문장 속 '건물 관리인 홍길동(010-...)에게'. 바로 뒤 괄호에 번호가 있는 3글자만 이름으로 본다
+    re.compile(
+        r"(?:관리인|관리소장|담당자)[ \t]+([가-힣]{3})(?![가-힣])(?=[ \t]*\([ \t]*\+?[0-9])"
+    ),
+)
+# 띄어 쓴 이름: '임차인 홍 길 동 (인)', '성명 홍 길 동'. 붙여 쓴 꼴과 띄어 쓴 꼴 모두 가린다
+_SPACED = r"((?:[가-힣][ \t]+){1,3}[가-힣])(?![가-힣])"
+_SPACED_PATTERNS = (
+    re.compile(rf"(?:성[ \t]*명|예[ \t]*금[ \t]*주){_FIELD_SEP}{_SPACED}"),
+    re.compile(rf"{_ROLE}{_PARTY}[ \t]*[:：]?[ \t]*{_SPACED}[ \t]*\((?:인|서명)\)"),
 )
 # 이름 자리에 올 수 있지만 이름이 아닌 말. 문서 전체에서 가려지는 것을 막는다
 _NOT_NAMES = frozenset(
@@ -168,6 +178,20 @@ def _digit_count(value: str) -> int:
     return sum(char.isdigit() for char in value)
 
 
+# 이름 뒤에 공백 없이 붙은 조사. '임대인: 홍길동은' 에서 이름이 '홍길동은' 으로 잡힌다
+_PARTICLES = "은는이가을를의도과와께에로"
+
+
+def _with_particle_stems(names: set[str]) -> tuple[set[str], dict[str, str]]:
+    """조사가 붙어 잡힌 이름은 조사를 뗀 이름도 더하고, 둘이 같은 번호를 쓰도록 짝을 돌려준다.
+
+    4글자 이름이 실제로 조사로 끝날 수도 있어서 붙은 꼴도 그대로 가린다 (놓치는 것보다 낫다).
+    """
+    stems = {name: name[:-1] for name in names if len(name) >= 3 and name[-1] in _PARTICLES}
+    stems = {name: stem for name, stem in stems.items() if stem not in _NOT_NAMES}
+    return names | set(stems.values()), stems
+
+
 def _collect_names(texts: Sequence[str]) -> set[str]:
     names: set[str] = set()
     for text in texts:
@@ -179,7 +203,26 @@ def _collect_names(texts: Sequence[str]) -> set[str]:
     return names
 
 
-def _candidates(text: str, names: set[str]) -> Iterator[_Span]:
+def _collect_spaced_names(texts: Sequence[str]) -> set[str]:
+    """띄어 쓴 이름을 글자 사이 공백을 지운 꼴로 모은다."""
+    names: set[str] = set()
+    for text in texts:
+        for pattern in _SPACED_PATTERNS:
+            for match in pattern.finditer(text):
+                name = re.sub(r"\s", "", match.group(1))
+                if 2 <= len(name) <= 4 and name not in _NOT_NAMES:
+                    names.add(name)
+    return names
+
+
+def _spaced_form(name: str) -> re.Pattern[str]:
+    chars = r"[ \t]+".join(re.escape(char) for char in name)
+    return re.compile(rf"(?<![가-힣]){chars}(?![가-힣])")
+
+
+def _candidates(
+    text: str, names: set[str], spaced: frozenset[str] = frozenset()
+) -> Iterator[_Span]:
     for match in _RRN.finditer(text):
         yield _Span(match.start(), match.end(), RRN)
     for pattern in _PHONES:
@@ -197,6 +240,9 @@ def _candidates(text: str, names: set[str]) -> Iterator[_Span]:
         yield _Span(*match.span("v"), ADDRESS)
     for name in names:
         for match in re.finditer(re.escape(name), text):
+            yield _Span(match.start(), match.end(), NAME)
+    for name in spaced:
+        for match in _spaced_form(name).finditer(text):
             yield _Span(match.start(), match.end(), NAME)
 
 
@@ -229,14 +275,21 @@ def _normalize(value: str) -> str:
 
 
 def _replace(
-    text: str, spans: list[_Span], numbers: dict[str, dict[str, int]], counts: dict[str, int]
+    text: str,
+    spans: list[_Span],
+    numbers: dict[str, dict[str, int]],
+    counts: dict[str, int],
+    aliases: dict[str, str],
 ) -> str:
     parts: list[str] = []
     position = 0
     for span in spans:
         value = text[span.start : span.end]
         seen = numbers[span.kind]
-        number = seen.setdefault(_normalize(value), len(seen) + 1)
+        key = _normalize(value)
+        if span.kind == NAME:
+            key = aliases.get(key, key)
+        number = seen.setdefault(key, len(seen) + 1)
         parts.append(text[position : span.start])
         # 값이 줄을 넘었으면 줄 수를 그대로 두려고 줄바꿈을 남긴다
         parts.append(f"[{LABELS[span.kind]}{number}]" + "\n" * value.count("\n"))
@@ -298,13 +351,22 @@ def _mask(
     if detected is None:
         detected = [[] for _ in texts]
     _check_detected(texts, detected)
-    names = _collect_names(texts) | _detected_names(texts, detected)
+    spaced = frozenset(_collect_spaced_names(texts))
+    names, aliases = _with_particle_stems(
+        _collect_names(texts) | _detected_names(texts, detected) | spaced
+    )
     numbers: dict[str, dict[str, int]] = {kind: {} for kind in PII_KINDS}
     counts = dict.fromkeys(PII_KINDS, 0)
     masked = []
     for text, spans in zip(texts, detected, strict=True):
         masked.append(
-            _replace(text, _merge(_select(_candidates(text, names)), spans), numbers, counts)
+            _replace(
+                text,
+                _merge(_select(_candidates(text, names, spaced)), spans),
+                numbers,
+                counts,
+                aliases,
+            )
         )
 
     residual = _residual_kinds(masked)
