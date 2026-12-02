@@ -300,11 +300,14 @@ AREA_STORE_STATS = [
     ("20254", "11110531", "korean", 4, 3, 1, 1, 0, 0.25, 0.0),
     ("20254", "11110532", "korean", 6, 4, 2, 2, 1, 0.33, 0.17),
     ("20254", "11110540", "korean", 20, 15, 5, 2, 2, 0.1, 0.1),
+    # 여러 업종 합산 시험용. 한식과 같은 동의 중식.
+    ("20254", "11110515", "chinese", 5, 4, 1, 2, 1, 0.4, 0.2),
 ]
 # (분기, 원천 동, 업종, 분기 매출 원천 금액)
 AREA_SALES = [
     ("20254", "11110515", "korean", 30_000_000),
     ("20254", "11110531", "korean", 1_200_000),
+    ("20254", "11110515", "chinese", 3_000_000),
 ]
 TIME = {"00_06": 300, "06_11": 600, "11_14": 900, "14_17": 600, "17_21": 450, "21_24": 150}
 AGE = {"10": 300, "20": 600, "30": 900, "40": 600, "50": 300, "60_plus": 300}
@@ -743,9 +746,13 @@ def test_dong_code_with_center_outside_seoul_is_400(database_url):
 # --- A07 반경 지표 ---
 
 
+def as_list(category):
+    return [category] if isinstance(category, str) else category
+
+
 def radius(url, radius_m, category="chinese"):
     lat, lng = FAR
-    return run(url, lambda db: service.radius_stats(db, lat, lng, radius_m, category))
+    return run(url, lambda db: service.radius_stats(db, lat, lng, radius_m, as_list(category)))
 
 
 def test_small_counts_are_masked_without_exact_value(database_url):
@@ -812,7 +819,9 @@ def test_unknown_category_is_422(database_url):
 def dong(url, dong_code, category="korean", suspended=False):
     return run(
         url,
-        lambda db: service.dong_stats(db, dong_code, category, population_suspended=suspended),
+        lambda db: service.dong_stats(
+            db, dong_code, as_list(category), population_suspended=suspended
+        ),
     )
 
 
@@ -911,7 +920,7 @@ def summary(url, logged_in, category="korean", center=CENTER):
     return run(
         url,
         lambda db: service.get_area_summary(
-            db, lat, lng, 500, category, logged_in=logged_in, population_suspended=False
+            db, lat, lng, 500, as_list(category), logged_in=logged_in, population_suspended=False
         ),
     )
 
@@ -929,9 +938,9 @@ def test_summary_keeps_radius_and_dong_values_apart(database_url):
     assert (result.missing, result.locked) == ([], [])
 
 
-def radius_of(url):
+def radius_of(url, categories=("korean",)):
     lat, lng = CENTER
-    return run(url, lambda db: service.radius_stats(db, lat, lng, 500, "korean"))
+    return run(url, lambda db: service.radius_stats(db, lat, lng, 500, list(categories)))
 
 
 def test_summary_without_login_locks_dong_values(database_url):
@@ -955,3 +964,75 @@ def test_summary_outside_seoul_is_400(database_url):
         summary(database_url, logged_in=True, center=(37.70, 127.20))
 
     assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
+
+
+# --- A07 여러 업종 합산 (SCRUM-304) ---
+
+
+def test_radius_single_category_list_matches_previous_values(database_url):
+    # 업종 1개를 리스트로 보내도 값이 같고, 중복은 한 번만 센다.
+    assert radius(database_url, 500, ["chinese", "chinese"]) == radius(database_url, 500, "chinese")
+
+
+def test_radius_sums_selected_categories(database_url):
+    # 중식(휴게, 기준일 11-23)과 한식(일반, 11-05)을 같이 고르면 기준일은 더 이른 11-05이고
+    # 최근 1년은 2025-11-06 ~ 2026-11-05이다.
+    # 영업 중 I1·I2·I4·O1·O2(중식)와 K1(한식) 6곳, 개업 I1·I3·I4·O1·O2·K1 6건(I2는 기준일 뒤),
+    # 폐업 I3·I5·O3·O4·O5 5건(O6은 기준일 뒤)이다.
+    stats = radius(database_url, 500, ["chinese", "korean"])
+
+    assert stats.base_date.isoformat() == "2026-11-05"
+    assert stats.same_category_count == 6
+    assert stats.opened_1y.model_dump() == {"status": "exact", "count": 6, "display": "6"}
+    assert stats.closed_1y.model_dump() == {"status": "exact", "count": 5, "display": "5"}
+
+
+def test_radius_masks_the_sum_not_each_category(database_url):
+    # 150m 중식+한식: 개업 I1·I3·I4·K1 4건, 폐업 I3·I5 2건. 각각 5건 미만이다.
+    stats = radius(database_url, 150, ["chinese", "korean"])
+
+    assert stats.same_category_count == 4
+    assert stats.opened_1y.status == "masked"
+    assert stats.closed_1y.status == "masked"
+    # 반경을 500m로 넓혀 합계가 5건에 닿으면 정확한 값이다(위 시험). 한식만으로는 가려진다.
+    assert radius(database_url, 500, "korean").opened_1y.status == "masked"
+
+
+def test_radius_base_date_ignores_sources_without_a_successful_run(database_url):
+    # 제과점은 성공한 수집이 없다. 중식과 같이 고르면 성공한 원천(휴게음식점)의 기준일을 쓴다.
+    stats = radius(database_url, 500, ["chinese", "bakery"])
+
+    assert stats.base_date.isoformat() == "2026-11-23"
+
+
+@pytest.mark.parametrize("categories", [[], ["unknown"], ["korean", "unknown"], ["retired"]])
+def test_summary_empty_or_unknown_categories_are_422(database_url, categories):
+    with pytest.raises(AppError) as raised:
+        summary(database_url, logged_in=False, category=categories)
+
+    assert (raised.value.status, raised.value.code) == (422, "validation_error")
+
+
+def test_dong_stats_sum_selected_categories(database_url):
+    # 한식(유사 10, 프랜차이즈 2, 개업 1, 폐업 2)과 중식(5, 1, 2, 1)을 더하고 비율은 다시 계산한다.
+    stats = dong(database_url, "11110515", ["korean", "chinese"])
+
+    assert stats.open_rate == pytest.approx(3 / 15)
+    assert stats.close_rate == pytest.approx(3 / 15)
+    assert stats.franchise_ratio == pytest.approx(3 / 15)
+    # 분기 매출 3,300만 원 ÷ (유사 점포 15 × 3개월)
+    assert stats.avg_sales_per_store == 733_333
+
+
+def test_dong_stats_single_category_list_matches_previous_values(database_url):
+    assert dong(database_url, "11110515", ["korean"]) == dong(database_url, "11110515")
+    assert dong(database_url, "11110515", ["korean", "korean"]) == dong(database_url, "11110515")
+
+
+def test_summary_with_multiple_categories_sums_both_units(database_url):
+    categories = ["korean", "chinese"]
+    result = summary(database_url, logged_in=True, category=categories)
+
+    assert result.radius_stats == radius_of(database_url, categories)
+    assert result.dong_stats == dong(database_url, "11110515", categories)
+    assert result.dong_stats != dong(database_url, "11110515")

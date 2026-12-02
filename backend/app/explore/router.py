@@ -94,6 +94,7 @@ async def list_stores(
         "약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. "
         "없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 "
         "400 `out_of_service_area`다. "
+        "`category`를 여러 번 보내면 선택한 업종 전체를 합산해 계산한다. "
         "개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다."
     ),
 )
@@ -102,7 +103,7 @@ async def get_area_summary(
     db: DbSession,
     lat: Latitude,
     lng: Longitude,
-    category: Annotated[str, Query(description="업종 ID 1개")],
+    category: Annotated[list[str], Query(description="업종 ID. 1개 이상, 여러 번 보내면 합산한다")],
     radius: Annotated[Radius, Query(description="반경(m)")] = Radius.M500,
 ) -> AreaSummaryResponse:
     # 로그인하지 않았거나 약관에 동의하지 않은 사용자는 로그인 전과 같게 응답한다.

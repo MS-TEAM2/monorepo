@@ -361,18 +361,21 @@ def one_year_before(day: date) -> date:
 
 
 async def radius_stats(
-    db: AsyncSession, lat: float, lng: float, radius: int, category: str
+    db: AsyncSession, lat: float, lng: float, radius: int, categories: list[str]
 ) -> RadiusStats:
-    """A07 `radius_stats`. 같은 업종의 반경 안 매장 수와 최근 1년 개업·폐업 수.
+    """A07 `radius_stats`. 선택한 업종의 반경 안 영업 중 매장 수와 최근 1년 개업·폐업 수.
+
+    업종이 여러 개면 업종 전체의 합계다. 5건 미만 마스킹도 합계에 적용하고, 기준일은 선택한
+    업종의 자료 기준일 중 가장 이른 날이다.
 
     최근 1년은 `base_date`를 포함해 거슬러 센다(1년 전 같은 날은 포함하지 않는다). 개업 수는
     지금 폐업했어도 세고, 폐업 수는 폐업일로 센다. 서울 밖 판정은 요약 API(SCRUM-113)가 한다.
     """
     try:
-        (category,) = await requested_categories(db, [category])
+        requested = await requested_categories(db, categories)
         in_radius, _ = _within_radius(lat, lng, radius)
-        same_category = (Store.category_id == category, *in_radius)
-        base_date = await _stores_base_date(db, [category])
+        same_category = (Store.category_id.in_(requested), *in_radius)
+        base_date = await _stores_base_date(db, requested)
 
         open_count = func.count().filter(Store.status == "open")
         if base_date is None:
@@ -568,9 +571,11 @@ def _float(value) -> float | None:
 
 
 async def dong_stats(
-    db: AsyncSession, dong_code: str, category: str, *, population_suspended: bool
+    db: AsyncSession, dong_code: str, categories: list[str], *, population_suspended: bool
 ) -> DongStats | None:
     """A07 `dong_stats`. 현재 행정동을 매핑표로 상권 자료의 동에 연결해 계산한다.
+
+    업종이 여러 개면 업종 전체의 점포·매출을 더하고 비율은 합계로 다시 계산한다.
 
     고를 분기가 없거나, 매핑이 없거나, 그 분기에 이 동의 자료가 전혀 없으면 None이다.
     나뉜 동(split)은 분동 전 통합 값을 그대로 준다.
@@ -610,7 +615,7 @@ async def dong_stats(
                 select(RegionStoreStat).where(
                     RegionStoreStat.quarter == quarter,
                     RegionStoreStat.source_code.in_(codes),
-                    RegionStoreStat.category_id == category,
+                    RegionStoreStat.category_id.in_(categories),
                 )
             )
         ]
@@ -619,7 +624,7 @@ async def dong_stats(
                 select(RegionSale.raw_sales_amount).where(
                     RegionSale.quarter == quarter,
                     RegionSale.source_code.in_(codes),
-                    RegionSale.category_id == category,
+                    RegionSale.category_id.in_(categories),
                 )
             )
         )
@@ -659,19 +664,26 @@ async def get_area_summary(
     lat: float,
     lng: float,
     radius: int,
-    category: str,
+    categories: list[str],
     *,
     logged_in: bool,
     population_suspended: bool | None = None,
 ) -> AreaSummaryResponse:
     """A07. 반경 값과 행정동 값을 단위별로 나눠 담는다.
 
-    로그인 전에는 행정동 값을 계산하지 않는다.
+    로그인 전에는 행정동 값을 계산하지 않는다. 업종이 여러 개면 선택한 업종 전체를 합산한다.
     """
     region = await find_region(db, lat, lng)
     if region is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
-    radius_result = await radius_stats(db, lat, lng, radius, category)
+    try:
+        # 비어 있으면 요청 업종이 없는 것이다. 업종 전체로 넓히지 않고 422로 막는다.
+        if not categories:
+            raise AppError(422, "validation_error", "업종을 한 개 이상 보내야 합니다")
+        categories = await requested_categories(db, categories)
+    except SQLAlchemyError:
+        raise _database_error() from None
+    radius_result = await radius_stats(db, lat, lng, radius, categories)
     area_region = AreaRegion(
         dong_code=region.dong_code, dong_name=region.dong_name, gu_name=region.gu_name
     )
@@ -687,7 +699,7 @@ async def get_area_summary(
     if population_suspended is None:
         population_suspended = settings.population_suspended
     stats = await dong_stats(
-        db, region.dong_code, category, population_suspended=population_suspended
+        db, region.dong_code, categories, population_suspended=population_suspended
     )
     return AreaSummaryResponse(
         region=area_region,
