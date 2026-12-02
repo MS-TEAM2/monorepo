@@ -21,7 +21,17 @@ export function phaseStates(phases: readonly ChecklistPhaseProgress[]): PhaseSta
 
 /** 링 두께(px). 마스크로 가운데를 뚫어 링 모양을 만든다 */
 const RING_WIDTH = 6;
-const RING_MASK = `radial-gradient(farthest-side, transparent calc(100% - ${RING_WIDTH}px), var(--foreground) calc(100% - ${RING_WIDTH}px))`;
+/**
+ * 링 모양 마스크. 안쪽·바깥쪽 경계를 칼같이 끊으면 브라우저가 부드럽게 그리지 못해 계단처럼 보인다.
+ * 경계마다 1px 동안 서서히 바뀌게 해 매끄럽게 한다(마스크는 투명도만 보므로 색은 아무 토큰이나 된다)
+ */
+const RING_MASK = [
+  "radial-gradient(farthest-side",
+  `transparent calc(100% - ${RING_WIDTH + 0.5}px)`,
+  `var(--foreground) calc(100% - ${RING_WIDTH - 0.5}px)`,
+  "var(--foreground) calc(100% - 1px)",
+  "transparent 100%)",
+].join(", ");
 
 /** 끝으로 갈수록 흐려지는 구간의 길이(바퀴 단위). 진행이 짧으면 그 절반만 흐리게 한다 */
 export function ringFade(percent: number): { solid: number; end: number } {
