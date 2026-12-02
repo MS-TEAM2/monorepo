@@ -25,6 +25,28 @@ export function showsContractRecords(stage: ContractStage, search: string | null
   return parseContractQuery(new URLSearchParams(search)).diagnosisId === null;
 }
 
+/** 계약서 올리기 화면(S06)인지. 끝의 `/` 는 무시하고, 조건 확인(S07)·결과(S08) 주소는 다른 화면으로 본다 */
+function isContractScreen(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === "/contract";
+}
+
+/**
+ * 주소가 바뀐 뒤의 계약서 단계.
+ * 계약서 화면을 떠나면 조건 확인(review)·반영 결과(result)를 올리기(upload)로 되돌린다. 단계는 메모리에 남아서,
+ * 되돌리지 않으면 하단 탭으로 다시 들어왔을 때 올리기 칸과 검토 기록 목록이 가려진다.
+ * - 올리기 단계는 그대로 둔다. 분석 중·실패도 올리기 단계 안의 상태라 다른 탭에 다녀와도 바뀌지 않는다.
+ * - 다른 화면에서 단계를 정하고 들어오는 경우(분석기록 다시 열기 → result, 예시 보기 → review)는 떠나는 것이 아니라 그대로 둔다.
+ * - `from` 이 null 이면 첫 렌더(직접 진입·새로고침)라 바꾸지 않는다. 이때 단계는 처음 값인 upload 다.
+ */
+export function contractStageAfterNavigation(
+  stage: ContractStage,
+  from: string | null,
+  to: string | null,
+): ContractStage {
+  if (stage === "upload" || from === null || to === null) return stage;
+  return isContractScreen(from) && !isContractScreen(to) ? "upload" : stage;
+}
+
 /** 기록을 다시 여는 주소. 확인을 마친 계약은 S08, 나머지(분석 중·실패·확인 필요)는 S07 이다 */
 export function contractRecordHref({ id, status }: Pick<ContractListItem, "id" | "status">): string {
   return status === "confirmed" ? contractResultHref(id) : contractReviewHref(id);
