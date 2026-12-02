@@ -178,6 +178,23 @@ def test_cautions_are_sent_to_llm_but_not_returned():
     assert "강행규정" not in repr(result)
 
 
+def test_article_without_caution_is_sent_without_caution_line():
+    llm = FakeLlmClient(lambda system, user: json.dumps({"items": [item()]}))
+    result = check(llm=llm)
+    assert "주의:" not in llm.calls[0][1]
+    assert [found.laws[0].article_no for found in result.items] == ["1"]
+
+
+def test_branch_article_gets_its_own_and_law_wide_cautions():
+    """CSV 는 `19조의2`, 색인은 `19의2` 다. 법 전체(`*`) 주의 문구도 함께 붙는다."""
+    block = law_review._article_block("A1", article("상가건물 임대차보호법", "19의2"))
+    notes = [line for line in block.splitlines() if line.startswith("주의: ")]
+    assert len(notes) == 2
+    assert "환산보증금" in notes[0] and "개정법 시행 이후" in notes[1]
+    other = law_review._article_block("A1", article("상가건물 임대차보호법", "19"))
+    assert [line for line in other.splitlines() if line.startswith("주의: ")] == notes[:1]
+
+
 def test_excluded_laws_match_caution_file_and_are_not_sent():
     with CAUTIONS_PATH.open(encoding="utf-8") as file:
         banned = {
