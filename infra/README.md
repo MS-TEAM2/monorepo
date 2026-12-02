@@ -319,7 +319,7 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 
 **자리 이력은 끈 채로 배포한다(SCRUM-272).** API의 환경 변수 `SURVIVAL_LOCATION_HISTORY`는 기본값이 꺼짐이라 넣지 않으면 된다. 끄면 12·24·36개월이 모두 서울 업종별 Kaplan-Meier 기준선이고, 좌표 주변 매장을 읽지 않으며, A24의 `model`은 사용 모델을 지정해도 null이다. 이 상태의 배포는 좌표 확인(SCRUM-254)을 기다리지 않는다.
 
-**자리 이력은 아래를 모두 끝낸 뒤에 켠다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다.
+**자리 이력은 아래를 모두 끝낸 뒤에 켠다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다. 2026-12-02에는 팀 회의 결정과 AX 승인으로 1·2번 전에 **시험용으로 켰다**(SCRUM-273, `specs/survival-diagnosis/handoff.md`).
 
 1. 화면이 진단에 선택한 위치의 좌표를 보내도록 고친다.
 2. 화면 좌표와 인허가 좌표의 일치를 확인하고 팀이 켜기로 결정해 근거를 기록한다(SCRUM-254).
@@ -342,6 +342,13 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 AX 담당 승인 뒤에 만든다. GitHub 러너는 DB 주소를 읽지 않는다. Job이 5-1의 수집 Job처럼 `id-jjcs-api`와 Key Vault 참조로 `database-url`을 받아, 방금 확인한 이미지 안의 파일 해시로 사용 모델을 옮긴다. 새 역할과 방화벽 규칙은 추가하지 않는다. 수동 실행이라 실행할 때만 과금된다.
 
 `job-activate.yaml` (`$…` 자리는 5-1의 "Job 만들기" 명령으로 채운다. `seoul-openapi-key`는 쓰지 않는다):
+
+- `az keyvault secret show`로 `$KV_DB`를 구하려면 비밀 읽기 권한이 필요하다. 권한이 없으면 수집 Job의 참조를 그대로 쓴다(2026-12-02 이 방법으로 만들었다).
+
+  ```bash
+  KV_DB=$(az containerapp job show -n job-jjcs-ingest-daily -g $RG \
+    --query "properties.configuration.secrets[?name=='database-url'].keyVaultUrl | [0]" -o tsv)
+  ```
 
 ```yaml
 location: westus3
@@ -380,12 +387,17 @@ properties:
 az containerapp job create -n job-jjcs-model-activate -g $RG --yaml job-activate.yaml
 ```
 
-만들 때는 실행하지 않는다. 지금 API 이미지에는 모델 파일이 없어 실행하면 실패한다.
+만들 때는 실행하지 않는다. 모델 파일이 없는 이미지로 실행하면 실패한다. 2026-12-02에 만들었다. 이미지는 매 배포에서 워크플로가 바꾼다.
 
 ### 모델 지정·교체
 
 1. 배포할 파일 하나를 정한다. `model_versions`에 등록한다(`python -m ai_core.survival.registry register`, `specs/survival-diagnosis/handoff.md`). 등록하지 않은 파일은 서버가 로드하지 않는다.
+   - 로컬에서 운영 DB에 등록하려면 `kv-jjcs`의 `database-url`을 읽을 권한이 필요하다. 2026-12-02에는 이 비밀 하나에만 `Key Vault Secrets User`를 잠시 부여하고 등록한 뒤 회수했다. 주소는 환경 변수로만 넘기고 출력하지 않는다.
+   - 등록 전에 운영 DB가 최신 마이그레이션인지 확인한다(`alembic current`). 배포는 마이그레이션을 적용하지 않는다(SCRUM-266).
 2. **같은 파일**을 Azure ML 모델 레지스트리에 올린다. 파일 이름은 `survival.joblib`이어야 한다.
+
+   - `az ml` 확장 설치가 `No module named pip`로 실패하면 azure-cli 환경에 pip이 없는 것이다. uv tool로 설치했다면 `uv pip install --python ~/.local/share/uv/tools/azure-cli/bin/python pip` 뒤 다시 설치한다.
+   - 올린 뒤 `az ml model download`로 받아 SHA-256이 같은지 확인한다.
 
    ```bash
    az ml model create --name <모델 이름> --version <숫자> --type custom_model \
