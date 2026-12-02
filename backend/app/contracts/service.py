@@ -1,14 +1,15 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
 A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226, A32 목록과 A33 진단 연결은 SCRUM-195에서 구현했다.
-A19 삭제는 SCRUM-157에서 구현했고, 멈춘 작업 처리는 SCRUM-144에서 구현한다.
+A19 삭제는 SCRUM-157에서, 멈춘 분석 처리와 남은 원본·OCR 보관분 정리는 SCRUM-144에서 구현했다.
 """
 
 import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -189,7 +190,7 @@ async def _abandon_upload(
 ) -> None:
     """원본을 다 올리지 못했다. 올린 원본을 지우고 계약을 실패로 둔다.
 
-    지우지 못한 원본은 `blob_key`가 남아 정리 작업(SCRUM-144)이 다시 지운다.
+    지우지 못한 원본은 `blob_key`가 남아 정리 작업(`purge_failed_originals`)이 다시 지운다.
     """
     deleted = []
     for key in keys:
@@ -393,13 +394,171 @@ async def expire_contracts(db: AsyncSession, now: datetime) -> int:
     return result.rowcount
 
 
+# 멈춘 분석 (A16, 정리 작업)
+
+# 처리 중 계약이 이 시간 넘게 갱신되지 않으면 멈춘 것으로 본다(기획서 7번, API 명세서 A16).
+STUCK_AFTER = timedelta(minutes=10)
+
+
+async def _fail_stuck(db: AsyncSession, *conditions, now: datetime) -> int:
+    """`conditions`에 맞는 멈춘 처리 중 계약을 실패(`timeout`)로 바꾸고 커밋한다.
+
+    바꾼 수를 돌려준다.
+
+    `WHERE status = 'processing'` 조건이라 분석 작업이 같은 때 끝났으면 한쪽만 적용된다. 분석
+    작업이 아직 살아 있었다면 뒤늦은 결과 저장은 0건이라 버려진다. 파일 행은 건드리지 않아
+    원본과 OCR 보관분은 `purge_ocr_leftovers`·`purge_failed_originals`가 지운다.
+    """
+    result = await db.execute(
+        update(models.Contract)
+        .where(
+            models.Contract.status == "processing",
+            models.Contract.updated_at <= now - STUCK_AFTER,
+            *conditions,
+        )
+        .values(status="failed", step=None, error_code="timeout", updated_at=now)
+    )
+    await db.commit()
+    return result.rowcount
+
+
+async def fail_stuck_contracts(db: AsyncSession, now: datetime) -> int:
+    """정리 작업. 10분 넘게 멈춘 처리 중 계약을 모두 실패로 바꾸고 바꾼 수를 돌려준다.
+
+    다시 불러도 안전하다. 실패가 되면 사용자의 처리 중 계약 1개 제한도 풀린다.
+    """
+    return await _fail_stuck(db, now=now)
+
+
+async def purge_ocr_leftovers(db: AsyncSession, ocr: OcrClient, now: datetime) -> tuple[int, int]:
+    """정리 작업. 실패·취소 중인 계약에 남은 OCR 보관분을 결과 ID로 삭제한다.
+
+    (지운 수, 남은 수)를 돌려준다. 삭제 3번 실패나 컨테이너 종료로 `ocr_result_id`가 남은
+    파일이 대상이다. 삭제하면 결과 ID를 비우고 삭제 시각을 남기며, 실패하면 남겨 다음 실행이
+    다시 시도한다. 처리 중 계약은 분석 작업이 쓰는 중이라 건드리지 않는다. 서비스는 이미 지운
+    ID도 성공으로 돌려준다. 다시 불러도 안전하다.
+    """
+    files = (
+        await db.execute(
+            select(models.ContractFile.id, models.ContractFile.ocr_result_id)
+            .join(models.Contract, models.Contract.id == models.ContractFile.contract_id)
+            .where(
+                models.Contract.status.in_(("failed", "canceling")),
+                models.ContractFile.ocr_result_id.is_not(None),
+                models.ContractFile.ocr_deleted_at.is_(None),
+            )
+        )
+    ).all()
+    # 외부 호출을 기다리는 동안 트랜잭션과 연결을 잡지 않는다.
+    await db.rollback()
+
+    deleted = 0
+    remaining = 0
+    for file in files:
+        try:
+            await ocr.delete(file.ocr_result_id)
+        except (
+            Exception
+        ) as error:  # 취소(CancelledError)는 잡히지 않는다. 오류 내용은 남기지 않는다.
+            logger.warning(
+                "OCR 보관분 삭제 실패 file_id=%s error=%s", file.id, type(error).__name__
+            )
+            remaining += 1
+            continue
+        result = await db.execute(
+            update(models.ContractFile)
+            .where(
+                models.ContractFile.id == file.id,
+                models.ContractFile.ocr_result_id == file.ocr_result_id,
+            )
+            .values(ocr_result_id=None, ocr_deleted_at=now)
+        )
+        deleted += result.rowcount
+    await db.commit()
+    return deleted, remaining
+
+
+async def purge_failed_originals(db: AsyncSession, store: TempFileStore, now: datetime) -> int:
+    """정리 작업. 실패한 계약에 남은 Blob 원본을 지우고, 모두 지워진 계약에 삭제 시각을 남긴다.
+
+    실패했는데 `original_deleted_at`이 비어 있는 계약이 대상이다(테이블 정의서 8장). Blob과 OCR
+    보관분을 모두 지운 것을 확인한 계약만 기록하고, 아직 남은 계약 수를 돌려준다. 파일 행은 계약과
+    함께 지운다. 다시 불러도 안전하다.
+    """
+    failed = and_(models.Contract.status == "failed", models.Contract.original_deleted_at.is_(None))
+    files = (
+        await db.execute(
+            select(models.ContractFile.id, models.ContractFile.blob_key)
+            .join(models.Contract, models.Contract.id == models.ContractFile.contract_id)
+            .where(failed, models.ContractFile.blob_key.is_not(None))
+        )
+    ).all()
+    await db.rollback()
+
+    blob_deleted: list[uuid.UUID] = []
+    for file in files:
+        try:
+            await store.delete(file.blob_key)
+        except Exception as error:  # Blob·네트워크 오류. 취소(CancelledError)는 잡히지 않는다.
+            logger.warning("임시 원본 삭제 실패 file_id=%s error=%s", file.id, type(error).__name__)
+            continue
+        blob_deleted.append(file.id)
+    if blob_deleted:
+        await db.execute(
+            update(models.ContractFile)
+            .where(models.ContractFile.id.in_(blob_deleted))
+            .values(blob_key=None, blob_deleted_at=now)
+        )
+    undeleted = (
+        exists()
+        .where(
+            models.ContractFile.contract_id == models.Contract.id,
+            or_(
+                models.ContractFile.blob_key.is_not(None),
+                and_(
+                    models.ContractFile.ocr_started_at.is_not(None),
+                    models.ContractFile.ocr_deleted_at.is_(None),
+                ),
+            ),
+        )
+        .correlate(models.Contract)
+    )
+    await db.execute(
+        update(models.Contract).where(failed, ~undeleted).values(original_deleted_at=now)
+    )
+    remaining = await db.scalar(select(func.count()).select_from(models.Contract).where(failed))
+    await db.commit()
+    return remaining
+
+
+@asynccontextmanager
+async def open_ocr_client(endpoint: str | None) -> AsyncIterator[OcrClient | None]:
+    """정리 작업이 OCR 보관분을 지우는 데 쓸 클라이언트. 주소가 없으면 None이다.
+
+    인증은 관리 ID(`DefaultAzureCredential`)로 한다. 클라이언트는 이벤트 루프에 묶여 있어 정리
+    작업이 시작한 뒤 이 안에서 열고 닫는다.
+    """
+    if not endpoint:
+        yield None
+        return
+
+    from azure.identity.aio import DefaultAzureCredential
+
+    from ai_core.contract.ocr_azure import AzureOcrClient
+
+    async with DefaultAzureCredential() as credential:
+        async with AzureOcrClient(endpoint, credential) as ocr:
+            yield ocr
+
+
 async def purge_all_canceling_contracts(
     db: AsyncSession, store: TempFileStore, now: datetime
 ) -> int:
     """정리 작업. 취소 중인 모든 계약의 원본과 기록을 지우고 남은 계약 수를 돌려준다.
 
     사용자가 삭제를 요청했지만 끝내지 못한 것(A19·A02)과 만료된 계약이 대상이다. 결과 ID가 있는
-    OCR 보관분이 남은 계약은 남는다(SCRUM-144). 다시 불러도 안전하다.
+    OCR 보관분이 남은 계약은 남고, `purge_ocr_leftovers`가 먼저 지운 뒤에야 지워진다. 다시
+    불러도 안전하다.
     """
     await purge_canceling_contracts(db, store, now=now)
     remaining = await db.scalar(
@@ -419,7 +578,7 @@ async def purge_canceling_contracts(
     A02·A19·A30이 함께 쓴다. 다시 불러도 안전하다. 원본을 지우는 동안에는 트랜잭션을 잡지
     않는다. 파일 행은 Blob과 OCR 보관분을 모두 지운 뒤에만 지우고, 파일 행이 남은 계약은
     RESTRICT 때문에 남긴다. 처음 읽은 뒤에 OCR 상태가 바뀔 수 있어 지울 때도 다시 확인한다.
-    OCR 보관분 삭제는 아직 OCR 클라이언트가 없어 정리 작업(SCRUM-144·158)이 맡는다.
+    OCR 보관분 삭제는 `purge_ocr_leftovers`가 맡는다.
     커밋은 부르는 쪽이 한다.
     """
     canceling = models.Contract.status == "canceling"
@@ -750,9 +909,17 @@ async def _find(
 async def get_contract(
     db: AsyncSession, user_id: uuid.UUID, contract_id: uuid.UUID
 ) -> ContractDetailResponse:
-    """A16. 다른 사용자의 계약, 취소 중이거나 만료된 계약은 404다."""
+    """A16. 다른 사용자의 계약, 취소 중이거나 만료된 계약은 404다.
+
+    10분 넘게 갱신되지 않은 처리 중 계약은 조회할 때 실패(`timeout`)로 바꾼다. 원본과 OCR 보관분은
+    정리 작업이 지운다.
+    """
     try:
-        return await _detail(db, await _find(db, user_id, contract_id))
+        contract = await _find(db, user_id, contract_id)
+        if contract.status == "processing" and contract.updated_at <= _now() - STUCK_AFTER:
+            if await _fail_stuck(db, models.Contract.id == contract_id, now=_now()):
+                contract = await _find(db, user_id, contract_id)
+        return await _detail(db, contract)
     except SQLAlchemyError:
         raise _database_error() from None
 
@@ -1198,7 +1365,7 @@ async def _delete_originals(
         try:
             await store.delete(file.blob_key)
         except Exception as error:
-            # 남은 원본은 blob_key가 남아 정리 작업(SCRUM-144)이 다시 지운다.
+            # 남은 원본은 blob_key가 남아 정리 작업(`purge_failed_originals`)이 다시 지운다.
             logger.error("계약서 원본 삭제 실패 error=%s", type(error).__name__)
             all_deleted = False
             continue
@@ -1350,7 +1517,7 @@ async def run_analysis(
     파일을 OCR에 보내기 전, 단계를 바꿀 때, 결과를 저장할 때 계약이 `processing`인지 확인해,
     취소됐으면 남은 파일을 보내지 않고 다음 단계로도 가지 않으며 결과를 버린다.
     성공·실패·취소 모두 Blob 원본을 지우고, OCR 보관분은 `analyze_contract`가 지운다. 작업이
-    중간에 취소되면(컨테이너 종료) SCRUM-144가 처리한다.
+    중간에 취소되거나 죽으면(컨테이너 종료) 10분 뒤 실패 처리되고 정리 작업이 남은 것을 지운다.
     """
     processing = (models.Contract.id == contract_id, models.Contract.status == "processing")
 
