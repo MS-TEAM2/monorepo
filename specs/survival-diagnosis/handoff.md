@@ -307,7 +307,7 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 | Azure ML | `aml-jjcs-wus3`의 `jjcs-survival` v1. 기존 `jjcs-survival-experiment` v1은 다른 사람의 재현 실험이라 쓰지 않았다 |
 | 운영 DB | `model_versions`에 등록 후 배포에서 `is_active=true`. 다른 행 없음 |
 | 배포 | `deploy.yml` run 46793105465 성공(모델 준비 → 새 리비전 확인 → 사용 모델 지정). 다음 배포 run 46793237816도 성공했고 사용 모델은 그대로 |
-| 확인 | 운영 `/health`의 `survival_model_sha256`이 위 해시와 같음. 자리 이력을 끈 상태에서 A24 `model`은 null. 운영 진단은 팀원이 화면에서 확인 |
+| 확인 | 운영 `/health`의 `survival_model_sha256`이 위 해시와 같음. 자리 이력을 켜기 전(끈 상태)에는 A24 `model`이 null이었고, 켠 뒤에는 logistic 지표를 보인다. 운영 `model_versions`를 읽기 전용으로 조회해 1행·활성 1행을 확인했다. 운영 진단은 팀원이 화면에서 확인 |
 
 - **자리 이력 시험용 켬:** 회의 결정으로 배포 확인 뒤 `SURVIVAL_LOCATION_HISTORY=true`로 켰다(리비전 `ca-jjcs-api--0000135`). A24 `model`이 logistic으로 바뀌었다. **화면은 아직 예시 동 기준점 좌표를 보내므로 1년 확률·요인은 고른 위치를 반영하지 않는다.** 같은 예시 동이면 주소가 달라도 값이 같다. 켜는 조건(위 "업종 기준선 먼저 배포")을 채우기 전의 시험 상태다.
 - **끄기:** `az containerapp update -n ca-jjcs-api -g rg-jjcs-prod-krc --set-env-vars SURVIVAL_LOCATION_HISTORY=false`. 이미지 배포로는 바뀌지 않는다. 사용 모델(`is_active`)과 GitHub 변수는 그대로 두며, 1년은 업종 기준선으로 돌아간다.
