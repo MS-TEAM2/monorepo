@@ -383,7 +383,7 @@ export function DiagnosisInputScreen() {
     setRunError(null);
     const startedAt = Date.now();
     try {
-      await s.runDiagnosis({ record: true });
+      await s.runDiagnosis();
     } catch (error) {
       setIsRunning(false);
       setRunError(toErrorKind(error));
