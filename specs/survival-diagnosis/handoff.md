@@ -296,6 +296,25 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 - **화면 문구 [FE 확인 필요]:** 면적을 넣었는데 1년이 기준선이면 화면은 "이 자리의 이력 자료가 없어"라고 안내하고(`frontend/src/lib/survival-view.ts`), 면적이 없으면 면적을 넣으면 위치 조건을 반영한다고 안내한다(`diagnosis-report-view.tsx`). 자리 이력을 끈 상태에서는 둘 다 사실과 다르다. 데이터 안내 화면은 `model`이 null이면 "검증을 통과한 생존모델이 없어요"라고 한다(`about-data-view.tsx`).
 - **2026-12-01 확인:** 임시 PostGIS에 SCRUM-120 백업 파일(SHA-256 `db95283643613dba…`)을 등록·지정하고 서버의 해시 확인을 거쳐 진단했다. 끈 상태의 카페는 0.8559 / 0.725 / 0.618이 모두 `km_baseline`이었고 A24 `model`은 null이었다. 행정동 판정은 대신했다. 운영 DB·Azure ML·Job은 확인하지 않았다.
 
+### 첫 운영 배포 (SCRUM-273, 2026-12-02)
+
+팀 회의에서 모델 운영 배포를 먼저 하기로 했고 AX 담당 승인을 받았다. 절차는 `infra/README.md` 5-3이다.
+
+| 항목 | 값 |
+| --- | --- |
+| 모델 파일 | `logistic-2023-20261124`, SHA-256 `db95283643613dba6e1abe5558d039df7c8c677081dddd7a8d9ba853cbe79b9c` |
+| 선택 이유 | SCRUM-120 서비스 모델. 2025년 시험(SCRUM-119 `final_report.json`)을 통과한 설정과 데이터로 학습했고, 등록 코드가 학습·평가 보고서와 일치를 확인했다. 원본은 로컬 백업 |
+| Azure ML | `aml-jjcs-wus3`의 `jjcs-survival` v1. 기존 `jjcs-survival-experiment` v1은 다른 사람의 재현 실험이라 쓰지 않았다 |
+| 운영 DB | `model_versions`에 등록 후 배포에서 `is_active=true`. 다른 행 없음 |
+| 배포 | `deploy.yml` run 46793105465 성공(모델 준비 → 새 리비전 확인 → 사용 모델 지정). 다음 배포 run 46793237816도 성공했고 사용 모델은 그대로 |
+| 확인 | 운영 `/health`의 `survival_model_sha256`이 위 해시와 같음. 자리 이력을 끈 상태에서 A24 `model`은 null. 운영 진단은 팀원이 화면에서 확인 |
+
+- **자리 이력 시험용 켬:** 회의 결정으로 배포 확인 뒤 `SURVIVAL_LOCATION_HISTORY=true`로 켰다(리비전 `ca-jjcs-api--0000135`). A24 `model`이 logistic으로 바뀌었다. **화면은 아직 예시 동 기준점 좌표를 보내므로 1년 확률·요인은 고른 위치를 반영하지 않는다.** 같은 예시 동이면 주소가 달라도 값이 같다. 켜는 조건(위 "업종 기준선 먼저 배포")을 채우기 전의 시험 상태다.
+- **끄기:** `az containerapp update -n ca-jjcs-api -g rg-jjcs-prod-krc --set-env-vars SURVIVAL_LOCATION_HISTORY=false`. 이미지 배포로는 바뀌지 않는다. 사용 모델(`is_active`)과 GitHub 변수는 그대로 두며, 1년은 업종 기준선으로 돌아간다.
+- **모델을 빼야 할 때:** GitHub 변수 `SURVIVAL_AML_MODEL_NAME`·`SURVIVAL_AML_MODEL_VERSION`·`SURVIVAL_MODEL_SHA256`을 지우고 `gh workflow run deploy.yml --ref main`을 실행한다. 진단은 생존확률 없이(`model_not_ready`) 동작한다. 처음 배포한 모델이라 되돌릴 이전 모델이 없다. `is_active`는 이 행에 남으므로, A24가 쓰지 않는 모델을 보이지 않게 하려면 운영 DB에서 `UPDATE model_versions SET is_active = false WHERE is_active`를 승인 뒤 실행한다. 행은 지우지 않는다.
+- **배포 중 발견:** 배포는 DB 마이그레이션을 적용하지 않는다(SCRUM-266). 같은 날 `main`의 0009(SCRUM-276)가 운영에 없어 사용자 요청으로 0008 → 0009를 수동 적용했다.
+- **권한:** 운영 DB 등록에 쓴 `database-url` 읽기 권한은 작업 뒤 회수했다.
+
 ### 그 전에 해 본 것
 
 - **Kaplan-Meier:** 업종별 12·24·36개월 점 추정만 계산했다(3장, 4장 1번). 신뢰구간, 보정, 기준선 함수는 하지 않았다.
