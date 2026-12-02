@@ -255,14 +255,14 @@ Container Apps Job 하나가 백엔드 이미지로 `python -m app.jobs.cleanup`
 
 | Job | cron (UTC) | 한국 시간 | 하는 일 |
 | --- | --- | --- | --- |
-| `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 만료·삭제 요청 뒤 남은 진단·계약과 원본, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
+| `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 10분 넘게 멈춘 분석 계약의 실패 처리, 실패·삭제 요청·만료 계약에 남은 OCR 보관분과 원본, 만료·삭제 요청 뒤 남은 진단·계약, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
 
-- 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)만 쓰고 외부 API는 부르지 않는다.
+- 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)을 쓰고, 남은 OCR 보관분을 지울 때만 OCR 서비스(Document Intelligence)의 삭제 API를 부른다.
 - 다시 실행해도 안전하다. 단계마다 따로 실행해 한 단계가 실패해도 다음 단계는 계속하고, 실패한 단계가 있으면 종료 코드가 1이라 Job 실행 이력에도 실패로 보인다. 못 지운 삭제는 다음 실행이 이어서 지운다.
 - 출력과 로그에는 개수만 남는다(예: `{"counts": {...}, "failed": []}`). 사용자·계약 ID, 주소, 예외 메시지는 남기지 않는다.
 - 동의하지 않은 사용자를 지우기까지의 일수는 환경 변수 `UNCONSENTED_RETENTION_DAYS`(기본 7)로 바꾼다. 7일은 제안값이며 API 명세서 11장 확인 항목이다.
-- 결과 ID가 있는 OCR 보관분을 다시 지우는 일은 하지 않는다(SCRUM-144). 그런 계약은 취소 중으로 남고 출력의 `contracts_remaining`에 잡힌다.
-- 필요한 값은 API와 같다: Key Vault의 `database-url`, 임시 원본 저장소 주소 `BLOB_ACCOUNT_URL`(`https://stjjcscontract.blob.core.windows.net`), 관리 ID의 `AZURE_CLIENT_ID`. 컨테이너 이름은 기본값 `temp-originals`를 쓴다.
+- 10분 넘게 갱신되지 않은 처리 중 계약은 실패(`timeout`)로 바꾸고(SCRUM-144), 결과 ID가 남은 OCR 보관분은 그 ID로 삭제 API를 불러 지운다. 지우지 못하면 다음 실행이 다시 시도하고 그 계약은 남는다(출력의 `ocr_leftovers_remaining`, `contracts_remaining`, `failed_originals_remaining`). `AZURE_DOCINTEL_ENDPOINT`가 없으면 OCR 삭제 단계를 건너뛰고 `ocr_leftovers_skipped: 1`로 보고한다(원본 삭제와 실패 처리는 계속한다). OCR 서비스는 분석이 끝난 뒤 24시간이 지나면 자동으로 지운다.
+- 필요한 값은 API와 같다: Key Vault의 `database-url`, 임시 원본 저장소 주소 `BLOB_ACCOUNT_URL`(`https://stjjcscontract.blob.core.windows.net`), 관리 ID의 `AZURE_CLIENT_ID`, OCR 삭제용 `AZURE_DOCINTEL_ENDPOINT`(`https://di-jjcs.cognitiveservices.azure.com/`, 5절 표와 같음). 관리 ID `id-jjcs-api`에는 `di-jjcs`의 `Cognitive Services User` 역할이 있어야 한다(API 앱과 같은 ID라 이미 있다). 컨테이너 이름은 기본값 `temp-originals`를 쓴다.
 
 `job-cleanup.yaml` (`$…` 자리는 5-1의 값으로 채운다):
 
@@ -299,10 +299,14 @@ properties:
             value: https://stjjcscontract.blob.core.windows.net
           - name: AZURE_CLIENT_ID
             value: $MI_CLIENT
+          - name: AZURE_DOCINTEL_ENDPOINT
+            value: https://di-jjcs.cognitiveservices.azure.com/
         resources:
           cpu: 0.5
           memory: 1Gi
 ```
+
+이미 만든 Job에는 환경 변수만 추가한다: `az containerapp job update -n job-jjcs-cleanup -g $RG --set-env-vars AZURE_DOCINTEL_ENDPOINT=https://di-jjcs.cognitiveservices.azure.com/`
 
 ```bash
 az containerapp job create -n job-jjcs-cleanup -g $RG --yaml job-cleanup.yaml

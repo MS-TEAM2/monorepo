@@ -34,6 +34,7 @@ from app.contracts.schemas import (
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
 from app.errors import AppError
+from app.jobs.cleanup import run_cleanup
 from app.storage.local import LocalTempFileStore
 from app.users import service as users_service
 
@@ -1770,3 +1771,238 @@ def test_contract_without_saved_law_check_returns_null(database_url, status):
     contract_id = add_contract(database_url, status=status)
 
     assert get(database_url, contract_id).law_check is None
+
+
+# --- 멈춘 분석과 남은 원본·OCR 보관분 정리 (SCRUM-144) ---
+
+
+def age(url, contract_id, minutes):
+    """계약이 마지막으로 갱신된 지 `minutes`분이 지난 것으로 만든다."""
+    execute(
+        url,
+        "UPDATE contracts SET updated_at = now() - make_interval(mins => :minutes) WHERE id = :id",
+        id=contract_id,
+        minutes=minutes,
+    )
+
+
+def mark_ocr_sent(url, contract_id, ocr, result_id=None, hours_ago=0):
+    """파일을 OCR에 보냈고(결과 ID를 받았으면 서비스에 보관분이 있다)는 상태로 만든다."""
+    if result_id is not None:
+        ocr.stored.add(result_id)
+    execute(
+        url,
+        "UPDATE contract_files SET ocr_result_id = :result_id, "
+        "ocr_started_at = now() - make_interval(hours => :hours) WHERE contract_id = :id "
+        "AND sort_order = 0",
+        id=contract_id,
+        result_id=result_id,
+        hours=hours_ago,
+    )
+
+
+def run_job(url, store, ocr=None):
+    async def main():
+        engine = create_async_engine(url)
+        try:
+            return await run_cleanup(create_session_factory(engine), store, ocr=ocr)
+        finally:
+            await engine.dispose()
+
+    report = asyncio.run(main())
+    assert report.failed == []
+    return report
+
+
+@pytest.mark.parametrize(
+    ("minutes", "status", "error_code"), [(9, "processing", None), (11, "failed", "timeout")]
+)
+def test_reading_a_contract_fails_it_only_after_ten_minutes(
+    database_url, minutes, status, error_code
+):
+    contract_id = add_contract(database_url, status="processing")
+    age(database_url, contract_id, minutes)
+
+    detail = get(database_url, contract_id)
+
+    assert (detail.status, detail.error_code) == (status, error_code)
+    assert detail.step is None if status == "failed" else detail.step == "ocr"
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["error_code"]) == (status, error_code)
+
+
+def test_reading_does_not_fail_other_users_or_finished_contracts(database_url):
+    other = add_contract(database_url, status="processing", user_id=OTHER, diagnosis_id=None)
+    age(database_url, other, 30)
+    done = add_contract(database_url, status="needs_review")
+    age(database_url, done, 30)
+
+    assert error_of(lambda: get(database_url, other)) == (404, "not_found")
+    assert get(database_url, done).status == "needs_review"
+    assert contract_state(database_url, other)["status"] == "processing"
+
+
+def test_failing_a_stuck_contract_lets_the_user_upload_again(database_url, tmp_path):
+    contract_id = add_contract(database_url, status="processing")
+    age(database_url, contract_id, 11)
+
+    run_job(database_url, LocalTempFileStore(tmp_path))
+
+    accepted = upload(database_url, LocalTempFileStore(tmp_path), diagnosis_id=None)
+    assert accepted.status == "processing"
+
+
+def test_job_fails_stuck_contract_and_deletes_originals_and_ocr(database_url, tmp_path):
+    # 분석하던 컨테이너가 죽어 원본과 OCR 보관분이 남은 계약이다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    ocr = FakeOcrClient()
+    mark_ocr_sent(database_url, contract_id, ocr, result_id="fake-1")
+    age(database_url, contract_id, 11)
+    fresh = add_contract(database_url, status="processing", user_id=OTHER, diagnosis_id=None)
+    age(database_url, fresh, 9)
+
+    report = run_job(database_url, store, ocr)
+
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["step"], state["error_code"]) == ("failed", None, "timeout")
+    assert state["original_deleted_at"] is not None
+    assert list(tmp_path.iterdir()) == []
+    assert ocr.stored == set()
+    for row in analysis_files(database_url, contract_id):
+        assert row["blob_key"] is None and row["blob_deleted_at"] is not None
+    [first, _] = analysis_files(database_url, contract_id)
+    assert first["ocr_result_id"] is None and first["ocr_deleted_at"] is not None
+    assert report.counts["contracts_failed_stuck"] == 1
+    # 10분이 안 된 다른 사용자의 계약은 그대로다.
+    assert contract_state(database_url, fresh)["status"] == "processing"
+
+
+def test_job_retries_blob_and_ocr_deletion_until_they_succeed(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    ocr = FakeOcrClient(delete_failures=1)
+    mark_ocr_sent(database_url, contract_id, ocr, result_id="fake-1")
+    age(database_url, contract_id, 11)
+
+    class BrokenStore(LocalTempFileStore):
+        async def _remove(self, key):
+            raise OSError("blob unavailable")
+
+    run_job(database_url, BrokenStore(tmp_path), ocr)
+
+    # 둘 다 지우지 못했으므로 계속 남고 삭제 시각도 기록하지 않는다.
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["original_deleted_at"]) == ("failed", None)
+    assert any(row["blob_key"] for row in analysis_files(database_url, contract_id))
+    [first, _] = analysis_files(database_url, contract_id)
+    assert first["ocr_result_id"] == "fake-1"
+
+    # 다음 실행이 이어서 지운다.
+    run_job(database_url, store, ocr)
+
+    assert contract_state(database_url, contract_id)["original_deleted_at"] is not None
+    assert list(tmp_path.iterdir()) == []
+    assert ocr.stored == set()
+
+
+def test_job_without_ocr_client_keeps_the_ocr_copy_but_still_deletes_originals(
+    database_url, tmp_path
+):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    ocr = FakeOcrClient()
+    mark_ocr_sent(database_url, contract_id, ocr, result_id="fake-1")
+    age(database_url, contract_id, 11)
+
+    report = run_job(database_url, store, None)
+
+    assert report.counts["ocr_leftovers_skipped"] == 1
+    assert list(tmp_path.iterdir()) == []
+    # OCR 보관분이 남았으므로 삭제 완료로 기록하지 않는다.
+    assert contract_state(database_url, contract_id)["original_deleted_at"] is None
+    assert ocr.stored == {"fake-1"}
+
+
+@pytest.mark.parametrize(
+    ("hours", "recorded"),
+    [(23, False), (25, True)],
+)
+def test_ocr_without_result_id_is_recorded_only_after_24_hours(
+    database_url, tmp_path, hours, recorded
+):
+    # OCR 요청의 응답을 받지 못해 결과 ID가 없다. 서비스의 24시간 자동 삭제만 남는다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    mark_ocr_sent(database_url, contract_id, FakeOcrClient(), result_id=None, hours_ago=hours)
+    age(database_url, contract_id, 11)
+
+    run_job(database_url, store, FakeOcrClient())
+
+    assert (
+        contract_state(database_url, contract_id)["original_deleted_at"] is not None
+    ) == recorded
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_canceling_contract_with_ocr_copy_is_purged_with_ocr_client(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    ocr = FakeOcrClient()
+    mark_ocr_sent(database_url, contract_id, ocr, result_id="fake-1")
+    execute(
+        database_url, "UPDATE contracts SET status = 'canceling' WHERE id = :id", id=contract_id
+    )
+
+    run_job(database_url, store, None)
+    # OCR 클라이언트가 없으면 보관분을 지울 수 없어 계약이 남는다.
+    assert contract_state(database_url, contract_id)["status"] == "canceling"
+
+    run_job(database_url, store, ocr)
+
+    assert execute(database_url, "SELECT 1 FROM contracts WHERE id = :id", id=contract_id) == []
+    assert ocr.stored == set()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_processing_contract_ocr_copy_is_left_to_its_analysis(database_url, tmp_path):
+    # 아직 10분이 안 된 처리 중 계약의 OCR은 분석 작업이 쓰는 중이라 정리 작업이 지우지 않는다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, _ = uploaded(database_url, store)
+    ocr = FakeOcrClient()
+    mark_ocr_sent(database_url, contract_id, ocr, result_id="fake-1")
+
+    run_job(database_url, store, ocr)
+
+    assert ocr.calls == []
+    assert contract_state(database_url, contract_id)["status"] == "processing"
+    assert list(tmp_path.iterdir()) != []
+
+
+def test_killed_analysis_is_failed_and_cleaned_after_ten_minutes(database_url, tmp_path):
+    # 컨테이너 종료로 분석 작업이 OCR 결과를 기다리다 취소되고 끝내 상태를 저장하지 못한다.
+    store = LocalTempFileStore(tmp_path)
+    contract_id, files = uploaded(database_url, store)
+    ocr = FakeOcrClient(hang=True)
+
+    async def scenario(factory):
+        task = asyncio.create_task(
+            service.run_analysis(factory, store, services(ocr=ocr), contract_id, files)
+        )
+        await ocr.waiting.wait()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    with_session(database_url, scenario)
+
+    # 아직 실패 처리 전이고, 서비스에 보낸 파일의 보관분은 취소돼도 삭제를 시도한다.
+    assert contract_state(database_url, contract_id)["status"] == "processing"
+    age(database_url, contract_id, 11)
+
+    run_job(database_url, store, ocr)
+
+    state = contract_state(database_url, contract_id)
+    assert (state["status"], state["error_code"]) == ("failed", "timeout")
+    assert state["original_deleted_at"] is not None
+    assert list(tmp_path.iterdir()) == []
+    assert ocr.stored == set()
