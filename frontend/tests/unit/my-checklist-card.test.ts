@@ -157,7 +157,7 @@ describe("마이페이지 체크리스트 카드", () => {
   });
 });
 
-describe("진행률 링 그라데이션", () => {
+describe("진행률 링", () => {
   const render = (summary: Parameters<typeof ChecklistCardView>[0]["summary"]) =>
     renderToStaticMarkup(createElement(ChecklistCardView, { summary, updatedAt: null, onOpen: () => {} }));
   const phases = [{ phase: "계약 전" as const, done: 1, total: 2 }];
@@ -171,18 +171,16 @@ describe("진행률 링 그라데이션", () => {
     next: { phase: "계약 전" as const, title: "건축물 용도 확인" },
   };
 
-  it("진행 중이면 브랜드 주황 토큰 그라데이션으로 링을 그린다", () => {
+  it("그라데이션 없이 단색이고, 끝내기 전에는 흐린 주황으로 서서히 나타난다", () => {
     const markup = render(summary);
-    const id = markup.match(/<linearGradient id="([^"]+)"/)?.[1];
-    expect(id).toBeTruthy();
-    expect(markup).toContain(`stroke="url(#${id})"`);
-    expect(markup).toContain("stop-color:var(--brand-300)");
-    expect(markup).toContain("stop-color:var(--primary)");
+    expect(markup).not.toContain("linearGradient");
+    expect(markup).toMatch(/class="[^"]*stroke-primary opacity-50/);
+    expect(markup).toContain("motion-safe:fade-in");
   });
 
-  it("모두 끝내면 초록 토큰 그라데이션으로 바뀐다", () => {
+  it("모두 끝내면 선명한 초록이다", () => {
     const markup = render({ ...summary, done: 2, percent: 100, phases: [{ ...phases[0], done: 2 }], next: null });
-    expect(markup).toContain("stop-color:var(--success-500)");
-    expect(markup).not.toContain("stop-color:var(--primary)");
+    expect(markup).toContain("stroke-success-500");
+    expect(markup).not.toContain("opacity-50");
   });
 });

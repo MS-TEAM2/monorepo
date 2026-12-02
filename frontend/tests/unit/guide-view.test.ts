@@ -69,12 +69,12 @@ describe("체크리스트 진행 표시 (SCRUM-282)", () => {
   const markupWith = (done: string[]) =>
     render({ savedRecord: { category: "korean", reportType: null, conditions: [], done } });
 
-  it("그라데이션 링·완료 수·다음 할 일과 누를 수 있는 시기 막대를 보여 준다", () => {
+  it("진행률 링·완료 수·다음 할 일과 누를 수 있는 시기 막대를 보여 준다", () => {
     const markup = markupWith([]);
     expect(markup).toContain("전체 진행");
     expect(markup).toMatch(/0\/\d+개 완료/);
     expect(markup).toContain("다음 할 일 · ");
-    expect(markup).toMatch(/<linearGradient id="[^"]+"/);
+    expect(markup).toMatch(/stroke-primary opacity-50/);
     expect(markup).toContain('aria-label="체크리스트 시기"');
     expect(markup).toMatch(/aria-pressed="true"/);
   });
