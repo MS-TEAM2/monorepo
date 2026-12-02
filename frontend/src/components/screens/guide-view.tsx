@@ -8,8 +8,8 @@ import {
   Landmark,
   RefreshCw,
   RotateCcw,
-  SlidersHorizontal,
   TriangleAlert,
+  Undo2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -265,7 +265,7 @@ export function GuideView({
                 onClick={() => goStep(0)}
                 className="group -mr-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-ink-400 transition-colors hover:text-primary"
               >
-                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <Undo2 className="size-3.5" aria-hidden="true" />
                 <span className="underline decoration-ink-300 underline-offset-4 group-hover:decoration-primary">
                   업종·조건 바꾸기
                 </span>
