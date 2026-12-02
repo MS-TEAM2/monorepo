@@ -162,6 +162,7 @@ export function ContractTermsForm({
             type="button"
             disabled={submitting}
             onClick={onSubmit}
+            data-coach="contract-terms-submit"
             className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
           >
             <ClipboardCheck className="size-4" aria-hidden="true" />

@@ -243,6 +243,7 @@ export function ContractView({
           <ContractPreview source="example" files={contractDraft?.files ?? []} />
           <section
             key="review"
+            data-coach="contract-terms"
             className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
           >
             <ContractTermsForm
@@ -261,6 +262,7 @@ export function ContractView({
       {contractStage === "result" && appliedContract && (
         <div
           key="result"
+          data-coach="contract-result"
           className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
           {!linked && (

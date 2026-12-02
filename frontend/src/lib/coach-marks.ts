@@ -1,11 +1,10 @@
 /**
- * 화면별 사용법 안내(코치마크). 상권 지도·창업 진단·계약서 검토·체크리스트 첫 방문에 안내 창을 띄우고,
- * `둘러보기`를 누르면 화면의 주요 부분을 차례로 짚어 준다 (components/coach).
- * 안내할 단계, 다시 묻는 규칙, 말풍선 위치 계산은 화면과 분리해 이 파일에 둔다.
+ * 화면별 사용법 안내(코치마크). 상권 지도·창업 진단·계약서 검토·체크리스트에 들어가면 안내 창을 먼저 띄우고,
+ * `둘러보기`를 누르면 예시로 실제 화면을 오가며 따라 해 본다 (lib/coach-demo, components/coach).
+ * 안내 창을 다시 띄울지, 안내 대상 화면 주소, 말풍선 위치 계산은 화면과 분리해 이 파일에 둔다.
  *
- * 다시 묻는 규칙
- * - `다시 보지 않기`를 체크하고 닫거나 둘러보기를 끝까지 마치면 그 화면은 더 묻지 않는다(localStorage).
- * - 체크 없이 닫거나 둘러보기를 중간에 건너뛰면 이번 방문(탭)에서만 숨기고 다음에 또 묻는다(sessionStorage).
+ * 다시 묻는 규칙: `다시 보지 않기`를 체크하고 닫거나 둘러보기를 시작해야만 그 화면은 더 묻지 않는다(localStorage).
+ * 체크하지 않으면 닫거나 끝까지 봐도 그 화면에 들어올 때마다 계속 묻는다.
  */
 
 export type CoachPage = "explore" | "diagnose" | "contract" | "guide";
@@ -35,104 +34,7 @@ export type CoachGuide = {
   title: string;
   /** 안내 창에서 이 화면으로 할 수 있는 일을 짧게 세 줄로 알린다 */
   lines: readonly [string, string, string];
-  steps: Record<CoachVariant, readonly CoachStep[]>;
 };
-
-const TABS_APP: CoachStep = {
-  id: "tabs",
-  target: "tabs",
-  title: "다른 기능으로 이어가요",
-  body: "지도에서 고른 상권은 진단·계약서·체크리스트로 이어져요. 아래 탭으로 오갈 수 있어요.",
-  placement: "top",
-};
-
-const NAV_WEB: CoachStep = {
-  id: "nav",
-  target: "nav",
-  title: "다른 기능으로 이어가요",
-  body: "지도에서 고른 상권은 진단·계약서·체크리스트로 이어져요. 위쪽 메뉴로 오갈 수 있어요.",
-  placement: "bottom",
-};
-
-const STEPS_DIAGNOSE = {
-  id: "steps",
-  target: "steps",
-  title: "세 단계로 끝나요",
-  body: "탐색 정보, 월 비용, 초기 비용을 차례로 입력하면 예상 손익과 생존 가능성을 보여 드려요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const MAIN_DIAGNOSE = {
-  id: "main",
-  target: "diagnose-main",
-  title: "지도에서 고른 자리가 이어져요",
-  body: "상권지도에서 동과 업종을 고르면 여기로 돌아와 월 비용부터 이어서 입력해요.",
-  placement: "auto",
-} as const satisfies CoachStep;
-
-const PREVIEW_DIAGNOSE = {
-  id: "preview",
-  target: "diagnose-preview",
-  title: "결과를 먼저 보고 싶다면",
-  body: "입력 전에 예시 결과 화면을 미리 볼 수 있어요. 어떤 결과가 나오는지 감을 잡아 보세요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const STEPS_CONTRACT = {
-  id: "steps",
-  target: "steps",
-  title: "올리면 알아서 정리해요",
-  body: "계약서 올리기, 조건 확인, 반영 결과 순서로 진행해요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const CONSENT_CONTRACT = {
-  id: "consent",
-  target: "contract-consent",
-  title: "먼저 개인정보 동의가 필요해요",
-  body: "올린 원본은 분석이 끝나면 지워져요. 필수 항목에 동의해야 계약서를 올릴 수 있어요.",
-  placement: "auto",
-} as const satisfies CoachStep;
-
-const REPORT_CONTRACT = {
-  id: "report",
-  target: "contract-report",
-  title: "내 진단과 이어서 볼 수 있어요",
-  body: "계약서의 조건을 내 진단 손익에 반영해 보여 드려요. 진단 결과로 바로 돌아갈 수도 있어요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const STEPS_GUIDE = {
-  id: "steps",
-  target: "steps",
-  title: "업종부터 골라요",
-  body: "업종과 조건을 고르면 거기에 맞는 체크리스트를 보여 드려요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const CHOICE_GUIDE = {
-  id: "choice",
-  target: "guide-choice",
-  title: "업종과 조건을 골라요",
-  body: "업종에 따라 영업신고 종류와 챙길 일이 달라져요. 한 번만 고르면 맞는 체크리스트를 보여 드려요.",
-  placement: "auto",
-} as const satisfies CoachStep;
-
-const HEADING_GUIDE = {
-  id: "heading",
-  target: "guide-heading",
-  title: "시기별로 정리해 드려요",
-  body: "신고 종류에 맞춰 시기별로 챙길 일을 모았어요. 끝낸 항목은 체크해서 진행도를 확인하세요.",
-  placement: "bottom",
-} as const satisfies CoachStep;
-
-const NEXT_GUIDE = {
-  id: "next",
-  target: "guide-next",
-  title: "골랐다면 다음으로",
-  body: "다 골랐다면 누르세요. 체크리스트로 넘어가요.",
-  placement: "top",
-} as const satisfies CoachStep;
 
 export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
   explore: {
@@ -142,70 +44,6 @@ export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
       "분석하기를 누르면 상권 요약과 분석 결과를 볼 수 있어요",
       "마음에 드는 자리는 진단·계약서 검토로 이어가요",
     ],
-    steps: {
-      app: [
-        {
-          id: "panel",
-          target: "explore-panel",
-          title: "여기서 시작해요",
-          body: "관심 상권, 업종, 분석반경을 고르면 주변 매장이 지도에 나타나요. 창을 위로 끌면 더 넓게 볼 수 있어요.",
-          placement: "top",
-        },
-        {
-          id: "analyze",
-          target: "explore-analyze",
-          title: "골랐다면 분석하기",
-          body: "세 가지를 고르고 누르면 이 상권의 요약과 분석 결과를 보여 드려요.",
-          placement: "top",
-        },
-        {
-          id: "map",
-          target: "explore-map",
-          title: "지도를 길게 눌러 보세요",
-          body: "원하는 자리를 길게 누르면 그곳이 관심 상권이 돼요. × 로 표시된 곳은 1년 안에 문을 닫은 매장이에요.",
-          placement: "bottom",
-        },
-        {
-          id: "locate",
-          target: "explore-locate",
-          title: "내 위치로 이동",
-          body: "지금 있는 곳 근처의 상권을 바로 볼 수 있어요.",
-          placement: "top",
-        },
-        TABS_APP,
-      ],
-      web: [
-        {
-          id: "panel",
-          target: "explore-panel",
-          title: "여기서 시작해요",
-          body: "관심 상권, 업종, 분석반경을 고르면 주변 매장이 지도에 나타나요.",
-          placement: "auto",
-        },
-        {
-          id: "analyze",
-          target: "explore-analyze",
-          title: "골랐다면 분석하기",
-          body: "세 가지를 고르고 누르면 이 상권의 요약과 분석 결과를 보여 드려요.",
-          placement: "auto",
-        },
-        {
-          id: "map",
-          target: "explore-map",
-          title: "지도를 길게 눌러 보세요",
-          body: "원하는 자리를 길게 누르면 그곳이 관심 상권이 돼요. × 로 표시된 곳은 1년 안에 문을 닫은 매장이에요.",
-          placement: "auto",
-        },
-        {
-          id: "locate",
-          target: "explore-locate",
-          title: "내 위치로 이동",
-          body: "지금 있는 곳 근처의 상권을 바로 볼 수 있어요.",
-          placement: "top",
-        },
-        NAV_WEB,
-      ],
-    },
   },
   diagnose: {
     title: "창업 진단, 이렇게 써요",
@@ -214,10 +52,6 @@ export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
       "월 비용과 초기 비용을 차례로 입력해요",
       "예상 손익과 생존 가능성 결과를 받아 보세요",
     ],
-    steps: {
-      app: [STEPS_DIAGNOSE, MAIN_DIAGNOSE, PREVIEW_DIAGNOSE, TABS_APP],
-      web: [STEPS_DIAGNOSE, MAIN_DIAGNOSE, PREVIEW_DIAGNOSE, NAV_WEB],
-    },
   },
   contract: {
     title: "계약서 검토, 이렇게 써요",
@@ -226,32 +60,6 @@ export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
       "보증금·월세·특약 같은 조건을 정리해 드려요",
       "내 진단 손익에 반영한 결과까지 확인해요",
     ],
-    steps: {
-      app: [
-        STEPS_CONTRACT,
-        CONSENT_CONTRACT,
-        {
-          id: "submit",
-          target: "contract-submit",
-          title: "찍거나 골라서 올려요",
-          body: "동의한 뒤 계약서를 찍거나 사진·파일에서 골라 올리면 분석이 시작돼요.",
-          placement: "top",
-        },
-        REPORT_CONTRACT,
-      ],
-      web: [
-        STEPS_CONTRACT,
-        CONSENT_CONTRACT,
-        {
-          id: "submit",
-          target: "contract-submit",
-          title: "파일을 골라 올려요",
-          body: "동의한 뒤 계약서 파일을 골라 올리면 분석이 시작돼요.",
-          placement: "top",
-        },
-        REPORT_CONTRACT,
-      ],
-    },
   },
   guide: {
     title: "체크리스트, 이렇게 써요",
@@ -260,10 +68,6 @@ export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
       "신고 종류에 맞는 체크리스트를 시기별로 보여 줘요",
       "끝낸 항목은 체크하며 진행도를 확인해요",
     ],
-    steps: {
-      app: [STEPS_GUIDE, CHOICE_GUIDE, NEXT_GUIDE, HEADING_GUIDE, TABS_APP],
-      web: [STEPS_GUIDE, CHOICE_GUIDE, NEXT_GUIDE, HEADING_GUIDE, NAV_WEB],
-    },
   },
 };
 
@@ -285,7 +89,10 @@ export function coachPageFor(pathname: string | null | undefined): CoachPage | n
 /* ───────────── 저장: 다시 묻는 규칙 ───────────── */
 
 export const COACH_HIDDEN_KEY = "jcs.coach.hidden.v1";
-export const COACH_SNOOZE_KEY = "jcs.coach.snooze.v1";
+/** 예시로 따라 해보기가 막 끝났음을 알리는 표시(시각). 끝난 직후 돌아간 화면에서 안내 창이 또 뜨지 않게 한다 */
+export const COACH_AFTER_DEMO_KEY = "jcs.coach.after-demo.v1";
+/** 데모가 끝난 뒤 안내 창을 다시 띄우지 않는 시간(ms) */
+const AFTER_DEMO_MS = 20_000;
 
 export type CoachStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -293,9 +100,9 @@ function isPage(value: unknown): value is CoachPage {
   return typeof value === "string" && Object.hasOwn(COACH_GUIDES, value);
 }
 
-function readPages(storage: CoachStorage | null | undefined, key: string): CoachPage[] {
+function readPages(storage: CoachStorage | null | undefined): CoachPage[] {
   try {
-    const raw = storage?.getItem(key);
+    const raw = storage?.getItem(COACH_HIDDEN_KEY);
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     return Array.isArray(value) ? value.filter(isPage) : [];
@@ -304,60 +111,67 @@ function readPages(storage: CoachStorage | null | undefined, key: string): Coach
   }
 }
 
-function writePages(storage: CoachStorage | null | undefined, key: string, pages: CoachPage[]): void {
+function writePages(storage: CoachStorage | null | undefined, pages: CoachPage[]): void {
   try {
-    storage?.setItem(key, JSON.stringify(pages));
+    storage?.setItem(COACH_HIDDEN_KEY, JSON.stringify(pages));
   } catch {
     // 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 이번 화면에서만 동작한다
   }
 }
 
-function add(storage: CoachStorage | null | undefined, key: string, page: CoachPage): void {
-  const pages = readPages(storage, key);
-  if (!pages.includes(page)) writePages(storage, key, [...pages, page]);
-}
-
 export function isCoachHidden(page: CoachPage, local: CoachStorage | null | undefined): boolean {
-  return readPages(local, COACH_HIDDEN_KEY).includes(page);
+  return readPages(local).includes(page);
 }
 
-/** 첫 방문 안내를 지금 물어야 하는지. 다시 보지 않기·끝까지 본 화면과, 이번 방문에서 이미 닫은 화면은 묻지 않는다 */
-export function shouldOfferCoach(
-  page: CoachPage,
-  { local, session }: { local: CoachStorage | null | undefined; session: CoachStorage | null | undefined },
-): boolean {
-  return !isCoachHidden(page, local) && !readPages(session, COACH_SNOOZE_KEY).includes(page);
+/** 안내 창을 지금 띄워야 하는지. `다시 보지 않기`를 한 화면만 묻지 않고, 나머지는 들어올 때마다 묻는다 */
+export function shouldOfferCoach(page: CoachPage, local: CoachStorage | null | undefined): boolean {
+  return !isCoachHidden(page, local);
 }
 
-/** `다시 보지 않기`·둘러보기 완료: 이 화면은 더 묻지 않는다 */
+/** `다시 보지 않기`: 이 화면은 더 묻지 않는다 */
 export function hideCoach(page: CoachPage, local: CoachStorage | null | undefined): void {
-  add(local, COACH_HIDDEN_KEY, page);
+  const pages = readPages(local);
+  if (!pages.includes(page)) writePages(local, [...pages, page]);
 }
 
-/** 체크 없이 닫음·중간에 건너뜀: 이번 방문에서만 숨기고 다음 방문에 또 묻는다 */
-export function snoozeCoach(page: CoachPage, session: CoachStorage | null | undefined): void {
-  add(session, COACH_SNOOZE_KEY, page);
-}
-
-/** `다시 보지 않기`를 풀어 다음 방문에 다시 묻게 한다 */
+/** `다시 보지 않기`를 풀어 다음 방문에 다시 묻게 한다. 숨겨 둔 적이 없으면 저장소를 건드리지 않는다 */
 export function unhideCoach(page: CoachPage, local: CoachStorage | null | undefined): void {
-  const pages = readPages(local, COACH_HIDDEN_KEY);
-  // 숨겨 둔 적이 없으면 저장소를 건드리지 않는다
+  const pages = readPages(local);
   if (!pages.includes(page)) return;
   writePages(
     local,
-    COACH_HIDDEN_KEY,
     pages.filter((p) => p !== page),
   );
 }
 
-/** 모든 화면의 안내 기록(다시 보지 않기·끝까지 봄·이번 방문에서 닫음)을 지워 다음에 각 화면에 들어가면 다시 묻게 한다 */
-export function resetCoach(local: CoachStorage | null | undefined, session: CoachStorage | null | undefined): void {
+/** 모든 화면의 `다시 보지 않기`를 풀어 다음에 각 화면에 들어가면 다시 묻게 한다 */
+export function resetCoach(local: CoachStorage | null | undefined): void {
   try {
     local?.removeItem(COACH_HIDDEN_KEY);
-    session?.removeItem(COACH_SNOOZE_KEY);
   } catch {
     // 저장소를 못 쓰면 지울 것도 없다
+  }
+}
+
+/** 데모가 끝났다고 표시한다(sessionStorage). 곧바로 돌아간 화면에서 안내 창이 또 뜨지 않게 한다 */
+export function markDemoEnded(session: CoachStorage | null | undefined, now: number = Date.now()): void {
+  try {
+    session?.setItem(COACH_AFTER_DEMO_KEY, String(now));
+  } catch {
+    // 표시를 못 남기면 안내 창이 한 번 더 뜰 수 있을 뿐이다
+  }
+}
+
+/** 데모가 막 끝났으면 true 를 주고 표시를 지운다(한 번만). 오래된 표시는 무시한다 */
+export function consumeDemoEnded(session: CoachStorage | null | undefined, now: number = Date.now()): boolean {
+  try {
+    const raw = session?.getItem(COACH_AFTER_DEMO_KEY);
+    if (!raw) return false;
+    session?.removeItem(COACH_AFTER_DEMO_KEY);
+    const at = Number(raw);
+    return Number.isFinite(at) && now - at >= 0 && now - at < AFTER_DEMO_MS;
+  } catch {
+    return false;
   }
 }
 

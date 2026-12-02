@@ -373,6 +373,7 @@ export function DiagnosisInputView({
                   // 빈 칸이 있어도 누를 수 있다. 누르면 토스트로 알리고 그 칸으로 데려간다
                   aria-disabled={pageBlocked[page] || undefined}
                   onClick={goNext}
+                  data-coach="diagnose-next"
                   className={cn(
                     "flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl font-extrabold transition-colors",
                     pageBlocked[page]
@@ -389,6 +390,7 @@ export function DiagnosisInputView({
                   disabled={isRunning}
                   aria-disabled={!canRun || undefined}
                   onClick={run}
+                  data-coach="diagnose-run"
                   className={cn(
                     "flex min-h-12 flex-1 items-center justify-center rounded-2xl font-extrabold transition-colors disabled:cursor-not-allowed",
                     canRun || isRunning

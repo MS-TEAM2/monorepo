@@ -1,9 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
-import { COACH_DEMO_EVENT } from "@/components/coach/coach-events";
+import { COACH_DEMO_EVENT, demoEventPage } from "@/components/coach/coach-events";
 import { CoachTour } from "@/components/coach/coach-tour";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useAppMode } from "@/hooks/use-app-mode";
@@ -11,17 +11,25 @@ import {
   clearDemo,
   COACH_DEMO_KEY,
   DEMO_EXAMPLE,
-  DEMO_HOME_PATH,
+  DEMO_HOME,
   DEMO_PLACE_TOKEN,
   demoSteps,
+  flowForPage,
   parseDemo,
   readDemo,
+  reloadsAfter,
   resolveDemoRoute,
+  usesChecklist,
+  usesExampleForm,
+  usesExampleSelection,
   writeDemo,
   type DemoState,
 } from "@/lib/coach-demo";
-import { hideCoach, snoozeCoach, type CoachStorage } from "@/lib/coach-marks";
-import { CATEGORIES, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import { markDemoEnded, type CoachStorage } from "@/lib/coach-marks";
+import { buildDiagnosisPreview } from "@/lib/diagnosis-preview";
+import { CHECKLIST_STORAGE_KEY, clearChecklistRecord } from "@/lib/checklist/progress";
+import { CATEGORIES, createContractFields, INITIAL_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import type { FormState } from "@/lib/mock/startup/types";
 import { getSessionStatus } from "@/lib/session";
 import { readSelectionRaw } from "@/lib/startup-selection";
 
@@ -53,14 +61,15 @@ function snapshotRaw(): string | null {
   return session()?.getItem(COACH_DEMO_KEY) ?? null;
 }
 
-/** 데모가 진행 중인 동안 `<html data-coach-demo>` 를 붙인다. 다른 화면의 첫 방문 안내가 끼어들지 않게 한다 */
+/** 데모가 진행 중인 동안 `<html data-coach-demo>` 를 붙인다. 다른 화면의 안내 창이 끼어들지 않게 한다 */
 const DEMO_ATTRIBUTE = "data-coach-demo";
 
 /**
- * `예시로 따라 해보기` 진행자. 레이아웃에 한 번 두어 화면을 넘나드는 동안에도 끊기지 않고 이어진다.
- * - 시작: 지금 지도 선택값을 저장해 두고 예시 상권을 미리 고른다.
+ * `둘러보기`(예시로 따라 해보기) 진행자. 레이아웃에 한 번 두어 화면을 넘나드는 동안에도 끊기지 않고 이어진다.
+ * - 시작: 그 화면의 데모에 필요한 예시를 준비한다(예시 상권 선택·입력 칸 채우기·체크리스트 기록 치우기).
+ *   준비하기 전의 값은 저장해 둔다.
  * - 진행: 단계마다 해당 화면의 요소를 짚는다. 직접 누르는 단계는 실제 버튼을 누르게 한다.
- * - 끝(마침·그만 보기·화면 이탈·새로고침 뒤 이어가지 못함): 저장해 둔 선택값으로 되돌린다.
+ * - 끝(마침·그만 보기·화면 이탈): 저장해 둔 값으로 되돌린다. 화면 안에만 있는 상태(동의 체크 등)가 남는 데모는 화면을 새로 불러온다.
  * 새로고침하면 sessionStorage 의 단계부터 이어가고, 데모가 지나지 않는 화면으로 가면 끝낸다.
  */
 export function CoachDemo() {
@@ -78,24 +87,44 @@ export function CoachDemo() {
     else clearDemo(session());
     window.dispatchEvent(new Event(STATE_EVENT));
   }, []);
+  // 입력 칸을 예시로 채우기 전의 값. 화면을 새로 불러오면 입력 값도 처음으로 돌아가므로 메모리에만 둔다
+  const formBackup = useRef<FormState | null>(null);
 
   const steps = useMemo(() => (state ? demoSteps(state.flow, variant) : []), [state, variant]);
 
   // 시작 이벤트
   useEffect(() => {
-    const onStart = () => {
-      if (readDemo(session())) return;
-      const neighborhood = NEIGHBORHOODS.find((n) => n.dongCode === DEMO_EXAMPLE.dongCode) ?? NEIGHBORHOODS[0];
-      const category = CATEGORIES.find((c) => c.id === DEMO_EXAMPLE.categoryId) ?? CATEGORIES[0];
-      if (!neighborhood || !category) return;
+    const onStart = (event: Event) => {
+      const page = demoEventPage(event);
+      if (!page || readDemo(session())) return;
+      const flow = flowForPage(page, getSessionStatus() === "logged_in");
       const next: DemoState = {
-        // 로그인하지 않았으면 진단 화면을 쓸 수 없어 상권 요약까지만 보여 준다
-        flow: getSessionStatus() === "logged_in" ? "full" : "short",
+        flow,
         index: 0,
-        snapshot: readSelectionRaw(),
+        snapshot: usesExampleSelection(flow) ? readSelectionRaw() : null,
+        checklist: usesChecklist(flow) ? (local()?.getItem(CHECKLIST_STORAGE_KEY) ?? null) : null,
       };
-      startup.applySelection({ neighborhood, categories: [category], radiusM: DEMO_EXAMPLE.radiusM });
+      if (usesExampleSelection(flow)) {
+        const neighborhood = NEIGHBORHOODS.find((n) => n.dongCode === DEMO_EXAMPLE.dongCode) ?? NEIGHBORHOODS[0];
+        const category = CATEGORIES.find((c) => c.id === DEMO_EXAMPLE.categoryId) ?? CATEGORIES[0];
+        if (!neighborhood || !category) return;
+        startup.applySelection({ neighborhood, categories: [category], radiusM: DEMO_EXAMPLE.radiusM });
+      }
+      if (usesExampleForm(flow)) {
+        formBackup.current = startup.formState;
+        startup.setFormState(buildDiagnosisPreview().form);
+      }
+      if (flow === "contract") {
+        // 올리기 단계에서 시작한다(보던 검토·결과 단계가 남아 있으면 안내할 요소가 없다)
+        startup.setContractStage("upload");
+        startup.setContractDraft(null);
+      }
       commit(next);
+      // 체크리스트는 화면이 열릴 때 기록을 읽는다. 기록이 있었다면 치우고 새로 불러와 업종 고르기부터 보여 준다
+      if (flow === "guide" && next.checklist !== null) {
+        clearChecklistRecord();
+        window.location.reload();
+      }
     };
     window.addEventListener(COACH_DEMO_EVENT, onStart);
     return () => window.removeEventListener(COACH_DEMO_EVENT, onStart);
@@ -109,24 +138,66 @@ export function CoachDemo() {
     return () => root.removeAttribute(DEMO_ATTRIBUTE);
   }, [state]);
 
-  /** 끝내고 시작 전 지도 선택값으로 되돌린다 */
-  function end(kind: "finish" | "skip", goHome: boolean) {
-    if (!state) return;
-    startup.restoreSelectionRaw(state.snapshot);
+  // 단계에 들어갈 때 대신 해 주는 일. 같은 단계에서 두 번 하지 않는다
+  const done = useRef<string | null>(null);
+  const current = state ? steps[state.index] : undefined;
+  useEffect(() => {
+    if (!state || !current?.action) return;
+    const key = `${state.flow}:${state.index}`;
+    if (done.current === key) return;
+    done.current = key;
+    if (current.action === "contract-example") {
+      // 올리지 않고 예시 계약서의 조건 확인 단계로 간다(예시 계약서의 값이다)
+      // 월세와 계약 기간은 '이 값 확인함'을 해야 반영할 수 있다. 값이 있는 칸은 미리 확인해 두어 바로 반영해 볼 수 있게 한다
+      startup.setContractFields(
+        createContractFields().map((field) => ({ ...field, ok: field.value !== null && field.value !== "" })),
+      );
+      startup.setContractDraft({ files: [], diagnosisId: null, contractId: null });
+      startup.setContractStage("review");
+    }
+  }, [state, current, startup]);
+
+  /** 데모 전의 값으로 되돌린다 */
+  function restore(from: DemoState) {
+    if (usesExampleSelection(from.flow)) startup.restoreSelectionRaw(from.snapshot);
+    if (usesExampleForm(from.flow)) startup.setFormState(formBackup.current ?? INITIAL_FORM);
+    formBackup.current = null;
+    if (usesChecklist(from.flow)) {
+      try {
+        if (from.checklist === null) clearChecklistRecord();
+        else window.localStorage.setItem(CHECKLIST_STORAGE_KEY, from.checklist);
+      } catch {
+        // 저장소를 못 쓰면 되돌릴 것도 없다
+      }
+    }
     commit(null);
-    if (kind === "finish") hideCoach("explore", local());
-    else snoozeCoach("explore", session());
-    if (goHome && pathname !== DEMO_HOME_PATH) router.push(DEMO_HOME_PATH);
+    // 곧바로 돌아간 화면에서 안내 창이 또 뜨지 않게 한다
+    markDemoEnded(session());
+  }
+
+  /** 끝내고 원래 값으로 되돌린다. 마친 경우에는 데모가 시작된 화면으로 돌려보낸다 */
+  function end(kind: "finish" | "skip") {
+    if (!state) return;
+    const { flow } = state;
+    restore(state);
+    // 동의 체크·고른 단계처럼 화면 안에만 있는 상태가 남으므로 화면을 새로 불러온다
+    if (reloadsAfter(flow)) {
+      window.location.reload();
+      return;
+    }
+    const home = DEMO_HOME[flow];
+    if (kind === "finish" && flow !== "explore-short") {
+      if (pathname !== home) router.push(home);
+    } else if (kind === "skip" && flow === "diagnose" && pathname === home) {
+      // 입력하던 단계가 화면에 남으므로 새로 불러온다
+      window.location.reload();
+    }
   }
 
   // 데모가 지나지 않는 화면으로 나가면(뒤로 가기·다른 탭) 되돌리고 끝낸다
   useEffect(() => {
     if (!state) return;
-    if (resolveDemoRoute(steps, state.index, pathname) === "abandon") {
-      startup.restoreSelectionRaw(state.snapshot);
-      commit(null);
-      snoozeCoach("explore", session());
-    }
+    if (resolveDemoRoute(steps, state.index, pathname) === "abandon") restore(state);
     // 화면이 바뀔 때만 본다(단계 번호가 바뀌는 중에는 화면이 먼저 바뀐 뒤 단계가 따라온다)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
@@ -148,16 +219,12 @@ export function CoachDemo() {
 
   return (
     <CoachTour
-      dynamic
       steps={shown}
       startIndex={state.index}
-      onStepChange={(index) => {
-        commit({ ...state, index });
-      }}
-      // 마지막 카드의 버튼: 진단까지 본 사람은 지도로 돌려보내고, 지도에서 마친 사람은 그대로 둔다
-      onFinish={() => end("finish", state.flow === "full")}
-      onSkip={() => end("skip", false)}
-      onEmpty={() => end("skip", false)}
+      onStepChange={(index) => commit({ ...state, index })}
+      onFinish={() => end("finish")}
+      onSkip={() => end("skip")}
+      onEmpty={() => end("skip")}
     />
   );
 }

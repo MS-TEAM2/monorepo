@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  COACH_AFTER_DEMO_KEY,
   COACH_GUIDES,
   COACH_HIDDEN_KEY,
-  COACH_SNOOZE_KEY,
   coachPageFor,
+  consumeDemoEnded,
   hideCoach,
+  markDemoEnded,
   padRect,
   placeCard,
   resetCoach,
   shouldOfferCoach,
-  snoozeCoach,
   unhideCoach,
   type CoachPage,
   type CoachStorage,
@@ -52,22 +53,21 @@ describe("다시 묻는 규칙", () => {
   const pages = Object.keys(COACH_GUIDES) as CoachPage[];
 
   it("처음 방문하면 묻는다", () => {
-    for (const page of pages) expect(shouldOfferCoach(page, { local: memory(), session: memory() })).toBe(true);
+    for (const page of pages) expect(shouldOfferCoach(page, memory())).toBe(true);
   });
 
-  it("다시 보지 않기를 하면 다음 방문에도 묻지 않는다", () => {
+  it("다시 보지 않기를 한 화면만 묻지 않는다", () => {
     const local = memory();
     hideCoach("guide", local);
-    expect(shouldOfferCoach("guide", { local, session: memory() })).toBe(false);
-    expect(shouldOfferCoach("explore", { local, session: memory() })).toBe(true);
+    expect(shouldOfferCoach("guide", local)).toBe(false);
+    expect(shouldOfferCoach("explore", local)).toBe(true);
   });
 
-  it("체크 없이 닫으면 이번 방문에서만 숨기고 새 방문(새 세션)에는 또 묻는다", () => {
+  it("체크하지 않으면 몇 번을 닫아도 계속 묻는다(저장하지 않는다)", () => {
     const local = memory();
-    const session = memory();
-    snoozeCoach("diagnose", session);
-    expect(shouldOfferCoach("diagnose", { local, session })).toBe(false);
-    expect(shouldOfferCoach("diagnose", { local, session: memory() })).toBe(true);
+    unhideCoach("diagnose", local);
+    unhideCoach("diagnose", local);
+    expect(shouldOfferCoach("diagnose", local)).toBe(true);
     expect(local.data[COACH_HIDDEN_KEY]).toBeUndefined();
   });
 
@@ -76,42 +76,29 @@ describe("다시 묻는 규칙", () => {
     hideCoach("contract", local);
     hideCoach("guide", local);
     unhideCoach("contract", local);
-    expect(shouldOfferCoach("contract", { local, session: memory() })).toBe(true);
-    expect(shouldOfferCoach("guide", { local, session: memory() })).toBe(false);
-  });
-
-  it("숨겨 둔 적 없는 화면을 풀어도 저장소를 건드리지 않는다", () => {
-    const local = memory();
-    unhideCoach("explore", local);
-    expect(local.data[COACH_HIDDEN_KEY]).toBeUndefined();
+    expect(shouldOfferCoach("contract", local)).toBe(true);
+    expect(shouldOfferCoach("guide", local)).toBe(false);
   });
 
   it("초기화하면 모든 화면을 다시 묻는다", () => {
     const local = memory();
-    const session = memory();
-    for (const page of ["explore", "diagnose", "contract", "guide"] as const) {
-      hideCoach(page, local);
-      snoozeCoach(page, session);
-    }
-    resetCoach(local, session);
-    for (const page of ["explore", "diagnose", "contract", "guide"] as const) {
-      expect(shouldOfferCoach(page, { local, session })).toBe(true);
-    }
-    expect(() => resetCoach(null, undefined)).not.toThrow();
+    for (const page of pages) hideCoach(page, local);
+    resetCoach(local);
+    for (const page of pages) expect(shouldOfferCoach(page, local)).toBe(true);
+    expect(() => resetCoach(null)).not.toThrow();
   });
 
-  it("같은 화면을 두 번 저장해도 한 번만 남긴다", () => {
-    const session = memory();
-    snoozeCoach("explore", session);
-    snoozeCoach("explore", session);
-    expect(JSON.parse(session.data[COACH_SNOOZE_KEY] ?? "[]")).toEqual(["explore"]);
+  it("같은 화면을 두 번 숨겨도 한 번만 남긴다", () => {
+    const local = memory();
+    hideCoach("explore", local);
+    hideCoach("explore", local);
+    expect(JSON.parse(local.data[COACH_HIDDEN_KEY] ?? "[]")).toEqual(["explore"]);
   });
 
   it("깨진 저장값·저장소 없음·저장 실패에도 멈추지 않는다", () => {
-    expect(shouldOfferCoach("explore", { local: memory({ [COACH_HIDDEN_KEY]: "{깨짐" }), session: null })).toBe(true);
-    expect(
-      shouldOfferCoach("explore", { local: memory({ [COACH_HIDDEN_KEY]: '["없는화면", 3]' }), session: undefined }),
-    ).toBe(true);
+    expect(shouldOfferCoach("explore", memory({ [COACH_HIDDEN_KEY]: "{깨짐" }))).toBe(true);
+    expect(shouldOfferCoach("explore", memory({ [COACH_HIDDEN_KEY]: '["없는화면", 3]' }))).toBe(true);
+    expect(shouldOfferCoach("explore", null)).toBe(true);
     const broken: CoachStorage = {
       getItem: () => null,
       setItem: () => {
@@ -124,23 +111,35 @@ describe("다시 묻는 규칙", () => {
   });
 });
 
-describe("안내 단계", () => {
-  it("모든 화면에 웹·앱 단계가 있고 단계 id 가 겹치지 않는다", () => {
-    for (const guide of Object.values(COACH_GUIDES)) {
-      for (const variant of ["web", "app"] as const) {
-        const steps = guide.steps[variant];
-        expect(steps.length).toBeGreaterThanOrEqual(3);
-        expect(steps.length).toBeLessThanOrEqual(5);
-        expect(new Set(steps.map((s) => s.id)).size).toBe(steps.length);
-        for (const step of steps) expect(step.title.length + step.body.length).toBeGreaterThan(0);
-      }
-    }
+describe("둘러보기가 막 끝났다는 표시", () => {
+  it("한 번만 쓰이고 지워진다", () => {
+    const session = memory();
+    markDemoEnded(session, 1_000);
+    expect(consumeDemoEnded(session, 2_000)).toBe(true);
+    expect(consumeDemoEnded(session, 2_000)).toBe(false);
+    expect(session.data[COACH_AFTER_DEMO_KEY]).toBeUndefined();
   });
 
-  it("앱은 하단 탭, 웹은 위쪽 메뉴를 짚는다", () => {
-    for (const page of ["explore", "diagnose", "guide"] as const) {
-      expect(COACH_GUIDES[page].steps.app.some((s) => s.target === "tabs")).toBe(true);
-      expect(COACH_GUIDES[page].steps.web.some((s) => s.target === "nav")).toBe(true);
+  it("오래된 표시는 무시한다", () => {
+    const session = memory();
+    markDemoEnded(session, 1_000);
+    expect(consumeDemoEnded(session, 1_000 + 60_000)).toBe(false);
+  });
+
+  it("표시가 없거나 깨졌거나 저장소가 없어도 멈추지 않는다", () => {
+    expect(consumeDemoEnded(memory())).toBe(false);
+    expect(consumeDemoEnded(memory({ [COACH_AFTER_DEMO_KEY]: "abc" }))).toBe(false);
+    expect(consumeDemoEnded(null)).toBe(false);
+    expect(() => markDemoEnded(null)).not.toThrow();
+  });
+});
+
+describe("안내 창 문구", () => {
+  it("모든 화면에 제목과 세 줄 설명이 있다", () => {
+    for (const guide of Object.values(COACH_GUIDES)) {
+      expect(guide.title.length).toBeGreaterThan(0);
+      expect(guide.lines).toHaveLength(3);
+      for (const line of guide.lines) expect(line.length).toBeGreaterThan(0);
     }
   });
 });

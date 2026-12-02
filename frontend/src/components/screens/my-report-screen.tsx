@@ -337,7 +337,7 @@ export function MyReportScreen() {
                 type="button"
                 onClick={() => {
                   try {
-                    resetCoach(window.localStorage, window.sessionStorage);
+                    resetCoach(window.localStorage);
                   } catch {
                     // 저장소를 못 쓰면 지울 기록도 없다
                   }

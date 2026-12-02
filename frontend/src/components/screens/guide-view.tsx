@@ -253,8 +253,9 @@ export function GuideView({
           )}
 
           {step === 0 && (
-            <>
-              <div data-coach="guide-choice" className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
+            // 업종 고르기. 카페·패스트푸드는 아래 신고 종류까지 한 덩어리로 짚는다
+            <div data-coach="guide-choice" className="space-y-4">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
                 {CATEGORIES.map((c) => (
                   <ChoiceButton
                     key={c.id}
@@ -293,7 +294,7 @@ export function GuideView({
                   </>
                 )}
               </div>
-            </>
+            </div>
           )}
 
           {step === 1 && (
@@ -364,9 +365,10 @@ export function GuideView({
                   key={group.phase}
                   className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
                 >
-                  {group.items.map(({ entry, matchedConditions }) => (
+                  {group.items.map(({ entry, matchedConditions }, rowIndex) => (
                     <ChecklistRow
                       key={entry.id}
+                      coach={rowIndex === 0 ? "guide-item" : undefined}
                       entry={entry}
                       matchedConditions={matchedConditions}
                       checked={!!done[entry.id]}
@@ -556,7 +558,7 @@ function ChecklistProgress({
 }) {
   return (
     <>
-      <div className="space-y-2 rounded-2xl bg-secondary p-4">
+      <div data-coach="guide-progress" className="space-y-2 rounded-2xl bg-secondary p-4">
         <div className="flex items-center justify-between gap-2">
           <p className="font-bold text-foreground tabular-nums" aria-live="polite">
             전체 {doneCount} / {total} 완료
@@ -629,7 +631,10 @@ function ChecklistRow({
   checked,
   onToggle,
   onGo,
+  coach,
 }: {
+  /** 사용법 안내(components/coach)가 짚을 항목이면 그 이름 */
+  coach?: string;
   entry: ChecklistEntry;
   matchedConditions: ChecklistConditionKey[];
   checked: boolean;
@@ -640,6 +645,7 @@ function ChecklistRow({
   const reasons = CHECKLIST_CONDITIONS.filter((c) => matchedConditions.includes(c.key)).map((c) => c.label);
   return (
     <li
+      data-coach={coach}
       className={cn(
         "rounded-2xl border p-3.5 transition-colors",
         checked ? "border-success-line bg-success-soft" : "border-border bg-card",
