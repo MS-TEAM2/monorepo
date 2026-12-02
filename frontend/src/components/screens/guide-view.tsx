@@ -27,7 +27,7 @@ import {
   AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { SPRING_EASE } from "@/components/motion";
+import { PhaseTrack, ProgressRing } from "@/components/screens/checklist-progress";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
@@ -540,6 +540,10 @@ function ChoiceButton({
   );
 }
 
+/**
+ * 체크리스트 진행 (SCRUM-282). 마이페이지 카드와 같은 그라데이션 링·시기별 막대를 쓴다.
+ * 시기 막대를 누르면 그 시기의 항목을 본다.
+ */
 function ChecklistProgress({
   groups,
   done,
@@ -559,64 +563,39 @@ function ChecklistProgress({
   onReset: () => void;
   onSelectGroup: (index: number) => void;
 }) {
+  const phases = groups.map((g) => ({
+    phase: g.phase,
+    done: g.items.filter(({ entry }) => done[entry.id]).length,
+    total: g.items.length,
+  }));
+  const complete = total > 0 && doneCount === total;
+  const next = groups.flatMap((g) => g.items).find(({ entry }) => !done[entry.id])?.entry.title;
   return (
-    <>
-      <div data-coach="guide-progress" className="space-y-2 rounded-2xl bg-secondary p-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-bold text-foreground tabular-nums" aria-live="polite">
-            전체 {doneCount} / {total} 완료
-            <span className="ml-1.5 text-sm text-primary">{donePct}%</span>
+    <div data-coach="guide-progress" className="space-y-3 rounded-2xl bg-secondary p-4">
+      <div className="flex items-center gap-4">
+        <ProgressRing percent={donePct} complete={complete} />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold text-primary">전체 진행</p>
+          <p className="text-lg font-extrabold text-foreground tabular-nums" aria-live="polite">
+            {doneCount}/{total}개 완료
           </p>
-          {doneCount > 0 && (
-            <button
-              type="button"
-              onClick={onReset}
-              className="flex min-h-11 items-center gap-1 text-sm font-bold text-ink-500 hover:text-primary"
-            >
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              체크 지우기
-            </button>
-          )}
+          <p className="truncate text-xs text-ink-500">
+            {complete ? "모두 챙겼어요" : next ? `다음 할 일 · ${next}` : ""}
+          </p>
         </div>
-        <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{ width: `${donePct}%`, transition: `width 600ms ${SPRING_EASE}` }}
-          />
-        </div>
+        {doneCount > 0 && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="-mr-1 flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-xs font-bold text-ink-500 hover:text-primary"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            체크 지우기
+          </button>
+        )}
       </div>
-
-      {/* 글자 길이만큼만 차지하고, 375px에서도 줄바꿈 없이 한 줄에 둔다 */}
-      <div className="flex gap-1" role="group" aria-label="체크리스트 시기">
-        {groups.map((g, index) => {
-          const groupDone = g.items.filter(({ entry }) => done[entry.id]).length;
-          const complete = groupDone === g.items.length;
-          const active = index === activeIndex;
-          return (
-            <button
-              type="button"
-              key={g.phase}
-              aria-pressed={active}
-              onClick={() => onSelectGroup(index)}
-              className={cn(
-                "flex min-h-11 items-center justify-center gap-0.5 rounded-full border px-2.5 text-sm font-bold whitespace-nowrap transition-colors",
-                active
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input bg-card text-ink-600 hover:border-brand-light",
-              )}
-            >
-              {g.phase}
-              <span
-                className={cn("flex items-center gap-0.5 text-xs tabular-nums", active ? "opacity-80" : "text-ink-400")}
-              >
-                {complete && <Check className="size-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
-                {groupDone}/{g.items.length}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </>
+      <PhaseTrack phases={phases} activeIndex={activeIndex} onSelect={onSelectGroup} />
+    </div>
   );
 }
 

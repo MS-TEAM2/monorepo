@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ChecklistCardView, phaseStates, savedLabel } from "@/components/screens/my-checklist-card";
+import { phaseStates } from "@/components/screens/checklist-progress";
+import { ChecklistCardView, savedLabel } from "@/components/screens/my-checklist-card";
 import { buildChecklistGroups, effectiveConditions, reportTypeFor } from "@/lib/checklist/filter";
 import {
   conditionsFromKeys,

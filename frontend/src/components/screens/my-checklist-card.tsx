@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, ChevronRight, ListChecks, PartyPopper } from "lucide-react";
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronRight, ListChecks, PartyPopper } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { PhaseTrack, ProgressRing } from "@/components/screens/checklist-progress";
 import { CATEGORIES } from "@/lib/categories";
 import { accountSyncEnabled, loadAccountChecklistRecord } from "@/lib/checklist/account";
 import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
@@ -44,117 +45,11 @@ export function MyChecklistCard({ onOpen }: { onOpen: () => void }) {
   return <ChecklistCardView summary={summary} updatedAt={updatedAt} onOpen={onOpen} />;
 }
 
-type PhaseState = "done" | "current" | "upcoming";
-
-/** 다 끝낸 시기는 done, 아직 남은 첫 시기는 current(지금 할 차례), 그 뒤는 upcoming */
-export function phaseStates(phases: ChecklistSummary["phases"]): PhaseState[] {
-  const current = phases.findIndex((phase) => phase.done < phase.total);
-  return phases.map((_, index) =>
-    current === -1 || index < current ? "done" : index === current ? "current" : "upcoming",
-  );
-}
-
 /** `12월 2일 저장`. 날짜를 읽을 수 없으면 빈 문자열 */
 export function savedLabel(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "" : `${date.getMonth() + 1}월 ${date.getDate()}일 저장`;
-}
-
-/**
- * 링 그라데이션 색(globals.css 토큰). 시작점(위)은 밝게, 끝으로 갈수록 진하게.
- * 진행 중은 브랜드 주황, 모두 끝내면 초록
- */
-const RING_STOPS = {
-  progress: ["var(--brand-300)", "var(--accent-coral)", "var(--primary)"],
-  complete: ["var(--success-line)", "var(--success-500)", "var(--success)"],
-} as const;
-
-/** 진행률 링. 가운데에 %를 쓴다. 선은 토큰 색의 그라데이션이다 */
-function ProgressRing({ percent, complete }: { percent: number; complete: boolean }) {
-  const radius = 24;
-  const circumference = 2 * Math.PI * radius;
-  // 한 화면에 링이 여러 개여도 그라데이션 id 가 겹치지 않게 한다
-  const gradientId = `ring-${useId().replace(/:/g, "")}`;
-  const stops = RING_STOPS[complete ? "complete" : "progress"];
-  return (
-    <span className="relative flex size-16 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 56 56" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
-        <defs>
-          {/* 링을 -90° 돌려 그리므로 이 방향이 화면에서는 위(시작) → 아래로 흐른다 */}
-          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-            {stops.map((color, index) => (
-              <stop key={color} offset={`${(index / (stops.length - 1)) * 100}%`} style={{ stopColor: color }} />
-            ))}
-          </linearGradient>
-        </defs>
-        <circle cx="28" cy="28" r={radius} fill="none" strokeWidth="5" className="stroke-muted" />
-        <circle
-          cx="28"
-          cy="28"
-          r={radius}
-          fill="none"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - percent / 100)}
-          stroke={`url(#${gradientId})`}
-          className="transition-[stroke-dashoffset] duration-700 ease-out"
-        />
-      </svg>
-      {complete ? (
-        <Check className="relative size-6 text-success-500" strokeWidth={3} aria-hidden="true" />
-      ) : (
-        <span className="relative text-sm font-extrabold text-foreground tabular-nums">
-          {percent}
-          <span className="text-[10px] text-ink-500">%</span>
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** 시기별 진행 막대. 지금 할 차례인 시기의 이름을 강조한다 */
-function PhaseTrack({ phases }: { phases: ChecklistSummary["phases"] }) {
-  const states = phaseStates(phases);
-  return (
-    <ol aria-label="시기별 진행" className="flex gap-1.5">
-      {phases.map((phase, index) => {
-        const state = states[index];
-        const fill = phase.total ? Math.round((phase.done / phase.total) * 100) : 0;
-        return (
-          <li
-            key={phase.phase}
-            aria-current={state === "current" ? "step" : undefined}
-            className="min-w-0 flex-1 space-y-1.5"
-          >
-            <span className="block h-1.5 overflow-hidden rounded-full bg-muted">
-              <span
-                className={cn(
-                  "block h-full rounded-full transition-[width] duration-700 ease-out",
-                  state === "done" ? "bg-success-500" : "bg-primary",
-                )}
-                style={{ width: `${fill}%` }}
-              />
-            </span>
-            <span className="flex items-baseline justify-between gap-1 text-[11px] leading-tight">
-              <span
-                className={cn(
-                  "truncate font-bold",
-                  state === "current" ? "text-primary" : state === "done" ? "text-success-700" : "text-ink-400",
-                )}
-              >
-                {phase.phase}
-              </span>
-              <span className="shrink-0 text-ink-400 tabular-nums">
-                {phase.done}/{phase.total}
-              </span>
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
 }
 
 const CARD = "rounded-3xl border border-border bg-card p-5 shadow-sm";
