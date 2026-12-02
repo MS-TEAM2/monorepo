@@ -19,11 +19,18 @@ export type NMap = {
   getProjection(): { fromCoordToOffset(coord: NLatLng): NPoint };
   /** 지도 화면 크기(px) */
   getSize(): { width: number; height: number };
+  /** 사각형이 화면에 들어오게 옮기고 확대한다. margin 은 가장자리 여백(px) */
+  fitBounds(bounds: NLatLngBounds, margin?: { top: number; right: number; bottom: number; left: number }): void;
   destroy(): void;
 };
 
 export type NOverlay = { setMap(map: NMap | null): void };
 export type NCircle = NOverlay & { setCenter(center: NLatLng): void; setRadius(radius: number): void };
+export type NPolygon = NOverlay & {
+  /** 꼭짓점을 바꾼다. 반경 원 ↔ 행정동 경계 전환 애니메이션에서 매 프레임 부른다 */
+  setPaths(paths: NLatLng[][]): void;
+};
+export type NLatLngBounds = object;
 export type NMarker = NOverlay & {
   setPosition(position: NLatLng): void;
   /** 마커를 지우지 않고 모양만 바꾼다 */
@@ -70,6 +77,19 @@ export type NaverMapsNS = {
     fillOpacity: number;
     clickable?: boolean;
   }) => NCircle;
+  /** 행정동 경계. paths 는 바깥 고리 다음에 구멍 고리 */
+  Polygon: new (options: {
+    map: NMap;
+    paths: NLatLng[][];
+    strokeColor: string;
+    strokeOpacity: number;
+    strokeWeight: number;
+    strokeStyle: string;
+    fillColor: string;
+    fillOpacity: number;
+    clickable?: boolean;
+  }) => NPolygon;
+  LatLngBounds: new (southWest: NLatLng, northEast: NLatLng) => NLatLngBounds;
   Event: {
     addListener(target: object, name: string, handler: (event: { coord?: NLatLng }) => void): NListener;
     removeListener(listener: NListener): void;

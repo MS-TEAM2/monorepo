@@ -1,8 +1,18 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Landmark, RotateCcw, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Landmark,
+  RefreshCw,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 
+import { Celebration } from "@/components/feedback/celebration";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import {
@@ -13,10 +23,12 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { SPRING_EASE } from "@/components/motion";
 import { PageIntro } from "@/components/screens/page-intro";
+import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
 import { isMockMode } from "@/lib/api/mock";
 import { CATEGORIES } from "@/lib/categories";
@@ -102,6 +114,9 @@ export function GuideView({
   // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
   const [recordCategory, setRecordCategory] = useState<CategoryId | null>(record?.category ?? null);
   const [doneIds, setDoneIds] = useState<readonly string[]>(record?.done ?? []);
+  // 모두 체크했을 때의 축하를 이미 보여 줬는지(기록에 남긴다). 풀었다 다시 체크해도 한 번만, 초기화하면 다시 보여 준다
+  const [celebrated, setCelebrated] = useState(record?.celebrated ?? false);
+  const [celebrating, setCelebrating] = useState(false);
   // 기록이 있는 업종에서 다른 업종을 고르면 바로 바꾸지 않고 확인받는다
   const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(entry.suggested);
   // 다른 업종의 진단에서 넘어와 모달을 띄웠는지. 모달 문구가 달라진다
@@ -127,21 +142,39 @@ export function GuideView({
   const isLastGroup = safeGroupIndex >= groups.length - 1;
   const canGoNext = step !== 0 || reportType !== null;
 
-  const persist = (nextDone: readonly string[]) => {
+  const persist = (nextDone: readonly string[], nextCelebrated = celebrated) => {
     saveChecklistRecord({
       category,
       reportType: fixedReportType ? null : chosenReportType,
       conditions: CHECKLIST_CONDITIONS.map((c) => c.key).filter((key) => conditions[key]),
       done: [...nextDone],
+      ...(nextCelebrated && { celebrated: true }),
     });
     setRecordCategory(category);
   };
-  const updateDone = (nextDone: readonly string[]) => {
+  const updateDone = (nextDone: readonly string[], nextCelebrated = celebrated) => {
     setDoneIds(nextDone);
-    persist(nextDone);
+    persist(nextDone, nextCelebrated);
   };
-  const toggleDone = (id: string, checked: boolean) =>
-    updateDone(checked ? [...doneIds.filter((d) => d !== id), id] : doneIds.filter((d) => d !== id));
+  const toggleDone = (id: string, checked: boolean) => {
+    const nextDone = checked ? [...doneIds.filter((d) => d !== id), id] : doneIds.filter((d) => d !== id);
+    // 이번 체크로 처음 모두 끝냈으면 축하한다. 한 번 보여 주면 기록에 남겨 다시 띄우지 않는다
+    const finished = checked && allItems.length > 0 && allItems.every(({ entry }) => nextDone.includes(entry.id));
+    if (finished && !celebrated) {
+      setCelebrated(true);
+      setCelebrating(true);
+      updateDone(nextDone, true);
+      return;
+    }
+    updateDone(nextDone);
+  };
+  /** 체크를 모두 지운다. 축하도 처음부터 다시 받을 수 있다 */
+  const resetDone = () => {
+    setCelebrated(false);
+    updateDone([], false);
+  };
+
+  const closeCelebration = useCallback(() => setCelebrating(false), []);
 
   const goStep = (next: number) => {
     setStep(next);
@@ -174,6 +207,7 @@ export function GuideView({
     clearChecklistRecord();
     setRecordCategory(null);
     setDoneIds([]);
+    setCelebrated(false);
     setConditions(NO_CONDITIONS);
     applyCategory(pendingCategory);
     setPendingCategory(null);
@@ -194,7 +228,10 @@ export function GuideView({
           key={step}
           className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div
+            data-coach={step === LAST_STEP ? "guide-heading" : undefined}
+            className="flex items-center justify-between gap-2"
+          >
             <h2 className="text-lg font-extrabold text-foreground">
               {step === 0 && "어떤 업종으로 열 계획인가요?"}
               {step === 1 && "해당하는 조건을 골라 주세요"}
@@ -216,7 +253,8 @@ export function GuideView({
           )}
 
           {step === 0 && (
-            <>
+            // 업종 고르기. 카페·패스트푸드는 아래 신고 종류까지 한 덩어리로 짚는다
+            <div data-coach="guide-choice" className="space-y-4">
               <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="업종">
                 {CATEGORIES.map((c) => (
                   <ChoiceButton
@@ -256,11 +294,11 @@ export function GuideView({
                   </>
                 )}
               </div>
-            </>
+            </div>
           )}
 
           {step === 1 && (
-            <div className="flex flex-wrap gap-2">
+            <div data-coach="guide-choice" className="flex flex-wrap gap-2">
               {CHECKLIST_CONDITIONS.map((c) => {
                 const locked = autoConditions.includes(c.key);
                 const checked = effective[c.key];
@@ -317,7 +355,7 @@ export function GuideView({
                   total={allItems.length}
                   donePct={donePct}
                   activeIndex={safeGroupIndex}
-                  onReset={() => updateDone([])}
+                  onReset={resetDone}
                   onSelectGroup={goGroup}
                 />
               )}
@@ -327,9 +365,10 @@ export function GuideView({
                   key={group.phase}
                   className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
                 >
-                  {group.items.map(({ entry, matchedConditions }) => (
+                  {group.items.map(({ entry, matchedConditions }, rowIndex) => (
                     <ChecklistRow
                       key={entry.id}
+                      coach={rowIndex === 0 ? "guide-item" : undefined}
                       entry={entry}
                       matchedConditions={matchedConditions}
                       checked={!!done[entry.id]}
@@ -360,7 +399,7 @@ export function GuideView({
           )}
         </div>
 
-        <div className="mt-6 flex gap-2">
+        <StickyActions className="mt-1 flex gap-2">
           {step > 0 && (
             <button
               type="button"
@@ -376,6 +415,7 @@ export function GuideView({
               type="button"
               onClick={() => goStep(step + 1)}
               disabled={!canGoNext}
+              data-coach="guide-next"
               className="flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {step === 1 ? "체크리스트 보기" : canGoNext ? "다음" : "신고 종류를 골라 주세요"}
@@ -392,7 +432,7 @@ export function GuideView({
               업종·조건 바꾸기
             </button>
           )}
-        </div>
+        </StickyActions>
       </section>
 
       {step === LAST_STEP && (
@@ -412,6 +452,13 @@ export function GuideView({
         </section>
       )}
 
+      <Celebration
+        open={celebrating}
+        title="체크리스트를 모두 끝냈어요!"
+        description={`${categoryName} 창업 준비, 정말 수고했어요. 영업신고 전에 관할 구청에 한 번만 더 확인하면 돼요.`}
+        onClose={closeCelebration}
+      />
+
       {/* 기록이 있는 업종에서 다른 업종을 고르면 기록이 지워진다고 먼저 묻는다 */}
       <AlertDialog
         open={pendingCategory !== null}
@@ -421,31 +468,27 @@ export function GuideView({
           setFromLink(false);
         }}
       >
-        {/* 앱(휴대폰) 폭에서는 작게, 넓은 화면(sm 이상)은 공통 모달 크기 그대로 */}
-        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md sm:gap-4 sm:p-6">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-base font-extrabold text-foreground sm:text-lg">
+            <AlertDialogIcon tone="warning">
+              <RefreshCw />
+            </AlertDialogIcon>
+            <AlertDialogTitle>
               {categoryNameOf(pendingCategory)}
               {particleRo(categoryNameOf(pendingCategory))} 바꿀까요?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-[13px] text-ink-600 sm:text-sm">
+            <AlertDialogDescription>
               {fromLink &&
                 `${categoryNameOf(pendingCategory)} 진단에서 오셨어요. 지금 체크리스트는 ${categoryNameOf(recordCategory)}${particleRo(categoryNameOf(recordCategory))} 기록 중이에요. `}
               체크리스트는 한 업종만 기록해요. 바꾸면 {categoryNameOf(recordCategory)}에서 체크한 기록이 지워지고
               처음부터 다시 시작해요.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row">
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
+          <AlertDialogFooter>
+            <AlertDialogCancel>
               {fromLink ? `${categoryNameOf(recordCategory)} 그대로 보기` : "그대로 두기"}
             </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none"
-              onClick={confirmCategoryChange}
-            >
-              바꾸고 새로 시작
-            </AlertDialogAction>
+            <AlertDialogAction onClick={confirmCategoryChange}>바꾸고 새로 시작</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -515,7 +558,7 @@ function ChecklistProgress({
 }) {
   return (
     <>
-      <div className="space-y-2 rounded-2xl bg-secondary p-4">
+      <div data-coach="guide-progress" className="space-y-2 rounded-2xl bg-secondary p-4">
         <div className="flex items-center justify-between gap-2">
           <p className="font-bold text-foreground tabular-nums" aria-live="polite">
             전체 {doneCount} / {total} 완료
@@ -588,7 +631,10 @@ function ChecklistRow({
   checked,
   onToggle,
   onGo,
+  coach,
 }: {
+  /** 사용법 안내(components/coach)가 짚을 항목이면 그 이름 */
+  coach?: string;
   entry: ChecklistEntry;
   matchedConditions: ChecklistConditionKey[];
   checked: boolean;
@@ -599,6 +645,7 @@ function ChecklistRow({
   const reasons = CHECKLIST_CONDITIONS.filter((c) => matchedConditions.includes(c.key)).map((c) => c.label);
   return (
     <li
+      data-coach={coach}
       className={cn(
         "rounded-2xl border p-3.5 transition-colors",
         checked ? "border-success-line bg-success-soft" : "border-border bg-card",

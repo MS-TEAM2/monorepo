@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { EntryModal, walkMinutes } from "@/components/screens/entry-modal";
+import { EntryModal, SEOUL_ONLY_MESSAGE, splitSeoulCandidates, walkMinutes } from "@/components/screens/entry-modal";
 import { EMPTY_DRAFT, type EntryDraft } from "@/lib/entry-draft";
 import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 
@@ -80,5 +80,25 @@ describe("EntryModal", () => {
 describe("walkMinutes", () => {
   it("1분에 80m 기준으로 반경까지 걷는 시간을 반올림한다", () => {
     expect([150, 300, 500, 1000].map(walkMinutes)).toEqual([2, 4, 6, 13]);
+  });
+});
+
+describe("서울시 주소만 검색", () => {
+  it("서울 밖 후보는 빼고, 몇 건 뺐는지 알려 준다", () => {
+    const { seoul, outsideCount } = splitSeoulCandidates([
+      { address: "서울 마포구 양화로 160" },
+      { address: "경기 성남시 분당구 판교역로 166" },
+      { address: "부산 해운대구 해운대해변로 264" },
+    ]);
+    expect(seoul.map((item) => item.address)).toEqual(["서울 마포구 양화로 160"]);
+    expect(outsideCount).toBe(2);
+  });
+
+  it("모두 서울 밖이면 목록이 비고 서울 주소만 찾을 수 있다고 안내한다", () => {
+    expect(splitSeoulCandidates([{ address: "경기 수원시 팔달구 효원로 241" }])).toEqual({
+      seoul: [],
+      outsideCount: 1,
+    });
+    expect(SEOUL_ONLY_MESSAGE).toContain("서울시 주소만 검색할 수 있어요");
   });
 });

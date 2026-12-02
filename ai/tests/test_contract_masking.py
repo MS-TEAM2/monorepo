@@ -92,6 +92,58 @@ def test_found_name_is_masked_everywhere_with_the_same_number():
     assert text.splitlines()[2] == "[이름1]는 [이름2]에게 원상복구를 요구한다."
 
 
+@pytest.mark.parametrize("particle", ["은", "이", "을", "의", "과"])
+def test_label_name_followed_by_particle_is_masked_everywhere(particle):
+    # 항목명 뒤 이름에 조사가 붙어도(공백 없이 이어 씀) 이름만 가리고 같은 번호를 쓴다 (SCRUM-265)
+    text = masked_text(
+        f"임대인: {NAME_A}{particle} 서명한다", f"제3조 {NAME_A}는 보증금을 반환한다.", "끝"
+    )
+    assert NAME_A not in text
+    assert text.splitlines()[1] == "제3조 [이름1]는 보증금을 반환한다."
+    assert "[이름2]" not in text
+
+
+def test_label_name_with_particle_and_plain_name_share_a_number():
+    text = masked_text(f"임차인: {NAME_B}이 지급한다", f"{NAME_B} 서명", f"{NAME_A}")
+    assert NAME_B not in text
+    assert text.splitlines()[1] == "[이름1] 서명"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "임차인 홍 가 짜 (인)",
+        "성명 홍 가 짜",
+        "임차인(을): 홍 가 짜 (서명)",
+        "임차인 홍  가 짜 (인)",
+    ],
+)
+def test_spaced_names_are_masked_and_share_the_number_with_the_compact_form(line):
+    text = masked_text(line, f"{NAME_A}는 지급한다")
+    assert text.splitlines()[0].count("[이름1]") == 1
+    assert "홍" not in text.splitlines()[0].replace("[이름1]", "")
+    assert text.splitlines()[1] == "[이름1]는 지급한다"
+
+
+def test_spaced_name_does_not_mask_other_words():
+    text = masked_text("임차인 홍 가 짜 (인)", "홍보 가격 짜임새")
+    assert text.splitlines()[1] == "홍보 가격 짜임새"
+
+
+def test_name_in_sentence_before_parenthesized_phone_is_masked():
+    text = masked_text(f"8. 시설 문의는 건물 관리인 {NAME_A}({PHONE})에게 한다.", f"{NAME_A} 확인")
+    assert NAME_A not in text
+    assert text.splitlines() == [
+        "8. 시설 문의는 건물 관리인 [이름1]([전화번호1])에게 한다.",
+        "[이름1] 확인",
+    ]
+
+
+def test_manager_word_without_number_is_not_taken_as_a_name():
+    line = "관리인 지정(서면 통지)은 별도로 한다. 지정 사항 확인"
+    assert masked_text(line) == line
+
+
 def test_same_number_written_differently_gets_the_same_placeholder():
     text = masked_text(f"전화 {PHONE}", "전화 010 1234 0000", "전화 010-9999-0000")
     assert text.splitlines() == ["전화 [전화번호1]", "전화 [전화번호1]", "전화 [전화번호2]"]

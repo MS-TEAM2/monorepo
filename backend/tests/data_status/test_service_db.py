@@ -100,7 +100,8 @@ def test_empty_database_returns_every_dataset(database_url):
     assert response.model is None
 
 
-def test_reads_latest_run_success_missing_locations_and_model(database_url):
+def test_reads_latest_run_success_missing_locations_and_model(database_url, monkeypatch):
+    monkeypatch.setattr(service.settings, "survival_location_history", True)
     execute(
         database_url,
         "INSERT INTO categories (id, name, seoul_codes, sort_order, is_active) "

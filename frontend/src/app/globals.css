@@ -6,9 +6,7 @@
 
 /*
  * 디자인 토큰. 색·모서리·그림자는 여기에서만 정한다 (다크 모드는 범위 밖).
- * 값은 SCRUM-191 화면 시안을 따른다. 컴포넌트에 색을 직접 쓰지 않는다.
- * primary(#c2410c)는 흰 글자와 대비 4.5:1 이상이라 버튼·링크 배경에 쓴다.
- * brand(#ea580c)는 아이콘·강조 선·지도 핀처럼 글자를 올리지 않는 곳에 쓴다.
+ * 컴포넌트에 색을 직접 쓰지 않는다. 팔레트 설명은 아래 :root 의 색 묶음 위에 있다.
  */
 :root {
   --radius: 1rem;
@@ -26,11 +24,28 @@
   /* 위쪽에 떠 있는 버튼의 위치: 안전 영역 아래 + 가장자리 여백 */
   --edge-top: calc(var(--edge) + var(--safe-top));
   --tabbar-h: 3.5rem; /* 떠 있는 하단 탭바 높이 */
-  /* 떠 있는 하단 탭바가 차지하는 아래 공간 (탭바 + 위아래 여백 + 홈 바) */
-  --tabbar-space: calc(var(--tabbar-h) + var(--edge) * 2 + var(--safe-bottom));
+  /*
+   * 떠 있는 하단 탭바의 바닥 여백. 홈 바가 있으면 홈 바 영역 안쪽으로 조금 내려 너무 떠 보이지 않게 하고(아이폰 약 22px),
+   * 홈 바가 없는 기기는 10px 만 띄운다.
+   */
+  --tabbar-bottom: max(10px, calc(var(--safe-bottom) - 12px));
+  /* 떠 있는 하단 탭바가 차지하는 아래 공간 (탭바 + 바닥 여백 + 위 여백) */
+  --tabbar-space: calc(var(--tabbar-h) + var(--tabbar-bottom) + var(--edge));
+  /*
+   * 스크롤해도 보이게 붙여 두는 단계 표시(위)·확인 버튼(아래)의 위치 (StepProgress·StickyActions).
+   * 웹 휴대폰 폭: 위 헤더(56px)·아래 탭바(56px + 홈 바) 바로 안쪽. 넓은 화면은 아래 탭바가 없다.
+   */
+  --sticky-top: calc(3.5rem + 0.5rem);
+  --sticky-bottom: calc(3.5rem + var(--safe-bottom) + 0.5rem);
+  /* 토스트(components/feedback/toast)의 바닥 위치: 아래에 붙은 확인 버튼(높이 48px) 바로 위. 그래서 버튼을 가리지 않는다 */
+  --toast-bottom: calc(var(--sticky-bottom) + 3.75rem);
   /* --radius-ctrl·--radius-card·--shadow-float 은 아래 @theme 에 둔다 (rounded-ctrl·rounded-card·shadow-float) */
 
-  --background: #fff7ed;
+  /*
+   * 메인 컬러는 주황(primary #c2410c, brand #ea580c). 흰 글자와 대비 4.5:1 이상이라 버튼·링크 배경에 쓴다.
+   * brand 는 아이콘·강조 선·지도 핀처럼 글자를 올리지 않는 곳에 쓴다.
+   */
+  --background: #fbf9f7;
   --foreground: #291f1b;
   --card: #ffffff;
   --card-foreground: #291f1b;
@@ -59,6 +74,14 @@
   --accent-coral: #ea580c;
   --accent-coral-soft: #fff7ed;
 
+  /* 형광펜. 결과 화면의 '가장 먼저 봐야 할 숫자'에만 쓴다. 노랑 위 글자는 foreground */
+  --highlight: #ffd84d;
+  --highlight-soft: #fff4c2;
+  /* 입력 칸·선택 칩 바탕 */
+  --field: #faf5f0;
+  /* 대화상자 뒤 어두운 막 */
+  --scrim: #1f1b3a;
+
   /* 글자 단계. 숫자가 작을수록 연하다 */
   --ink-hover: #3e2f29;
   --ink-700: #4a3b32;
@@ -84,6 +107,21 @@
   --destructive-700: #991b1b;
   --destructive-line: #fecaca;
 
+  /* 지원정책 유형 뱃지 (SCRUM-255). 유형마다 배경(-soft)·글자·테두리(-line)를 한 쌍으로 쓴다.
+     글자와 배경의 대비는 모두 4.5:1 이상이다 */
+  --policy-fund: #047857; /* 자금 */
+  --policy-fund-soft: #ecfdf5;
+  --policy-fund-line: #a7f3d0;
+  --policy-guarantee: #1d4ed8; /* 보증 */
+  --policy-guarantee-soft: #eff6ff;
+  --policy-guarantee-line: #bfdbfe;
+  --policy-edu: #6d28d9; /* 교육 */
+  --policy-edu-soft: #f5f3ff;
+  --policy-edu-line: #ddd6fe;
+  --policy-consult: #92400e; /* 컨설팅 */
+  --policy-consult-soft: #fef3c7;
+  --policy-consult-line: #fcd34d;
+
   --border: #f3e5d8;
   --input: #ebdcd0;
   --ring: #c2410c;
@@ -104,6 +142,8 @@
   --map-closed: #9ca3af;
   --map-closed-light: #d1d5db;
   --map-closed-stroke: #6b7280;
+  /* 내 위치(GPS). 지도 앱들이 공통으로 쓰는 파랑이라 주황 매장·회색 폐업과 헷갈리지 않는다 */
+  --map-me: #2563eb;
 
   /* 스크롤바 */
   --scrollbar-thumb: #e5d5c6;
@@ -170,6 +210,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-coral: var(--accent-coral);
   --color-coral-soft: var(--accent-coral-soft);
+  --color-highlight: var(--highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-field: var(--field);
+  --color-scrim: var(--scrim);
   --color-ink-hover: var(--ink-hover);
   --color-ink-700: var(--ink-700);
   --color-ink-600: var(--ink-600);
@@ -191,6 +235,18 @@
   --color-destructive-soft: var(--destructive-soft);
   --color-destructive-700: var(--destructive-700);
   --color-destructive-line: var(--destructive-line);
+  --color-policy-fund: var(--policy-fund);
+  --color-policy-fund-soft: var(--policy-fund-soft);
+  --color-policy-fund-line: var(--policy-fund-line);
+  --color-policy-guarantee: var(--policy-guarantee);
+  --color-policy-guarantee-soft: var(--policy-guarantee-soft);
+  --color-policy-guarantee-line: var(--policy-guarantee-line);
+  --color-policy-edu: var(--policy-edu);
+  --color-policy-edu-soft: var(--policy-edu-soft);
+  --color-policy-edu-line: var(--policy-edu-line);
+  --color-policy-consult: var(--policy-consult);
+  --color-policy-consult-soft: var(--policy-consult-soft);
+  --color-policy-consult-line: var(--policy-consult-line);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -209,6 +265,7 @@
   --color-map-closed: var(--map-closed);
   --color-map-closed-light: var(--map-closed-light);
   --color-map-closed-stroke: var(--map-closed-stroke);
+  --color-map-me: var(--map-me);
 
   --color-kakao-container: var(--kakao-container);
   --color-kakao-symbol: var(--kakao-symbol);
@@ -290,11 +347,27 @@
 }
 
 /* 앱(웹뷰): 앱이 넣어 준 안전 영역 높이를 쓴다. 없으면(브라우저 ?app 미리보기 등) env() 값 */
+@media (min-width: 768px) {
+  :root {
+    --sticky-top: calc(4rem + 0.75rem);
+    --sticky-bottom: 1rem;
+  }
+}
 html[data-app] {
   --safe-top: var(--app-safe-top, env(safe-area-inset-top));
   --safe-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom));
+  /* 앱: 위 로고·메뉴 버튼 줄 바로 아래, 떠 있는 하단 탭바 바로 위 */
+  --sticky-top: calc(var(--safe-top) + var(--edge) + var(--ctrl-h) + 0.5rem);
+  --sticky-bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 0.5rem);
   /* 앱처럼: 끝까지 스크롤했을 때 화면 전체가 튕기거나 당겨지지 않게 한다 */
   overscroll-behavior: none;
+}
+/*
+ * 안드로이드: 화면 아래 시스템 영역이 3버튼 내비게이션이면 버튼(약 48px)이 있어, iOS 처럼 영역 안으로 내리면 탭바가 버튼을 가린다.
+ * 그래서 시스템 영역 바로 위에 둔다. 제스처 내비게이션이면 영역이 얇아(약 16~24px) 거의 같은 높이가 된다.
+ */
+html[data-app-platform="android"] {
+  --tabbar-bottom: max(10px, calc(var(--safe-bottom) + 4px));
 }
 html[data-app] body {
   overscroll-behavior: none;
@@ -320,6 +393,45 @@ html[data-app] [data-map-marker] * {
   box-shadow: none !important;
 }
 
+/*
+ * 누르면 쏙 들어갔다가 손을 떼면 통 튀어 돌아오는 느낌. 버튼·버튼 모양 링크·파일 고르기·접기 줄에 공통으로 준다.
+ * 누를 때는 빠르게 줄이고(0.08초), 뗄 때는 살짝 넘쳤다가 돌아오는 곡선(0.45초)을 쓴다.
+ * transform 대신 scale 속성을 써서 요소의 translate·rotate(Tailwind) 와 겹치지 않는다. 큰 카드는 덜 줄인다.
+ * 지도·슬라이더처럼 끌어서 쓰는 것과 data-no-press 는 빼고, 동작 줄이기면 끈다.
+ */
+/*
+ * 누르자마자 반응하게: 두 번 눌러 확대하기를 기다리는 지연(브라우저·웹뷰)을 없애고, 누를 때 회색 덮개 대신 아래 눌림 효과만 보인다.
+ * iOS 는 문서에 touchstart 처리기가 있어야 :active 가 바로 붙는다 (components/layout/interaction-warmup).
+ */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+:where(button, a, label, summary, input, select, textarea, [role="button"], [role="checkbox"], [role="tab"]) {
+  touch-action: manipulation;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[class*="rounded"], label:has(> input[type="file"]), summary, [role="button"]):not([data-no-press]) {
+    /* 레이어 밖 규칙이라 Tailwind transition-* 보다 앞선다. 그래서 그 유틸리티들이 쓰던 속성(색·이동·회전)도 함께 둔다 */
+    transition-property:
+      scale, translate, rotate, transform, color, background-color, border-color, opacity, box-shadow;
+    transition-duration: 0.45s, 0.2s, 0.2s, 0.2s, 0.15s, 0.15s, 0.15s, 0.15s, 0.15s;
+    transition-timing-function: cubic-bezier(0.34, 1.8, 0.5, 1), ease, ease, ease, ease, ease, ease, ease, ease;
+  }
+  :where(button, a[class*="rounded"], label:has(> input[type="file"]), summary, [role="button"]):not(
+      [data-no-press],
+      :disabled,
+      [aria-disabled="true"]
+    ):active {
+    scale: 0.95;
+    transition-duration: 0.08s, 0.2s, 0.2s, 0.2s, 0.15s, 0.15s, 0.15s, 0.15s, 0.15s;
+    transition-timing-function: ease-out;
+  }
+  /* 넓은 카드·목록 줄은 크게 줄면 어색하다 */
+  :where(.rounded-2xl, .rounded-3xl, .w-full):where(button, a, label, summary):not([data-no-press], :disabled):active {
+    scale: 0.98;
+  }
+}
+
 @layer utilities {
   /* 예전 이름 호환. 기본 스크롤바가 이미 얇다 */
   .scrollbar-thin {
@@ -327,5 +439,246 @@ html[data-app] [data-map-marker] * {
   }
   .safe-bottom {
     padding-bottom: var(--safe-bottom);
+  }
+  /*
+   * 형광펜 밑줄. 서비스의 시그니처라 화면마다 '가장 먼저 봐야 할 숫자' 한두 곳에만 쓴다.
+   * 글자 아래 40%만 칠해 숫자가 가려지지 않는다. 글자색은 foreground 로 둔다(노랑 위 대비 13:1)
+   */
+  .marker {
+    background-image: linear-gradient(transparent 58%, var(--highlight) 58%, var(--highlight) 92%, transparent 92%);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    padding-inline: 0.1em;
+  }
+}
+
+/*
+ * 화면 전환 (app/template.tsx). 이전 화면은 바로 사라지고 새 화면이 투명도만으로 나타난다.
+ * 두 화면이 한 순간도 함께 그려지지 않으므로 겹쳐 보이지 않는다.
+ * 누르자마자 새 화면이 보이도록 반쯤 보이는 상태에서 짧게(160ms) 선명해진다. 0 에서 시작하면 그만큼 늦게 바뀐 것처럼 느껴진다.
+ * fill-mode 를 backwards 로 두어 끝난 뒤에는 아무 값도 남기지 않는다(쌓임 맥락이 남아 fixed 요소의 층이 바뀌지 않게).
+ */
+[data-page-enter] {
+  animation: page-enter 160ms ease-out backwards;
+}
+/* 사용법 안내(components/coach)에서 짚는 요소 둘레가 숨 쉬듯 퍼지는 고리 */
+@keyframes coach-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
+/* 직접 누를 버튼 가운데에서 바깥으로 번지는 파동 */
+@keyframes coach-ripple {
+  0% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35, 1.7);
+  }
+}
+@keyframes page-enter {
+  from {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-page-enter] {
+    animation: none;
+  }
+}
+/*
+ * 화면을 옮기는 동안 닫히는 중인 창(사이드 메뉴·시트·모달·드롭다운)은 바로 숨긴다.
+ * 메뉴를 눌러 화면을 옮기면 창이 0.2초 동안 닫히는 애니메이션이 새 화면 위에 겹쳐 보였다.
+ * 열린 창(data-state="open")은 건드리지 않는다. 화면 주소가 바뀐 직후 잠깐 붙는 html[data-navigating]
+ * (components/layout/interaction-warmup) 동안만 적용한다.
+ */
+html[data-navigating]
+  :is(
+    [data-slot="sheet-overlay"],
+    [data-slot="sheet-content"],
+    [data-slot="dialog-overlay"],
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-overlay"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="dropdown-menu-content"]
+  )[data-state="closed"] {
+  visibility: hidden;
+  /*
+   * 닫힘 애니메이션을 취소(animation: none)하면 Radix 가 animationend 를 받지 못해 닫힌 창이 숨은 채 DOM 에 남고,
+   * 이 규칙이 풀리는 0.4초 뒤에 닫힘 모션이 처음부터 다시 재생된다. 바로 끝나게 해 animationend 를 받아 정리되게 한다.
+   */
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+}
+
+/*
+ * 체크·입력이 빠졌을 때 그 칸을 잠깐 흔들고 테두리를 빨갛게 한다 (components/feedback/toast 의 alertAt).
+ * 동작 줄이기면 흔들지 않고 테두리만 보인다.
+ */
+[data-attention] {
+  outline: 2px solid var(--destructive);
+  outline-offset: 4px;
+  transition: outline-color 0.3s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-attention] {
+    animation: attention-shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.25s both;
+  }
+}
+@keyframes attention-shake {
+  10%,
+  90% {
+    translate: -1px 0;
+  }
+  20%,
+  80% {
+    translate: 3px 0;
+  }
+  30%,
+  50%,
+  70% {
+    translate: -5px 0;
+  }
+  40%,
+  60% {
+    translate: 5px 0;
+  }
+}
+
+/* 내 위치 마커 (lib/store-markers myLocationHtml): 점이 세 번 깜빡이고, 고리가 퍼지며 사라지기를 되풀이한다 */
+@keyframes me-blink {
+  from {
+    scale: 1;
+    opacity: 1;
+  }
+  to {
+    scale: 1.35;
+    opacity: 0.35;
+  }
+}
+@keyframes me-ring {
+  from {
+    scale: 0.4;
+    opacity: 0.9;
+  }
+  to {
+    scale: 1.6;
+    opacity: 0;
+  }
+}
+
+/*
+ * 지도 매장 마커: 마우스를 올리면 살짝 커져 어느 것을 가리키는지 보인다. 겹친 마커를 맨 위로 올리는 것은 naver-map-layer 가 한다.
+ * 터치 기기(앱)에는 마우스 올리기가 없어 적용되지 않는다.
+ */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-map-marker] {
+    transition: scale 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  [data-map-marker]:hover {
+    scale: 1.15;
+  }
+}
+
+/*
+ * 서브 화면 바탕 (PageShell). 가운데 좁은 본문 양옆이 비어 보이지 않게, 상권 지도의 골목을 닮은 옅은 격자를 깔고
+ * 위쪽에 주황 빛을 둔다. 화면에 고정해 스크롤해도 따라오며, 아래로 갈수록 투명해진다. 누르기·읽기에는 관여하지 않는다.
+ * 앱은 화면이 좁아 빈 곳이 적으므로 위쪽 빛만 남긴다.
+ */
+.page-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(60% 46% at 50% -6%, color-mix(in oklab, var(--brand-light) 20%, transparent), transparent 72%),
+    radial-gradient(34% 30% at 100% 12%, color-mix(in oklab, var(--highlight) 22%, transparent), transparent 70%),
+    linear-gradient(to right, color-mix(in oklab, var(--map-block-line) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--map-block-line) 55%, transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    64px 64px,
+    64px 64px;
+  background-position: center top;
+  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 85%);
+}
+html[data-app] .page-backdrop {
+  background-image: radial-gradient(
+    80% 32% at 50% -4%,
+    color-mix(in oklab, var(--brand-light) 16%, transparent),
+    transparent 75%
+  );
+  mask-image: none;
+}
+
+/* 체크리스트를 다 마쳤을 때의 축하 (components/feedback/celebration) */
+@keyframes celebrate-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+    translate: 0 24px;
+  }
+}
+@keyframes clap {
+  from {
+    scale: 1;
+    rotate: -10deg;
+  }
+  to {
+    scale: 1.22;
+    rotate: 8deg;
+  }
+}
+@keyframes clap-spark {
+  0% {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 1 0.4;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -10px;
+    scale: 1 1;
+  }
+}
+
+/* 단계가 바뀌면 지금 단계 막대가 통 튀며 차오른다 (StepProgress) */
+@keyframes step-pop {
+  0% {
+    scale: 0.2 1;
+  }
+  70% {
+    scale: 1.04 1.6;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+/* 하단 탭을 고르면 아이콘이 통 튄다 */
+@keyframes tab-pop {
+  0% {
+    scale: 0.7;
+  }
+  55% {
+    scale: 1.18;
+    translate: 0 -2px;
+  }
+  100% {
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-tab-bar] a[aria-current="page"] > svg {
+    animation: tab-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 }

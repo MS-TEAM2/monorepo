@@ -118,6 +118,8 @@ def add_user(url: str) -> uuid.UUID:
         "consented_at, original_deleted_at, created_at, updated_at, expires_at) VALUES "
         "(:contract, :user, :diagnosis, 'confirmed', 1, 'v1', now(), now(), now(), now(), "
         "now() + interval '30 days')",
+        "INSERT INTO checklist_records (user_id, category_id, created_at, updated_at) "
+        "VALUES (:user, 'cafe', now(), now())",
         "INSERT INTO contract_terms (contract_id, term_key) VALUES (:contract, 'monthly_rent')",
         "INSERT INTO simulations (id, diagnosis_id, contract_id, source, inputs, "
         "break_even_sales, assumptions, comparison, created_at) VALUES (gen_random_uuid(), "
@@ -154,6 +156,7 @@ def count(url: str, table: str, user_id: uuid.UUID) -> int:
         "diagnoses": "user_id = :user",
         "contracts": "user_id = :user",
         "sessions": "user_id = :user",
+        "checklist_records": "user_id = :user",
         "users": "id = :user",
         "simulations": "diagnosis_id IN (SELECT id FROM diagnoses WHERE user_id = :user)",
         "contract_terms": "contract_id IN (SELECT id FROM contracts WHERE user_id = :user)",
@@ -176,7 +179,7 @@ def test_deletes_everything_but_keeps_account_and_login(database_url, tmp_path):
 
     assert delete_my_data(database_url, LocalTempFileStore(tmp_path), owner) is True
 
-    for table in ("diagnoses", "simulations", "contracts", "contract_terms"):
+    for table in ("diagnoses", "simulations", "contracts", "contract_terms", "checklist_records"):
         assert count(database_url, table, owner) == 0, table
         assert count(database_url, table, other) > 0, table
     assert count(database_url, "users", owner) == 1
@@ -306,7 +309,16 @@ def test_deletes_account_and_all_data(database_url, tmp_path):
 
     assert delete_me(database_url, LocalTempFileStore(tmp_path), owner) is True
 
-    for table in ("users", "sessions", "diagnoses", "simulations", "contracts", "contract_terms"):
+    tables = (
+        "users",
+        "sessions",
+        "diagnoses",
+        "simulations",
+        "contracts",
+        "contract_terms",
+        "checklist_records",
+    )
+    for table in tables:
         assert count(database_url, table, owner) == 0, table
         assert count(database_url, table, other) > 0, table
     assert login_attempts(database_url, owner) == 0

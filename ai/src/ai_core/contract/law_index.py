@@ -10,7 +10,8 @@
 AZURE_OPENAI_EMBEDDING_DEPLOYMENT. 인증은 `az login` 또는 관리 ID 이며 필요한 역할은
 `law_search_azure` 에 적었다.
 
-색인에서 문서를 지우지는 않는다. 조문이 목록에서 빠지면 예전 문서가 남는다.
+적재가 모두 성공하면 입력 파일에 없는 조문(범위에서 뺀 조문)을 색인에서 지운다. 그래서 입력
+파일은 항상 색인할 조문 전체여야 한다. 적재가 실패하면 아무것도 지우지 않는다.
 """
 
 import argparse
@@ -32,6 +33,7 @@ from ai_core.contract.law_search_azure import (
     AzureEmbeddingClient,
     AzureLawIndex,
     LawServiceError,
+    document_key,
 )
 from ai_core.contract.llm_azure import ENDPOINT_ENV as OPENAI_ENDPOINT_ENV
 
@@ -103,8 +105,11 @@ def embedding_text(article: LawArticle) -> str:
 
 async def index_articles(
     articles: Sequence[LawArticle], embedder: Embedder, index: AzureLawIndex
-) -> int:
-    """임베딩을 모두 만든 뒤 색인을 준비하고 넣는다. 넣은 조문 수를 돌려준다."""
+) -> tuple[int, int]:
+    """임베딩을 모두 만든 뒤 색인을 준비하고 넣고, 입력에 없는 문서를 지운다.
+
+    (넣은 조문 수, 지운 문서 수)를 돌려준다.
+    """
     vectors: list[list[float]] = []
     for start in range(0, len(articles), EMBED_BATCH):
         batch = [embedding_text(article) for article in articles[start : start + EMBED_BATCH]]
@@ -112,10 +117,14 @@ async def index_articles(
     # 벡터 크기는 배포한 임베딩 모델에 따라 다르므로 응답에서 읽는다
     await index.create_or_update(len(vectors[0]))
     await index.upload(articles, vectors)
-    return len(articles)
+    wanted = {document_key(article) for article in articles}
+    stale = sorted(await index.keys() - wanted)
+    if stale:
+        await index.delete(stale)
+    return len(articles), len(stale)
 
 
-async def _run(articles: Sequence[LawArticle], settings: dict[str, str]) -> int:
+async def _run(articles: Sequence[LawArticle], settings: dict[str, str]) -> tuple[int, int]:
     from azure.identity.aio import DefaultAzureCredential
 
     async with DefaultAzureCredential() as credential:
@@ -150,11 +159,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"환경 변수가 없음: {', '.join(missing)}", file=sys.stderr)
         return 1
     try:
-        count = asyncio.run(_run(articles, settings))
+        count, removed = asyncio.run(_run(articles, settings))
     except LawServiceError as error:
         print(f"적재 실패: {error.code}", file=sys.stderr)
         return 1
-    print(f"적재 완료: 조문 {count}개")
+    print(f"적재 완료: 조문 {count}개, 목록에 없어 지운 문서 {removed}개")
     return 0
 
 

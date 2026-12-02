@@ -3,8 +3,9 @@
 import { CircleCheck, Hourglass, Trash } from "lucide-react";
 import { useState } from "react";
 
+import { notify } from "@/components/feedback/toast";
 import { ErrorNotice } from "@/components/feedback/error-notice";
-import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
+import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { deleteMyData, type DeletionOutcome } from "@/lib/api/users";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -58,8 +59,11 @@ export function DeleteMyData({ onCleared }: { onCleared?: () => void }) {
       const outcome = await deleteMyData();
       onCleared?.();
       setState({ kind: "result", outcome });
+      notify.success(outcome === "deleting" ? "데이터 삭제를 요청했어요" : "데이터를 삭제했어요");
     } catch (error) {
-      setState({ kind: "error", error: toErrorKind(error) });
+      const kind = toErrorKind(error);
+      setState({ kind: "error", error: kind });
+      notify.error("데이터를 삭제하지 못했어요", { description: ERROR_COPY[kind].description });
     }
   }
 

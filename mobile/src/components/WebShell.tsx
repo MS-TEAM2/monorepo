@@ -23,7 +23,14 @@ const injectedAppInfo = toInjectedAppInfo({
   bridgeVersion: BRIDGE_VERSION,
 });
 
-export function WebShell({ url }: { url: string }) {
+export function WebShell({
+  url,
+  onReady,
+}: {
+  url: string;
+  /** 첫 페이지를 다 불러왔거나 불러오지 못했을 때 한 번. 스플래시를 걷는 데 쓴다 */
+  onReady?: () => void;
+}) {
   const webView = useRef<ComponentRef<typeof WebView>>(null);
   const canGoBack = useRef(false);
   const [failed, setFailed] = useState(false);
@@ -64,6 +71,10 @@ export function WebShell({ url }: { url: string }) {
     webView.current?.injectJavaScript(toInjectedResponse(response));
   };
 
+  useEffect(() => {
+    if (failed) onReady?.();
+  }, [failed, onReady]);
+
   // 다시 시도하면 WebView 를 새로 만들어 처음부터 불러온다
   if (failed) {
     return (
@@ -87,7 +98,10 @@ export function WebShell({ url }: { url: string }) {
       onMessage={onMessage}
       onNavigationStateChange={onNavigationStateChange}
       // 안드로이드는 불러오기 전 스크립트가 늦게 도는 경우가 있어, 다 불러온 뒤에도 안전 영역 높이를 한 번 더 넣는다
-      onLoadEnd={() => webView.current?.injectJavaScript(insetsScript)}
+      onLoadEnd={() => {
+        webView.current?.injectJavaScript(insetsScript);
+        onReady?.();
+      }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onError={() => setFailed(true)}
       // 웹 화면을 앱처럼: 확대·늘어나는 스크롤 끄기, 당겨서 새로고침
@@ -97,7 +111,10 @@ export function WebShell({ url }: { url: string }) {
       setBuiltInZoomControls={false}
       overScrollMode="never"
       // <input type="file"> 업로드는 기본으로 된다. 웹 페이지가 기기 파일을 직접 읽는 것은 막는다.
+      // 계약서 촬영(capture)은 iOS 는 app.json 의 NSCameraUsageDescription, 안드로이드는 CAMERA 권한이 있어야 열린다.
       allowFileAccess={false}
+      // 상권 지도 `내 위치` 버튼(navigator.geolocation). 안드로이드 웹뷰는 기본으로 꺼져 있다
+      geolocationEnabled
       // 동영상을 전체 화면으로 강제하지 않고 페이지 안에서 재생
       mediaPlaybackRequiresUserAction={false}
       allowsInlineMediaPlayback

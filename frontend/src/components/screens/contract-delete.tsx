@@ -4,6 +4,7 @@ import { CircleCheck, Hourglass, Trash } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { notify } from "@/components/feedback/toast";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { CONTRACT_ACTION_CLASS, ContractAction, ContractFrame } from "@/components/screens/contract-frame";
 import {
@@ -14,6 +15,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { deleteContract } from "@/lib/api/contracts";
@@ -73,12 +75,14 @@ export function ContractDeleteButton({
       if (failure.kind === "error") {
         running.current = false;
         setError(failure.error);
+        notify.error("삭제하지 못했어요", { description: "계약 기록은 그대로예요." });
         setPending(false);
         onBusyChange?.(false);
         return;
       }
       result = failure.result;
     }
+    notify.success(result === "deleting" ? "계약 기록 삭제를 요청했어요" : "계약 기록을 삭제했어요");
     onDeleted(result);
   };
 
@@ -97,26 +101,22 @@ export function ContractDeleteButton({
         {pending ? "삭제하는 중…" : "이 계약 기록 삭제"}
       </button>
       <AlertDialog open={confirming} onOpenChange={toggleConfirm}>
-        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-base font-extrabold text-foreground">
-              이 계약 기록을 삭제할까요?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-ink-600">{confirmCopy.description}</AlertDialogDescription>
+            <AlertDialogIcon tone="destructive">
+              <Trash />
+            </AlertDialogIcon>
+            <AlertDialogTitle>이 계약 기록을 삭제할까요?</AlertDialogTitle>
+            <AlertDialogDescription>{confirmCopy.description}</AlertDialogDescription>
           </AlertDialogHeader>
-          <ul className="list-disc pl-5 text-left text-sm text-ink-600">
+          <ul className="list-disc space-y-0.5 rounded-2xl bg-secondary py-3 pr-3 pl-7 text-left text-sm text-ink-700">
             {confirmCopy.targets.map((target) => (
               <li key={target}>{target}</li>
             ))}
           </ul>
-          <AlertDialogFooter className="flex-row">
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              닫기
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="h-11 flex-1 rounded-xl bg-destructive text-sm font-bold text-white hover:bg-destructive/90 sm:flex-none"
-              onClick={() => void run()}
-            >
+          <AlertDialogFooter>
+            <AlertDialogCancel>닫기</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void run()}>
               삭제
             </AlertDialogAction>
           </AlertDialogFooter>

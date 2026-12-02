@@ -59,7 +59,7 @@ az containerapp show -n ${PREFIX}-api -g $RG --query properties.configuration.in
   | `AZURE_SEARCH_INDEX` | `law-articles` | 위와 같음 (색인 이름) |
   | `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | `text-embedding-3-large` | 위와 같음 (임베딩 배포 이름, 주소는 `AZURE_OPENAI_ENDPOINT`) |
 
-  계약서 분석은 위 표의 `AZURE_DOCINTEL_ENDPOINT`·`AZURE_LANGUAGE_ENDPOINT`·`AZURE_OPENAI_ENDPOINT`·`AZURE_OPENAI_DEPLOYMENT`가 모두 있으면 켜진다. 2026-12-01 기준 `ca-jjcs-api`에는 `AZURE_OPENAI_DEPLOYMENT`가 없어 꺼져 있다. 법령 검색 변수만 넣을 때는 이 값을 함께 넣지 않는다.
+  계약서 분석은 위 표의 `AZURE_DOCINTEL_ENDPOINT`·`AZURE_LANGUAGE_ENDPOINT`·`AZURE_OPENAI_ENDPOINT`·`AZURE_OPENAI_DEPLOYMENT`가 모두 있으면 켜진다. `ca-jjcs-api`에는 2026-12-02 10:46(KST)에 `AZURE_OPENAI_DEPLOYMENT=gpt-5.4-mini`를 넣어 켰다(SCRUM-259). 끄려면 이 변수를 제거한다. 법령 검색 변수만 넣을 때는 이 값을 함께 넣지 않는다.
 
 - 법령 검색 리소스(SCRUM-232): AI Search `as-jjcs`(Free, West US 3, `rg-jjcs-prod-krc`, 역할 기반 접근 켜짐)와 `oai-jjcs`의 `text-embedding-3-large` 배포(Standard 50). 시연 뒤 삭제 날짜는 미정이다.
   - API 관리 ID(`id-jjcs-api`)에는 `Search Index Data Reader`와 `Cognitive Services OpenAI User`가 필요하다. 조문을 적재하는 계정에는 `Search Index Data Contributor`가 필요하고, 색인을 만들거나 바꾸려면 `Search Service Contributor`도 필요하다.
@@ -255,14 +255,15 @@ Container Apps Job 하나가 백엔드 이미지로 `python -m app.jobs.cleanup`
 
 | Job | cron (UTC) | 한국 시간 | 하는 일 |
 | --- | --- | --- | --- |
-| `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 만료·삭제 요청 뒤 남은 진단·계약과 원본, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
+| `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 10분 넘게 멈춘 분석 계약의 실패 처리, 실패·삭제 요청·만료 계약에 남은 OCR 보관분과 원본, 만료·삭제 요청 뒤 남은 진단·계약, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
 
-- 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)만 쓰고 외부 API는 부르지 않는다.
+- **운영에는 2026-12-02 11:33(KST)에 만들었다**(이미지 `02df6bb`, SCRUM-144(#204)의 변경은 아직 포함하지 않는다). 새 API 이미지를 배포해도 Job의 이미지는 자동으로 바뀌지 않는다. `deploy.yml`이 이 Job을 갱신하지 않으므로 정리 로직이 바뀌면 아래의 `az containerapp job update`로 직접 바꾼다. 운영 Job에는 `AZURE_DOCINTEL_ENDPOINT`가 아직 없으므로 SCRUM-144 이후 이미지로 올릴 때 `--set-env-vars AZURE_DOCINTEL_ENDPOINT=...`도 함께 넣는다.
+- 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)을 쓰고, 남은 OCR 보관분을 지울 때만 OCR 서비스(Document Intelligence)의 삭제 API를 부른다.
 - 다시 실행해도 안전하다. 단계마다 따로 실행해 한 단계가 실패해도 다음 단계는 계속하고, 실패한 단계가 있으면 종료 코드가 1이라 Job 실행 이력에도 실패로 보인다. 못 지운 삭제는 다음 실행이 이어서 지운다.
 - 출력과 로그에는 개수만 남는다(예: `{"counts": {...}, "failed": []}`). 사용자·계약 ID, 주소, 예외 메시지는 남기지 않는다.
 - 동의하지 않은 사용자를 지우기까지의 일수는 환경 변수 `UNCONSENTED_RETENTION_DAYS`(기본 7)로 바꾼다. 7일은 제안값이며 API 명세서 11장 확인 항목이다.
-- 결과 ID가 있는 OCR 보관분을 다시 지우는 일은 하지 않는다(SCRUM-144). 그런 계약은 취소 중으로 남고 출력의 `contracts_remaining`에 잡힌다.
-- 필요한 값은 API와 같다: Key Vault의 `database-url`, 임시 원본 저장소 주소 `BLOB_ACCOUNT_URL`(`https://stjjcscontract.blob.core.windows.net`), 관리 ID의 `AZURE_CLIENT_ID`. 컨테이너 이름은 기본값 `temp-originals`를 쓴다.
+- 10분 넘게 갱신되지 않은 처리 중 계약은 실패(`timeout`)로 바꾸고(SCRUM-144), 결과 ID가 남은 OCR 보관분은 그 ID로 삭제 API를 불러 지운다. 지우지 못하면 다음 실행이 다시 시도하고 그 계약은 남는다(출력의 `ocr_leftovers_remaining`, `contracts_remaining`, `failed_originals_remaining`). `AZURE_DOCINTEL_ENDPOINT`가 없으면 OCR 삭제 단계를 건너뛰고 `ocr_leftovers_skipped: 1`로 보고한다(원본 삭제와 실패 처리는 계속한다). OCR 서비스는 분석이 끝난 뒤 24시간이 지나면 자동으로 지운다.
+- 필요한 값은 API와 같다: Key Vault의 `database-url`, 임시 원본 저장소 주소 `BLOB_ACCOUNT_URL`(`https://stjjcscontract.blob.core.windows.net`), 관리 ID의 `AZURE_CLIENT_ID`, OCR 삭제용 `AZURE_DOCINTEL_ENDPOINT`(`https://di-jjcs.cognitiveservices.azure.com/`, 5절 표와 같음). 관리 ID `id-jjcs-api`에는 `di-jjcs`의 `Cognitive Services User` 역할이 있어야 한다(API 앱과 같은 ID라 이미 있다). 컨테이너 이름은 기본값 `temp-originals`를 쓴다.
 
 `job-cleanup.yaml` (`$…` 자리는 5-1의 값으로 채운다):
 
@@ -299,10 +300,14 @@ properties:
             value: https://stjjcscontract.blob.core.windows.net
           - name: AZURE_CLIENT_ID
             value: $MI_CLIENT
+          - name: AZURE_DOCINTEL_ENDPOINT
+            value: https://di-jjcs.cognitiveservices.azure.com/
         resources:
           cpu: 0.5
           memory: 1Gi
 ```
+
+이미 만든 Job에는 환경 변수만 추가한다: `az containerapp job update -n job-jjcs-cleanup -g $RG --set-env-vars AZURE_DOCINTEL_ENDPOINT=https://di-jjcs.cognitiveservices.azure.com/`
 
 ```bash
 az containerapp job create -n job-jjcs-cleanup -g $RG --yaml job-cleanup.yaml
@@ -315,7 +320,15 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 
 `deploy.yml`은 GitHub Variables에 지정한 생존 모델 파일을 이미지에 넣고, 새 리비전이 그 파일을 로드한 것을 확인한 뒤에만 `model_versions`의 사용 모델(`is_active`)을 옮긴다. 판정은 `backend/deploy/survival_model.py`다.
 
-**좌표 일치 확인(SCRUM-254)의 팀 결정 전에는 아래 생존 모델 변수를 넣지 않는다.** 변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
+변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
+
+**자리 이력은 끈 채로 배포한다(SCRUM-272).** API의 환경 변수 `SURVIVAL_LOCATION_HISTORY`는 기본값이 꺼짐이라 넣지 않으면 된다. 끄면 12·24·36개월이 모두 서울 업종별 Kaplan-Meier 기준선이고, 좌표 주변 매장을 읽지 않으며, A24의 `model`은 사용 모델을 지정해도 null이다. 이 상태의 배포는 좌표 확인(SCRUM-254)을 기다리지 않는다.
+
+**자리 이력은 아래를 모두 끝낸 뒤에 켠다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다. 2026-12-02에는 팀 회의 결정과 AX 승인으로 1·2번 전에 **시험용으로 켰다**(SCRUM-273, `specs/survival-diagnosis/handoff.md`).
+
+1. 화면이 진단에 선택한 위치의 좌표를 보내도록 고친다.
+2. 화면 좌표와 인허가 좌표의 일치를 확인하고 팀이 켜기로 결정해 근거를 기록한다(SCRUM-254).
+3. `az containerapp update -n ca-jjcs-api -g $RG --set-env-vars SURVIVAL_LOCATION_HISTORY=true`로 켠다. 끌 때는 값을 `false`로 넣는다. 이미지 배포로는 이 값이 바뀌지 않는다.
 
 ### 순서
 
@@ -334,6 +347,13 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 AX 담당 승인 뒤에 만든다. GitHub 러너는 DB 주소를 읽지 않는다. Job이 5-1의 수집 Job처럼 `id-jjcs-api`와 Key Vault 참조로 `database-url`을 받아, 방금 확인한 이미지 안의 파일 해시로 사용 모델을 옮긴다. 새 역할과 방화벽 규칙은 추가하지 않는다. 수동 실행이라 실행할 때만 과금된다.
 
 `job-activate.yaml` (`$…` 자리는 5-1의 "Job 만들기" 명령으로 채운다. `seoul-openapi-key`는 쓰지 않는다):
+
+- `az keyvault secret show`로 `$KV_DB`를 구하려면 비밀 읽기 권한이 필요하다. 권한이 없으면 수집 Job의 참조를 그대로 쓴다(2026-12-02 이 방법으로 만들었다).
+
+  ```bash
+  KV_DB=$(az containerapp job show -n job-jjcs-ingest-daily -g $RG \
+    --query "properties.configuration.secrets[?name=='database-url'].keyVaultUrl | [0]" -o tsv)
+  ```
 
 ```yaml
 location: westus3
@@ -372,12 +392,17 @@ properties:
 az containerapp job create -n job-jjcs-model-activate -g $RG --yaml job-activate.yaml
 ```
 
-만들 때는 실행하지 않는다. 지금 API 이미지에는 모델 파일이 없어 실행하면 실패한다.
+만들 때는 실행하지 않는다. 모델 파일이 없는 이미지로 실행하면 실패한다. 2026-12-02에 만들었다. 이미지는 매 배포에서 워크플로가 바꾼다.
 
 ### 모델 지정·교체
 
 1. 배포할 파일 하나를 정한다. `model_versions`에 등록한다(`python -m ai_core.survival.registry register`, `specs/survival-diagnosis/handoff.md`). 등록하지 않은 파일은 서버가 로드하지 않는다.
+   - 로컬에서 운영 DB에 등록하려면 `kv-jjcs`의 `database-url`을 읽을 권한이 필요하다. 2026-12-02에는 이 비밀 하나에만 `Key Vault Secrets User`를 잠시 부여하고 등록한 뒤 회수했다. 주소는 환경 변수로만 넘기고 출력하지 않는다.
+   - 등록 전에 운영 DB가 최신 마이그레이션인지 확인한다(`alembic current`). 배포는 마이그레이션을 적용하지 않는다(SCRUM-266).
 2. **같은 파일**을 Azure ML 모델 레지스트리에 올린다. 파일 이름은 `survival.joblib`이어야 한다.
+
+   - `az ml` 확장 설치가 `No module named pip`로 실패하면 azure-cli 환경에 pip이 없는 것이다. uv tool로 설치했다면 `uv pip install --python ~/.local/share/uv/tools/azure-cli/bin/python pip` 뒤 다시 설치한다.
+   - 올린 뒤 `az ml model download`로 받아 SHA-256이 같은지 확인한다.
 
    ```bash
    az ml model create --name <모델 이름> --version <숫자> --type custom_model \

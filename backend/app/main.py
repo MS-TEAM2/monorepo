@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from ai_core.predict import load_model
 from app.access_log import AccessLogMiddleware, configure_access_log
 from app.auth.router import router as auth_router
+from app.checklist.router import router as checklist_router
 from app.config import settings
 from app.contracts.dependencies import open_contract_analyzer
 from app.contracts.router import router as contracts_router
@@ -74,3 +75,4 @@ app.include_router(explore_router, prefix=API_PREFIX)
 app.include_router(diagnoses_router, prefix=API_PREFIX)
 app.include_router(contracts_router, prefix=API_PREFIX)
 app.include_router(data_status_router, prefix=API_PREFIX)
+app.include_router(checklist_router, prefix=API_PREFIX)

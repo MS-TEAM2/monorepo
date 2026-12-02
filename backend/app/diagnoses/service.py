@@ -26,6 +26,7 @@ from ai_core.survival.contract import (
     SurvivalResult,
 )
 from ai_core.survival.features import SPOT_CANDIDATE_RADIUS_M, location_history
+from app.config import settings
 from app.contracts.models import Contract
 from app.data_status.service import seoul_today
 from app.diagnoses.calculations import (
@@ -379,8 +380,9 @@ async def create_diagnosis(
         (category_id,) = await explore_service.requested_categories(db, [body.category_id])
         region = await explore_service.find_region(db, body.lat, body.lng)
         spot = None
-        # 모델이나 면적이 없으면 12개월은 업종 기준선이라 매장을 읽지 않는다.
-        if region is not None and model is not None and area is not None:
+        # 자리 이력을 껐거나 모델·면적이 없으면 12개월은 업종 기준선이라 매장을 읽지 않는다.
+        use_history = settings.survival_location_history
+        if use_history and region is not None and model is not None and area is not None:
             spot = await _read_spot_data(db, body.lat, body.lng, as_of)
         # 추론하는 동안 트랜잭션과 DB 연결을 잡지 않는다.
         await db.rollback()

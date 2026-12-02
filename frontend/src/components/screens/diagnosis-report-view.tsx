@@ -1,12 +1,13 @@
 "use client";
 
+import { AnimatedMan, AnimatedPercent } from "@/components/animated-number";
 import type { ReactNode } from "react";
 
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
 import { INC, NumberField } from "@/components/screens/number-field";
-import { useCountUp } from "@/components/motion";
+import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
@@ -69,7 +70,10 @@ export function DiagnosisReportView({
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <section className="rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500">
+      <section
+        data-coach="report-summary"
+        className="rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-500"
+      >
         <div className="flex items-start gap-3">
           <Mascot mood="default" className="size-16" />
           <div className="min-w-0 flex-1">
@@ -86,8 +90,10 @@ export function DiagnosisReportView({
             <dt className="text-sm text-ink-500">1년 생존추정</dt>
             {year1 ? (
               <>
-                <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">
-                  <CountUp value={year1.prob} />%
+                <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
+                  <span className="marker">
+                    <AnimatedPercent value={year1.prob} />
+                  </span>
                 </dd>
                 <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(year1)}</dd>
               </>
@@ -102,7 +108,11 @@ export function DiagnosisReportView({
           </div>
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">손익분기 매출</dt>
-            <dd className="mt-1 text-2xl font-extrabold text-primary tabular-nums">{formatMan(profit.bepSalesKrw)}</dd>
+            <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
+              <span className="marker">
+                <AnimatedMan krw={profit.bepSalesKrw} />
+              </span>
+            </dd>
             <dd className="text-xs text-ink-400 tabular-nums">월세 {formatManAmount(sliderRentMan)} 기준</dd>
           </div>
         </dl>
@@ -251,7 +261,10 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
     .join(" ");
   return (
     <>
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <section
+        data-coach="report-survival"
+        className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm"
+      >
         <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
         <SurvivalChart rows={rows} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500" aria-label="막대 읽는 법">
@@ -357,36 +370,32 @@ function ProfitPanel({
   const affordableVatNote = formState.rentVatSeparate ? "" : " · 부가세 포함";
   const hasAffordable = affordableMan !== null && affordableMan >= 0;
   const affordableInRange = hasAffordable && affordableMan <= sliderMax;
-  const affordablePct = affordableInRange ? Math.min(100, Math.max(0, (affordableMan / sliderMax) * 100)) : 0;
-  const filledPct = (sliderRentMan / sliderMax) * 100;
   const monthly = profit.expectedMonthlyProfitKrw;
   // 버튼으로 월세를 정하면 놓은 것과 같이 서버 계산을 한 번 부른다
   const setRent = (rentMan: number) => {
     onSliderRentChange(rentMan);
     onSliderRentCommit?.(rentMan);
   };
-  const commitFromInput = (e: { currentTarget: HTMLInputElement }) =>
-    onSliderRentCommit?.(Number(e.currentTarget.value));
 
   return (
     <>
-      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <section data-coach="report-profit" className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-extrabold text-foreground">월세에 따른 손익</h3>
           {isSliderSyncing && <RefreshCw className="size-4 animate-spin text-brand" aria-label="다시 계산 중" />}
         </div>
         <p className="-mt-2 text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
         <dl className="grid grid-cols-2 gap-2.5">
-          <ProfitStat label="월 고정비 합계" value={formatMan(profit.monthlyFixedCostKrw)} />
-          <ProfitStat label="손익분기 매출" value={formatMan(profit.bepSalesKrw)} tone="brand" />
+          <ProfitStat label="월 고정비 합계" value={<AnimatedMan krw={profit.monthlyFixedCostKrw} />} />
+          <ProfitStat label="손익분기 매출" value={<AnimatedMan krw={profit.bepSalesKrw} />} tone="brand" />
           <ProfitStat
             label="예상 월손익"
-            value={profit.hasExpectedSales ? formatMan(monthly, { showSign: true }) : "매출 미입력"}
+            value={profit.hasExpectedSales ? <AnimatedMan krw={monthly} signed /> : "매출 미입력"}
             tone={monthly === null ? "muted" : monthly >= 0 ? "good" : "bad"}
           />
           <ProfitStat
             label="감당 가능한 월세"
-            value={profit.hasExpectedSales ? formatMan(profit.affordableRentKrw) : "매출 미입력"}
+            value={profit.hasExpectedSales ? <AnimatedMan krw={profit.affordableRentKrw} /> : "매출 미입력"}
             tone={!profit.hasExpectedSales ? "muted" : profit.isDeficitWithoutRent ? "bad" : "good"}
             note={
               !profit.hasExpectedSales
@@ -399,48 +408,14 @@ function ProfitPanel({
         </dl>
 
         <div className="space-y-3 rounded-2xl bg-secondary p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <label htmlFor="rent-slider" className="text-sm font-bold text-ink-700">
-              월세를 움직여 보세요
-            </label>
-            <span className="text-2xl font-extrabold text-brand tabular-nums">{formatManAmount(sliderRentMan)}</span>
-          </div>
-          <div className="relative pt-6">
-            {affordableInRange && (
-              <div
-                style={{ left: `${affordablePct}%` }}
-                className="pointer-events-none absolute top-0 z-10 flex -translate-x-1/2 flex-col items-center"
-              >
-                <span className="rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white tabular-nums">
-                  한도 {formatManAmount(affordableMan)}
-                  {affordableVatNote}
-                </span>
-                <span className="mt-0.5 h-5 w-0.5 bg-success-500" />
-              </div>
-            )}
-            <input
-              id="rent-slider"
-              type="range"
-              min={0}
-              max={sliderMax}
-              step={10}
-              value={sliderRentMan}
-              onChange={(e) => onSliderRentChange(Number(e.target.value))}
-              // 움직이는 동안은 브라우저가 계산하고, 손을 놓으면(마우스·터치·키보드) 서버 계산을 한 번 부른다
-              onPointerUp={commitFromInput}
-              onTouchEnd={commitFromInput}
-              onKeyUp={commitFromInput}
-              aria-valuetext={formatManAmount(sliderRentMan)}
-              className="h-2.5 w-full cursor-pointer appearance-none rounded-full accent-brand"
-              style={{
-                background: `linear-gradient(to right, var(--brand-400) ${filledPct}%, var(--muted) ${filledPct}%)`,
-              }}
-            />
-            <div className="mt-1 flex justify-between text-xs text-ink-400 tabular-nums">
-              <span>0만원</span>
-              <span>{formatManAmount(sliderMax)}</span>
-            </div>
-          </div>
+          <RentSliderInput
+            value={sliderRentMan}
+            max={sliderMax}
+            affordableMan={affordableInRange ? affordableMan : null}
+            affordableNote={affordableVatNote}
+            onSettle={onSliderRentChange}
+            onCommit={onSliderRentCommit}
+          />
           <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
             <button
               type="button"
@@ -590,7 +565,7 @@ function ProfitStat({
   note,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   tone?: "default" | "brand" | "good" | "bad" | "muted";
   note?: string;
 }) {
@@ -635,11 +610,6 @@ function LossRow({ label, value }: { label: string; value: string }) {
 }
 
 /** 숫자가 0부터 올라가며 나타난다 */
-function CountUp({ value }: { value: number }) {
-  const shown = useCountUp(value, { delay: 200 });
-  return <span aria-label={`${value}`}>{shown.toFixed(1)}</span>;
-}
-
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
     <h2 className="flex items-center gap-2 px-1 text-sm font-extrabold text-ink-500">

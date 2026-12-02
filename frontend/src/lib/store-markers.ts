@@ -1,6 +1,8 @@
 /**
  * 네이버지도 매장 마커의 확대 단계별 표시 (SCRUM-106).
- * 넓게 볼 때는 점포 수 묶음 원, 가까이 볼 때는 상호명 말풍선을 쓴다. 색은 SCRUM-191 시안 토큰을 따른다.
+ * 가까이 모인 매장은 점포 수 묶음 원으로 묶고, 묶이지 않은 매장은 모두 아이콘으로 보여 준다.
+ * 영업 매장은 주황 테두리의 동그란 상가 아이콘, 1년 내 폐업 매장은 회색 네모의 닫힌 가게 아이콘이라 색을 못 봐도 모양으로 구별된다.
+ * 반경 안 영업 매장은 가까이 볼 때 상호명 말풍선으로 바뀐다. 색은 SCRUM-191 시안 토큰을 따른다.
  */
 
 import { clusterPoints, type ScreenPoint } from "@/lib/cluster";
@@ -36,54 +38,38 @@ export function clusterCellForZoom(zoom: number, app = false): number {
   return 56;
 }
 
-export type StoreMarkerMode = "dot" | "label";
+export type StoreMarkerMode = "icon" | "label";
 
-/** 혼자 남은 매장을 점(앱은 상가 아이콘)으로 그릴지 상호명 말풍선으로 그릴지 */
+/** 묶이지 않은 반경 안 영업 매장을 아이콘으로 그릴지 상호명 말풍선으로 그릴지 */
 export function singleStoreMode(zoom: number, app = false): StoreMarkerMode {
-  return zoom >= labelZoom(app) ? "label" : "dot";
+  return zoom >= labelZoom(app) ? "label" : "icon";
 }
 
-type Rect = { left: number; top: number; right: number; bottom: number };
-
-const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-/** 상호명 말풍선이 차지하는 화면 영역(px). 아이콘·여백 + 글자 수, 최대 폭은 말풍선의 max-w 와 맞춘다 */
-export function labelRect(x: number, y: number, name: string): Rect {
-  const width = 48 + Math.min(name.length * 13, 144);
-  return { left: x - width / 2, top: y - 42, right: x + width / 2, bottom: y };
-}
-
-function bubbleRect(x: number, y: number, count: number, app: boolean): Rect {
-  const size = app ? (count >= 50 ? 36 : count >= 10 ? 32 : 28) : count >= 100 ? 56 : count >= 10 ? 44 : 36;
-  const half = size / 2 + 4;
-  return { left: x - half, top: y - half, right: x + half, bottom: y + half };
-}
-
-export type MarkerGroup = "inside" | "outside";
+/** 묶음 단위. 반경 안 영업·반경 밖 영업·폐업(반경 안팎 함께)은 따로 묶어 숫자가 섞이지 않게 한다 */
+export type MarkerGroup = "inside" | "outside" | "closed";
 
 export type MarkerPlan<T> =
   | { kind: "cluster"; group: MarkerGroup; x: number; y: number; items: T[] }
-  | { kind: "label" | "dot"; group: MarkerGroup; x: number; y: number; item: T };
+  | { kind: "label" | "icon"; group: MarkerGroup; x: number; y: number; item: T };
 
 /**
- * 화면 좌표의 매장을 묶음 원·상호명 말풍선·점으로 나눈다.
- * 반경 안·밖은 따로 묶어 원의 숫자가 섞이지 않게 하고, 상호명은 반경 안 매장만 단다.
- * 말풍선이 이미 놓인 원·말풍선과 겹치면 점으로 그려 지도가 혼잡해지지 않게 한다.
- * `first` 가 참인 매장(고른 매장)은 말풍선 자리를 먼저 차지한다.
+ * 화면 좌표의 매장을 묶음 원·상호명 말풍선·아이콘으로 나눈다.
+ * 묶음 칸에 혼자 있는 매장은 빠짐없이 한꺼번에 그린다: 상호명 배율이면 영업 매장은 모두 상호명 말풍선(반경 밖은 흐리게),
+ * 그 전 배율이면 아이콘. 폐업 매장은 상호를 공개하지 않아 늘 아이콘이다.
+ * `first` 가 참인 매장(고른 매장)은 맨 뒤에 둬 다른 마커보다 위에 그려지게 한다.
  */
 export function planStoreMarkers<T>(
   points: readonly (ScreenPoint<T> & { group: MarkerGroup })[],
   zoom: number,
-  nameOf: (item: T) => string,
+  _nameOf: (item: T) => string,
   first: (item: T) => boolean = () => false,
   app = false,
 ): MarkerPlan<T>[] {
   const cell = clusterCellForZoom(zoom, app);
   const plans: MarkerPlan<T>[] = [];
-  const taken: Rect[] = [];
   const singles: { group: MarkerGroup; x: number; y: number; item: T }[] = [];
 
-  for (const group of ["inside", "outside"] as const) {
+  for (const group of ["inside", "outside", "closed"] as const) {
     for (const cluster of clusterPoints(
       points.filter((p) => p.group === group),
       cell,
@@ -94,22 +80,13 @@ export function planStoreMarkers<T>(
         continue;
       }
       plans.push({ kind: "cluster", group, x: cluster.x, y: cluster.y, items: cluster.items });
-      taken.push(bubbleRect(cluster.x, cluster.y, cluster.items.length, app));
     }
   }
 
   const labels = singleStoreMode(zoom, app) === "label";
-  singles.sort((a, b) => Number(first(b.item)) - Number(first(a.item)));
+  singles.sort((a, b) => Number(first(a.item)) - Number(first(b.item)));
   for (const single of singles) {
-    if (labels && single.group === "inside") {
-      const rect = labelRect(single.x, single.y, nameOf(single.item));
-      if (!taken.some((other) => overlaps(rect, other))) {
-        taken.push(rect);
-        plans.push({ kind: "label", ...single });
-        continue;
-      }
-    }
-    plans.push({ kind: "dot", ...single });
+    plans.push({ kind: labels && single.group !== "closed" ? "label" : "icon", ...single });
   }
   return plans;
 }
@@ -119,36 +96,29 @@ export function zoomAfterClusterClick(zoom: number): number {
   return Math.min(zoom + 2, 21);
 }
 
-/**
- * 혼자 있는 매장 점(앱은 상가 아이콘)을 눌렀을 때 확대할 배율. 상호명 말풍선이 보이는 배율까지 들어가고,
- * 이미 그 배율 이상이면(말풍선이 겹쳐 점으로 남은 경우) 한 단계 더 들어간다
- */
-export function zoomAfterDotClick(zoom: number, app = false): number {
-  return Math.min(Math.max(labelZoom(app), zoom + 1), 21);
-}
-
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
 /**
- * 앱(웹뷰) 매장 마커의 모양 (SCRUM-238).
- * - 묶음: 반경 안은 진한 주황(primary) 바탕에 흰 숫자, 반경 밖은 흰 바탕에 회색 숫자. 얇은 흰 테두리(1.5px)와 옅은 바깥 고리(outline)로 지도와 구분한다.
- * - 혼자 있는 매장: 흰 바탕에 주황 상가 그림(반경 밖은 회색). 고른 매장만 주황으로 채운다.
- * - 상호명: 흰 알약 모양, 얇은 테두리. 고른 매장만 주황으로 채운다.
- * - 그림자(box-shadow)와 opacity 는 쓰지 않는다. 마커마다 따로 합성 층이 생겨 지도를 움직일 때 끊기고 깜빡인다.
- *   흐린 색은 색 자체의 투명도(`/50` 등)로 낸다.
+ * 마커 모양의 공통 원칙.
+ * - 앱(웹뷰)은 그림자(box-shadow)와 opacity 를 쓰지 않는다. 마커마다 따로 합성 층이 생겨 지도를 움직일 때 끊기고 깜빡인다.
+ *   흐린 색은 색 자체의 투명도(`/50` 등)로 낸다. 웹은 옅은 그림자로 지도 위에 띄운다.
+ * - 마우스를 올리면 살짝 커진다(globals.css [data-map-marker]). 겹친 마커는 지도 쪽에서 맨 위로 올린다(naver-map-layer).
  */
 const APP_CLUSTER_IN = "bg-primary text-white border-white outline-4 outline-primary/15";
 const APP_CLUSTER_OUT = "bg-white text-ink-500 border-ink-200 outline-4 outline-ink-300/15";
+const APP_CLUSTER_CLOSED = "bg-map-closed-stroke text-white border-white outline-4 outline-map-closed/25";
 
 /**
- * 점포 수 묶음 원. 수가 많을수록 크게, 반경 밖은 흐리게.
- * 앱에서는 작게 그린다: 반경 안 28·32·36px(1~9·10~49·50개 이상), 반경 밖은 한 단계 작게 (SCRUM-238).
+ * 점포 수 묶음 원. 수가 많을수록 크게. 반경 안 영업은 주황, 반경 밖은 흐린 색, 폐업 묶음은 회색이다.
+ * 앱에서는 작게 그린다: 28·32·36px(1~9·10~49·50개 이상), 반경 밖·폐업은 한 단계 작게 (SCRUM-238).
  */
-export function clusterBubbleHtml(count: number, inside: boolean, app = false): string {
+export function clusterBubbleHtml(count: number, group: MarkerGroup | boolean, app = false): string {
+  const kind: MarkerGroup = typeof group === "boolean" ? (group ? "inside" : "outside") : group;
   if (app) {
-    const size = inside
+    const big = kind === "inside";
+    const size = big
       ? count >= 50
         ? "size-9 text-[13px]"
         : count >= 10
@@ -159,23 +129,40 @@ export function clusterBubbleHtml(count: number, inside: boolean, app = false): 
         : count >= 10
           ? "size-[26px] text-xs"
           : "size-6 text-[11px]";
-    const tone = inside ? APP_CLUSTER_IN : APP_CLUSTER_OUT;
+    const tone = kind === "inside" ? APP_CLUSTER_IN : kind === "closed" ? APP_CLUSTER_CLOSED : APP_CLUSTER_OUT;
     return `<div data-map-marker aria-hidden="true" class="${size} ${tone} -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border-[1.5px] font-bold tabular-nums cursor-pointer">${count}</div>`;
   }
-  const size = count >= 100 ? "size-14 text-[15px]" : count >= 10 ? "size-11 text-sm" : "size-9 text-[13px]";
-  const tone = inside
-    ? "bg-brand-light text-white ring-4 ring-brand-light/25"
-    : "bg-map-store-out text-white opacity-80 ring-4 ring-map-store-out/25";
+  const size =
+    kind === "closed"
+      ? count >= 100
+        ? "size-12 text-sm"
+        : count >= 10
+          ? "size-10 text-[13px]"
+          : "size-8 text-xs"
+      : count >= 100
+        ? "size-14 text-[15px]"
+        : count >= 10
+          ? "size-11 text-sm"
+          : "size-9 text-[13px]";
+  const tone =
+    kind === "inside"
+      ? "bg-brand-light text-white ring-4 ring-brand-light/25"
+      : kind === "closed"
+        ? "bg-map-closed-stroke text-white ring-4 ring-map-closed/30"
+        : "bg-map-store-out text-white opacity-80 ring-4 ring-map-store-out/25";
   return `<div data-map-marker aria-hidden="true" class="${size} ${tone} -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border-2 border-card font-extrabold shadow-soft cursor-pointer">${count}</div>`;
 }
 
 const STORE_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v10h16V10"/><path d="M2 10l2-6h16l2 6"/><path d="M2 10a3 3 0 0 0 6 0a3 3 0 0 0 4 0a3 3 0 0 0 4 0a3 3 0 0 0 6 0"/><path d="M10 20v-5h4v5"/></svg>`;
 
-/** 앱 상가 아이콘·작은 말풍선 안의 상점 그림 */
+/** 작은 상점 그림 (아이콘 마커·작은 말풍선) */
 const STORE_ICON_SM = STORE_ICON.replace('width="14" height="14"', 'width="12" height="12"').replace(
   'stroke-width="2.2"',
   'stroke-width="2.4"',
 );
+
+/** 문 닫은 가게: 상점 지붕 아래 X. 영업 아이콘과 모양부터 다르다 */
+const CLOSED_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l2-5h16l2 5"/><path d="M4 9v11h16V9"/><path d="M9.5 12.5l5 5M14.5 12.5l-5 5"/></svg>`;
 
 /** 가까이 볼 때의 상호명 말풍선. 꼬리 끝이 매장 위치에 닿는다 */
 export function storeLabelHtml(
@@ -193,7 +180,7 @@ export function storeLabelHtml(
         : "bg-white text-ink-500 border-ink-200";
     const icon = selected ? "bg-white text-primary" : inside ? "bg-brand-50 text-brand" : "bg-ink-200/40 text-ink-400";
     const tail = selected ? "border-t-primary" : inside ? "border-t-brand-300" : "border-t-ink-200";
-    return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1 flex flex-col items-center${inside ? " cursor-pointer" : ""}"><div class="${box} flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-0.5 pr-2.5 whitespace-nowrap"><span class="${icon} flex size-5 shrink-0 items-center justify-center rounded-full">${STORE_ICON_SM}</span><span class="max-w-[8rem] truncate text-xs font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[5px] border-t-[6px] border-x-transparent"></div></div>`;
+    return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-0.5 pr-2.5 whitespace-nowrap"><span class="${icon} flex size-5 shrink-0 items-center justify-center rounded-full">${STORE_ICON_SM}</span><span class="max-w-[8rem] truncate text-xs font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[5px] border-t-[6px] border-x-transparent"></div></div>`;
   }
   const box = selected
     ? "bg-primary text-white border-primary"
@@ -206,38 +193,42 @@ export function storeLabelHtml(
       ? "bg-brand-light text-white"
       : "bg-map-store-out text-white";
   const tail = selected ? "border-t-primary" : inside ? "border-t-brand-light" : "border-t-line-strong";
-  return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1.5 flex flex-col items-center${inside ? " cursor-pointer" : ""}"><div class="${box} flex items-center gap-1.5 rounded-xl border-2 py-1 pl-1 pr-2.5 shadow-soft whitespace-nowrap"><span class="${icon} flex size-6 shrink-0 items-center justify-center rounded-full">${STORE_ICON}</span><span class="max-w-[9rem] truncate text-[13px] font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[6px] border-t-[7px] border-x-transparent"></div></div>`;
+  return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1.5 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1.5 rounded-xl border-2 py-1 pl-1 pr-2.5 shadow-soft whitespace-nowrap"><span class="${icon} flex size-6 shrink-0 items-center justify-center rounded-full">${STORE_ICON}</span><span class="max-w-[9rem] truncate text-[13px] font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[6px] border-t-[7px] border-x-transparent"></div></div>`;
 }
 
 /**
- * 중간 단계의 혼자 있는 매장. 웹은 점(SCRUM-191 시안의 매장 점), 앱은 상가 아이콘.
+ * 묶이지 않은 영업 매장. 흰 동그라미에 주황 상가 그림. 반경 밖은 흐린 회갈색, 고른 매장은 주황으로 채운다.
  */
-export function storeDotHtml(options: { inside: boolean; selected: boolean; app?: boolean }): string {
+export function storeIconHtml(options: { inside: boolean; selected: boolean; app?: boolean }): string {
   const { inside, selected, app = false } = options;
-  if (app) {
-    const icon = selected
-      ? "size-7 bg-primary text-white border-white outline-4 outline-primary/20"
-      : inside
-        ? "size-6 bg-white text-brand border-brand-300"
-        : "size-5 bg-white text-ink-300 border-ink-200";
-    return `<div data-map-marker aria-hidden="true" class="${icon} -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border-[1.5px]${inside ? " cursor-pointer" : ""}">${STORE_ICON_SM}</div>`;
-  }
   const tone = selected
-    ? "size-4 bg-primary ring-4 ring-brand-light/25"
+    ? `${app ? "size-8" : "size-9"} bg-primary text-white border-white outline-4 outline-primary/25`
     : inside
-      ? "size-3.5 bg-brand-light"
-      : "size-2.5 bg-map-store-out opacity-50";
-  return `<div data-map-marker aria-hidden="true" class="${tone} -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card shadow-sm"></div>`;
+      ? `${app ? "size-6" : "size-7"} bg-white text-brand border-brand-light`
+      : `${app ? "size-[22px]" : "size-6"} bg-white text-map-store-out border-map-store-out`;
+  const lift = app ? "" : " shadow-soft";
+  return `<div data-map-marker aria-hidden="true" class="${tone}${lift} -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-full border-2 cursor-pointer">${STORE_ICON_SM}</div>`;
 }
 
-/** 지난 1년 폐업 매장. 묶음·상호명에 넣지 않고 회색 점으로만 둔다. 앱은 opacity 대신 색 투명도로 흐리게 한다 */
-export function closedDotHtml(inside: boolean, app = false): string {
-  const tone = app
-    ? inside
-      ? "size-[7px] bg-ink-400/55 border border-white"
-      : "size-1.5 bg-ink-300/40"
+/**
+ * 묶이지 않은 1년 내 폐업 매장. 둥근 네모에 회색 바탕, 닫힌 가게 그림. 반경 밖은 옅은 회색.
+ * 상호는 공개하지 않으므로 이름(title)을 달지 않는다.
+ */
+export function closedIconHtml(options: { inside: boolean; selected?: boolean; app?: boolean }): string {
+  const { inside, selected = false, app = false } = options;
+  const tone = selected
+    ? `${app ? "size-7" : "size-8"} bg-ink-700 text-white border-white outline-4 outline-map-closed/40`
     : inside
-      ? "size-2.5 bg-map-closed opacity-85"
-      : "size-2 bg-map-closed-light opacity-45";
-  return `<div data-map-marker aria-hidden="true" class="${tone} -translate-x-1/2 -translate-y-1/2 rounded-full"></div>`;
+      ? `${app ? "size-[22px]" : "size-6"} bg-map-closed-stroke text-white border-white`
+      : `${app ? "size-5" : "size-[22px]"} bg-map-closed-light text-map-closed-stroke border-white`;
+  const lift = app ? "" : " shadow-soft";
+  return `<div data-map-marker aria-hidden="true" class="${tone}${lift} -translate-x-1/2 -translate-y-1/2 flex items-center justify-center rounded-[7px] border-[1.5px] cursor-pointer">${CLOSED_ICON}</div>`;
+}
+
+/**
+ * GPS 버튼으로 찾은 내 위치. 파란 점이 몇 번 깜빡이며 퍼지는 고리로 "여기"를 알린 뒤, 옅은 고리만 천천히 숨 쉰다.
+ * key 가 바뀌면(다시 누르면) 마커를 새로 그려 깜빡임이 처음부터 다시 나온다.
+ */
+export function myLocationHtml(): string {
+  return `<div data-my-location aria-hidden="true" class="relative size-5 -translate-x-1/2 -translate-y-1/2"><span class="absolute -inset-4 rounded-full bg-map-me/25 motion-safe:animate-[me-ring_1.4s_ease-out_infinite]"></span><span class="absolute inset-0 rounded-full border-[3px] border-white bg-map-me shadow-[0_1px_4px_rgb(0_0_0/0.3)] motion-safe:animate-[me-blink_0.5s_ease-in-out_6_alternate]"></span></div>`;
 }

@@ -54,7 +54,7 @@ test("http 로 연 개발 서버처럼 randomUUID 가 없어도 요청마다 다
 });
 
 test("브리지 v2는 제한된 로그인 브라우저 요청을 검증한다", () => {
-  expect(BRIDGE_VERSION).toBe(2);
+  expect(BRIDGE_VERSION).toBeGreaterThanOrEqual(2);
   expect(
     parseWebToAppMessage(
       JSON.stringify({

@@ -31,6 +31,7 @@ backend/
 | `contracts` | 계약서 분석, 조건 반영 | A15–A19 |
 | `places` | 저장한 자리 (P1) | A20–A22 |
 | `data_status` | 수집 이력과 기준일 | A24 |
+| `checklist` | 로그인한 사용자의 체크리스트 기록 | A35–A37 |
 | `food_safe` | 식품안심업소 (P1) | A25 |
 
 ## 파일 역할 (검사)

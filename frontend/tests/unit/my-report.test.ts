@@ -89,9 +89,9 @@ describe("분석기록 저장 (이 브라우저)", () => {
 describe("마이페이지 화면", () => {
   const markup = () => renderToStaticMarkup(createElement(StartupProvider, null, createElement(MyReportScreen)));
 
-  it("진단·계약서 목록을 위에, 데이터 삭제·계정·개인정보 처리를 아래에 둔다", () => {
+  it("프로필·진단·계약서 목록을 위에, 개인정보 처리·계정을 아래에 둔다", () => {
     const html = markup();
-    const order = ['id="my-diagnoses"', 'id="my-contracts"', 'id="delete-my-data"', 'id="account"', 'id="privacy"'].map(
+    const order = ['id="my-profile"', 'id="my-diagnoses"', 'id="my-contracts"', 'id="privacy"', 'id="account"'].map(
       (id) => html.indexOf(id),
     );
     expect(order.every((index) => index >= 0)).toBe(true);

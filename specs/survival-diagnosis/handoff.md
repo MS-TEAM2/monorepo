@@ -211,7 +211,7 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 - **자리 이력 정의:** 두 개발 단계의 로지스틱 Brier가 더 낮은 좌표 2m 기준을 골랐다(시험 전에 고정한 규칙). `contract.LocationHistory`는 그대로 둔다.
 - **판정 결과:** 12개월은 `logistic_spot`으로 교체한다. 24·36개월은 계속 Kaplan-Meier다. 보정 방법(Platt 등)은 개발 검증이 기준을 통과해 적용하지 않았다. 반경 피처와 LightGBM은 개발 Brier 차이가 작았고, 사전 규칙대로 후보로 삼지 않았다.
 - **한계:** 2025년 시험에서 예측이 가장 낮은 10분위는 예측 0.576, 실제 0.576이었고, 가장 높은 10분위는 예측 0.963, 실제 0.947이었다. 업종·동별 성능은 따로 보지 않았다. 면적·업태는 원천의 현재 값이라 개업 당시와 다를 수 있다.
-- **120에 넘기는 것:** 서비스용 모델 저장과 추론 연결은 하지 않았다. 서비스 모델의 학습 연도와 모델 쪽 확률 범위는 정해야 한다. **네이버지도와 인허가의 좌표 일치를 주소 표본으로 확인하기 전에는 배포하지 않는다**(`plan.md`).
+- **120에 넘기는 것:** 서비스용 모델 저장과 추론 연결은 하지 않았다. 서비스 모델의 학습 연도와 모델 쪽 확률 범위는 정해야 한다. **화면 좌표와 인허가 좌표의 일치를 주소 표본으로 확인하기 전에는 자리 이력을 켜지 않는다**(`plan.md`, 아래 "업종 기준선 먼저 배포").
 
 ### 서비스 모델과 추론 연결 (SCRUM-120, 2026-11-30)
 
@@ -228,7 +228,7 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
   | 2023 동 분리 | 323 | 0.635 | 0.665 | 0.818 | 0.154 / 0.242 |
 
   한계: 결과를 본 뒤 나눠 본 분석이고, 걸린 곳은 대부분 한식·제과·카페다. 확정 팝업은 두 시험에서 빠져 있다. 모델도 걸린 곳을 3–4%p 높게 예측한다.
-- **서비스 배포 전:** 백엔드의 자리 이력 연결은 SCRUM-215에서 했다(아래). 모델 파일 해시 대조는 SCRUM-214에서 넣었다(아래). 좌표 일치 확인(SCRUM-254) 전에는 모델을 배포하지 않는다. 모델 파일을 이미지에 넣는 단계는 SCRUM-243에서 넣었다(아래).
+- **서비스 배포 전:** 백엔드의 자리 이력 연결은 SCRUM-215에서 했다(아래). 모델 파일 해시 대조는 SCRUM-214에서 넣었다(아래). 좌표 일치 확인(SCRUM-254) 전에는 자리 이력을 켜지 않는다(아래 "업종 기준선 먼저 배포"). 모델 파일을 이미지에 넣는 단계는 SCRUM-243에서 넣었다(아래).
 
 ### 진단의 자리 이력 연결 (SCRUM-215, 2026-12-01)
 
@@ -287,7 +287,7 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 
 ### 모델 등록과 사용 모델 지정 (SCRUM-240, 2026-12-01)
 
-서비스 모델 파일 하나를 `model_versions`의 한 행(`method=logistic`)으로 등록한다. 코드는 `ai_core/survival/registry.py`다. DB 주소는 `DATABASE_URL` 환경 변수로 주고, 명령은 대상 서버 주소와 DB 이름만 출력한다. **운영 DB에 등록·지정하는 것은 배포할 파일 확정과 좌표 일치 확인 뒤 승인을 받아 한다.** 셸에 운영 `DATABASE_URL`이 있는 채로 학습하면 그 DB에 등록되므로, 실험은 `--no-register`로 돌린다. 모델 버전은 삭제하지 않는다.
+서비스 모델 파일 하나를 `model_versions`의 한 행(`method=logistic`)으로 등록한다. 코드는 `ai_core/survival/registry.py`다. DB 주소는 `DATABASE_URL` 환경 변수로 주고, 명령은 대상 서버 주소와 DB 이름만 출력한다. **운영 DB에 등록·지정하는 것은 배포할 파일을 확정하고 승인을 받아 한다.** 셸에 운영 `DATABASE_URL`이 있는 채로 학습하면 그 DB에 등록되므로, 실험은 `--no-register`로 돌린다. 모델 버전은 삭제하지 않는다.
 
 - **학습하면서 등록:** 학습 명령에 `--evaluation <final_report.json>`을 더한다. 저장한 파일을 `is_active=false`로 등록한다.
 
@@ -332,7 +332,35 @@ uv run python -m ai_core.survival.labels --csv-dir <인허가 3종 CSV 폴더> -
 
 - `deploy.yml`은 GitHub Variables에 지정한 **버전과 SHA-256**의 파일을 Azure ML에서 받아 이미지에 넣는다. 새 리비전의 주소에서 로드한 해시가 같을 때만 Container Apps Job으로 사용 모델을 지정한다. 변수가 없으면 모델 없이 배포한다. 실행·되돌리기·복구 방법은 `infra/README.md` 5-3다.
 - 이미지에 `SURVIVAL_MODEL_PATH`를 지정했다. 지정이 없으면 설치한 패키지 기준의 경로를 찾아 파일을 읽지 못한다.
-- **아직 하지 않은 것:** Job 생성(AX 담당 승인), 서비스 모델 파일 확정·운영 DB 등록·레지스트리 업로드, GitHub 변수 설정. 좌표 일치 확인(SCRUM-254) 뒤에 한다. 실제 Azure에서 모델 내려받기와 Job 실행은 검증하지 않았다.
+- **아직 하지 않은 것:** Job 생성(AX 담당 승인), 서비스 모델 파일 확정·운영 DB 등록·레지스트리 업로드, GitHub 변수 설정. 자리 이력을 끈 배포는 좌표 일치 확인(SCRUM-254)을 기다리지 않는다. 실제 Azure에서 모델 내려받기와 Job 실행은 검증하지 않았다.
+
+### 업종 기준선 먼저 배포 (SCRUM-272, 2026-12-01)
+
+- **이유:** 배포 환경에 생존 모델이 없어 생존확률이 나오지 않았다. 자리 이력은 좌표를 믿을 수 있어야 쓸 수 있다.
+- **설정:** `SURVIVAL_LOCATION_HISTORY`(기본값 끔). 서비스 모델 파일은 그대로 쓰고, 끄면 자리 이력을 넘기지 않는다. 다시 학습하지 않는다.
+- **끈 상태:** 12·24·36개월이 모두 서울 업종별 Kaplan-Meier이고 `data_basis.stores`는 null이다. 진단의 `model_version`은 서비스 모델의 이름이라 `model_version_id`는 등록 행에 연결된다. 값의 산출 방법은 `method`가 `km_baseline`이다. A24의 `model`은 null이다.
+- **켜는 조건:** `infra/README.md` 5-3. 화면 좌표 수정과 좌표 일치 확인·팀 결정이 모두 필요하다. 지금 화면은 선택한 위치가 아닌 예시 동의 좌표를 A09에 보낸다(2026-12-01 SCRUM-254 작업 중 로컬 실행으로 확인).
+- **화면 문구 [FE 확인 필요]:** 면적을 넣었는데 1년이 기준선이면 화면은 "이 자리의 이력 자료가 없어"라고 안내하고(`frontend/src/lib/survival-view.ts`), 면적이 없으면 면적을 넣으면 위치 조건을 반영한다고 안내한다(`diagnosis-report-view.tsx`). 자리 이력을 끈 상태에서는 둘 다 사실과 다르다. 데이터 안내 화면은 `model`이 null이면 "검증을 통과한 생존모델이 없어요"라고 한다(`about-data-view.tsx`).
+- **2026-12-01 확인:** 임시 PostGIS에 SCRUM-120 백업 파일(SHA-256 `db95283643613dba…`)을 등록·지정하고 서버의 해시 확인을 거쳐 진단했다. 끈 상태의 카페는 0.8559 / 0.725 / 0.618이 모두 `km_baseline`이었고 A24 `model`은 null이었다. 행정동 판정은 대신했다. 운영 DB·Azure ML·Job은 확인하지 않았다.
+
+### 첫 운영 배포 (SCRUM-273, 2026-12-02)
+
+팀 회의에서 모델 운영 배포를 먼저 하기로 했고 AX 담당 승인을 받았다. 절차는 `infra/README.md` 5-3이다.
+
+| 항목 | 값 |
+| --- | --- |
+| 모델 파일 | `logistic-2023-20261124`, SHA-256 `db95283643613dba6e1abe5558d039df7c8c677081dddd7a8d9ba853cbe79b9c` |
+| 선택 이유 | SCRUM-120 서비스 모델. 2025년 시험(SCRUM-119 `final_report.json`)을 통과한 설정과 데이터로 학습했고, 등록 코드가 학습·평가 보고서와 일치를 확인했다. 원본은 로컬 백업 |
+| Azure ML | `aml-jjcs-wus3`의 `jjcs-survival` v1. 기존 `jjcs-survival-experiment` v1은 다른 사람의 재현 실험이라 쓰지 않았다 |
+| 운영 DB | `model_versions`에 등록 후 배포에서 `is_active=true`. 다른 행 없음 |
+| 배포 | `deploy.yml` run 46793105465 성공(모델 준비 → 새 리비전 확인 → 사용 모델 지정). 다음 배포 run 46793237816도 성공했고 사용 모델은 그대로 |
+| 확인 | 운영 `/health`의 `survival_model_sha256`이 위 해시와 같음. 자리 이력을 켜기 전(끈 상태)에는 A24 `model`이 null이었고, 켠 뒤에는 logistic 지표를 보인다. 운영 `model_versions`를 읽기 전용으로 조회해 1행·활성 1행을 확인했다. 운영 진단은 팀원이 화면에서 확인 |
+
+- **자리 이력 시험용 켬:** 회의 결정으로 배포 확인 뒤 `SURVIVAL_LOCATION_HISTORY=true`로 켰다(리비전 `ca-jjcs-api--0000135`). A24 `model`이 logistic으로 바뀌었다. **화면은 아직 예시 동 기준점 좌표를 보내므로 1년 확률·요인은 고른 위치를 반영하지 않는다.** 같은 예시 동이면 주소가 달라도 값이 같다. 켜는 조건(위 "업종 기준선 먼저 배포")을 채우기 전의 시험 상태다.
+- **끄기:** `az containerapp update -n ca-jjcs-api -g rg-jjcs-prod-krc --set-env-vars SURVIVAL_LOCATION_HISTORY=false`. 이미지 배포로는 바뀌지 않는다. 사용 모델(`is_active`)과 GitHub 변수는 그대로 두며, 1년은 업종 기준선으로 돌아간다.
+- **모델을 빼야 할 때:** GitHub 변수 `SURVIVAL_AML_MODEL_NAME`·`SURVIVAL_AML_MODEL_VERSION`·`SURVIVAL_MODEL_SHA256`을 지우고 `gh workflow run deploy.yml --ref main`을 실행한다. 진단은 생존확률 없이(`model_not_ready`) 동작한다. 처음 배포한 모델이라 되돌릴 이전 모델이 없다. `is_active`는 이 행에 남으므로, A24가 쓰지 않는 모델을 보이지 않게 하려면 운영 DB에서 `UPDATE model_versions SET is_active = false WHERE is_active`를 승인 뒤 실행한다. 행은 지우지 않는다.
+- **배포 중 발견:** 배포는 DB 마이그레이션을 적용하지 않는다(SCRUM-266). 같은 날 `main`의 0009(SCRUM-276)가 운영에 없어 사용자 요청으로 0008 → 0009를 수동 적용했다.
+- **권한:** 운영 DB 등록에 쓴 `database-url` 읽기 권한은 작업 뒤 회수했다.
 
 ### 그 전에 해 본 것
 

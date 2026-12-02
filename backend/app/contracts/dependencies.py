@@ -53,7 +53,7 @@ class ContractAnalyzer:
                     self._session_factory, self._store, self._services, contract_id, files
                 )
             except Exception as error:
-                # 상태를 저장하지 못했다. 멈춘 작업으로 남아 SCRUM-144가 실패 처리한다.
+                # 상태를 저장하지 못했다. 멈춘 작업으로 남아 10분 뒤 실패 처리된다.
                 logger.error("계약서 분석 작업 오류 error=%s", type(error).__name__)
 
     async def close(self) -> None:

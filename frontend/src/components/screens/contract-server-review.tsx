@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { alertAt, notify } from "@/components/feedback/toast";
 import {
   CONTRACT_ACTION_CLASS,
   ContractAction,
@@ -15,7 +16,7 @@ import {
 import { ContractDeletedView } from "@/components/screens/contract-delete";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
-import { ContractTermsForm } from "@/components/screens/contract-terms-form";
+import { ContractTermsForm, termCardElement } from "@/components/screens/contract-terms-form";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
 import { updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
@@ -138,9 +139,10 @@ export function ContractServerTerms({
   const diagnosis = useContractDiagnosis(detail.diagnosis_id);
 
   const save = async () => {
-    const { body, error: invalid } = buildTermsRequest(fields);
+    const { body, error: invalid, field } = buildTermsRequest(fields);
     if (!body) {
-      setError(invalid);
+      // 빠진 확인은 토스트로 알리고 그 칸으로 데려간다
+      alertAt(termCardElement(field), invalid);
       return;
     }
     setSaving(true);
@@ -151,8 +153,11 @@ export function ContractServerTerms({
       setStatus(updated.status);
       setSaved(true);
       setEdited(false);
+      notify.success("조건 확인을 저장했어요");
     } catch (reason) {
-      setError(saveFailure(reason));
+      const failure = saveFailure(reason);
+      setError(failure);
+      notify.error(failure.title, { description: failure.description });
     } finally {
       setSaving(false);
     }
@@ -192,14 +197,6 @@ export function ContractServerTerms({
           backLabel="새로 올리기"
           onBack={onUploadNew}
         />
-        {saved && (
-          <p
-            role="status"
-            className="rounded-2xl border border-success-line bg-success-soft px-4 py-3 text-sm font-semibold text-success-700"
-          >
-            조건 확인을 저장했어요.
-          </p>
-        )}
         {status === "confirmed" && !edited && !saving && (
           <Link href={contractResultHref(detail.id)} className={CONTRACT_ACTION_CLASS}>
             {detail.diagnosis_id === null ? "위험 특약 보기" : "계약 반영 결과 보기"}
