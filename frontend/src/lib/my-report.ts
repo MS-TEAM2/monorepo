@@ -3,6 +3,10 @@
  * 로그인한 상태에서 예시 화면을 쓰면 이 브라우저의 localStorage 에 쌓는다.
  * 항목 모양은 A10(GET /diagnoses)·A32(GET /contracts) 응답과 같게 두어 API를 붙일 때 목록만 바꾸면 되게 한다.
  * 보관 기간은 명세와 같은 30일이다. 서버로 보내지 않는다.
+ *
+ * 마이페이지(S09)·전체 보기는 SCRUM-249 부터 서버 목록(A10·A32)을 쓰고 이 기록을 읽지 않는다.
+ * 남은 사용처는 사이드바 최근 기록·기록 검색(app-sidebar, record-search)과 기록 쌓기(startup-provider)다.
+ * 이들을 A10·A32 로 바꾸면(후속 티켓) 이 파일과 localStorage 키를 걷어낸다.
  */
 
 import {
