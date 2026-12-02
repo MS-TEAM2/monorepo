@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 
 import { createDiagnosis, getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
@@ -17,6 +18,7 @@ import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-
 import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
 import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import { contractStageAfterNavigation } from "@/lib/contract-records";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
 import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
@@ -369,6 +371,13 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [sliderRentMan, setSliderRentMan] = useState(250);
   const [initialRentMan, setInitialRentMan] = useState(250);
   const [contractStage, setContractStage] = useState<ContractStage>("upload");
+  // 계약서 화면을 떠나면 조건 확인·결과 단계를 올리기로 되돌린다. 하단 탭으로 다시 오면 검토 기록 목록이 보여야 한다
+  const pathname = usePathname();
+  const [stagePath, setStagePath] = useState(pathname);
+  if (pathname !== stagePath) {
+    setStagePath(pathname);
+    setContractStage((stage) => contractStageAfterNavigation(stage, stagePath, pathname));
+  }
   const [contractFields, setContractFields] = useState<ContractField[]>([]);
   const [appliedContract, setAppliedContract] = useState<AppliedContract | null>(null);
   const [contractDraft, setContractDraft] = useState<ContractDraft | null>(null);
