@@ -126,7 +126,7 @@ describe("마이페이지 체크리스트 카드", () => {
     expect(markup).toContain("카페 창업 준비");
     expect(markup).toMatch(/5\/9개 완료 · 휴게음식점 · 12월 [23]일 저장/);
     expect(markup).toContain('aria-label="시기별 진행"');
-    expect(markup.match(/<li/g)).toHaveLength(3);
+    expect(markup.match(/<li[\s>]/g)).toHaveLength(3);
     expect(markup).toMatch(/aria-current="step"(?:(?!<\/li>)[\s\S])*영업신고 전/);
     expect(markup).toContain("다음 할 일");
     expect(markup).toContain("위생교육 받기");
@@ -153,5 +153,35 @@ describe("마이페이지 체크리스트 카드", () => {
     });
     expect(markup).toContain("신고 종류를 골라 주세요");
     expect(markup).not.toContain("시기별 진행");
+  });
+});
+
+describe("진행률 링 그라데이션", () => {
+  const render = (summary: Parameters<typeof ChecklistCardView>[0]["summary"]) =>
+    renderToStaticMarkup(createElement(ChecklistCardView, { summary, updatedAt: null, onOpen: () => {} }));
+  const phases = [{ phase: "계약 전" as const, done: 1, total: 2 }];
+  const summary = {
+    category: "korean" as const,
+    reportType: null,
+    done: 1,
+    total: 2,
+    percent: 50,
+    phases,
+    next: { phase: "계약 전" as const, title: "건축물 용도 확인" },
+  };
+
+  it("진행 중이면 브랜드 주황 토큰 그라데이션으로 링을 그린다", () => {
+    const markup = render(summary);
+    const id = markup.match(/<linearGradient id="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(markup).toContain(`stroke="url(#${id})"`);
+    expect(markup).toContain("stop-color:var(--brand-300)");
+    expect(markup).toContain("stop-color:var(--primary)");
+  });
+
+  it("모두 끝내면 초록 토큰 그라데이션으로 바뀐다", () => {
+    const markup = render({ ...summary, done: 2, percent: 100, phases: [{ ...phases[0], done: 2 }], next: null });
+    expect(markup).toContain("stop-color:var(--success-500)");
+    expect(markup).not.toContain("stop-color:var(--primary)");
   });
 });

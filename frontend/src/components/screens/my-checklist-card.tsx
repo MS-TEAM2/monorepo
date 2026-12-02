@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronRight, ListChecks, PartyPopper } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 
 import { CATEGORIES } from "@/lib/categories";
 import { accountSyncEnabled, loadAccountChecklistRecord } from "@/lib/checklist/account";
@@ -61,13 +61,33 @@ export function savedLabel(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? "" : `${date.getMonth() + 1}월 ${date.getDate()}일 저장`;
 }
 
-/** 진행률 링. 가운데에 %를 쓴다. 색은 글자색(currentColor)을 따라 토큰만 쓴다 */
+/**
+ * 링 그라데이션 색(globals.css 토큰). 시작점(위)은 밝게, 끝으로 갈수록 진하게.
+ * 진행 중은 브랜드 주황, 모두 끝내면 초록
+ */
+const RING_STOPS = {
+  progress: ["var(--brand-300)", "var(--accent-coral)", "var(--primary)"],
+  complete: ["var(--success-line)", "var(--success-500)", "var(--success)"],
+} as const;
+
+/** 진행률 링. 가운데에 %를 쓴다. 선은 토큰 색의 그라데이션이다 */
 function ProgressRing({ percent, complete }: { percent: number; complete: boolean }) {
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
+  // 한 화면에 링이 여러 개여도 그라데이션 id 가 겹치지 않게 한다
+  const gradientId = `ring-${useId().replace(/:/g, "")}`;
+  const stops = RING_STOPS[complete ? "complete" : "progress"];
   return (
     <span className="relative flex size-16 shrink-0 items-center justify-center">
       <svg viewBox="0 0 56 56" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+        <defs>
+          {/* 링을 -90° 돌려 그리므로 이 방향이 화면에서는 위(시작) → 아래로 흐른다 */}
+          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+            {stops.map((color, index) => (
+              <stop key={color} offset={`${(index / (stops.length - 1)) * 100}%`} style={{ stopColor: color }} />
+            ))}
+          </linearGradient>
+        </defs>
         <circle cx="28" cy="28" r={radius} fill="none" strokeWidth="5" className="stroke-muted" />
         <circle
           cx="28"
@@ -78,10 +98,8 @@ function ProgressRing({ percent, complete }: { percent: number; complete: boolea
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference * (1 - percent / 100)}
-          className={cn(
-            "transition-[stroke-dashoffset] duration-700 ease-out",
-            complete ? "stroke-success-500" : "stroke-primary",
-          )}
+          stroke={`url(#${gradientId})`}
+          className="transition-[stroke-dashoffset] duration-700 ease-out"
         />
       </svg>
       {complete ? (
