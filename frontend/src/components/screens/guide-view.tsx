@@ -8,6 +8,7 @@ import {
   Landmark,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -247,28 +248,30 @@ export function GuideView({
             )}
           </div>
 
-          {/* 체크리스트에서는 말풍선 오른쪽 끝에 업종·조건 바꾸기를 흐린 작은 글자로 둔다.
-              자주 쓰지 않고, 아래에 따라다니는 다음 시기 버튼과 떨어뜨려 넘기다 잘못 누르지 않게 한다 */}
-          <div className="flex items-end gap-1">
-            <div className="min-w-0 flex-1">
-              {step === LAST_STEP && allDone ? (
-                <MascotTip mood="happy">
-                  모두 체크했어요! 그래도 영업 가능을 보장하지는 않으니 관할 구청에 한 번 확인해 주세요.
-                </MascotTip>
-              ) : (
-                <MascotTip>{STEP_TIPS[step]}</MascotTip>
-              )}
-            </div>
-            {step === LAST_STEP && (
+          {step === LAST_STEP && allDone ? (
+            <MascotTip mood="happy">
+              모두 체크했어요! 그래도 영업 가능을 보장하지는 않으니 관할 구청에 한 번 확인해 주세요.
+            </MascotTip>
+          ) : (
+            <MascotTip>{STEP_TIPS[step]}</MascotTip>
+          )}
+
+          {/* 체크리스트에서는 말풍선 아래 줄 오른쪽에 업종·조건 바꾸기를 둔다. 자주 쓰지 않아 흐린 작은 글자지만
+              누를 수 있게 보이도록 아이콘과 밑줄을 단다. 아래에 따라다니는 다음 시기 버튼과 떨어져 잘못 누르지 않는다 */}
+          {step === LAST_STEP && (
+            <div className="-mt-3 flex justify-end">
               <button
                 type="button"
                 onClick={() => goStep(0)}
-                className="-mr-2 mb-1 inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 text-sm font-semibold whitespace-nowrap text-ink-400 transition-colors hover:text-primary"
+                className="group -mr-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-ink-400 transition-colors hover:text-primary"
               >
-                업종·조건 바꾸기
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <span className="underline decoration-ink-300 underline-offset-4 group-hover:decoration-primary">
+                  업종·조건 바꾸기
+                </span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {step === 0 && (
             // 업종 고르기. 카페·패스트푸드는 아래 신고 종류까지 한 덩어리로 짚는다
