@@ -1,4 +1,5 @@
-"""실제 PostGIS에서 A03 업종 목록, A04 행정동 판정, A05 주변 매장, A07 반경 지표 쿼리를 확인한다.
+"""실제 PostGIS에서 A03 업종 목록, A04 행정동 판정, A05 주변 매장, A07 반경 지표, A38 경계 쿼리를
+확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -6,10 +7,13 @@ TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 �
 
 import asyncio
 import json
+import math
 import os
 import subprocess
 import sys
 import uuid
+from datetime import date
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -1036,3 +1040,157 @@ def test_summary_with_multiple_categories_sums_both_units(database_url):
     assert result.radius_stats == radius_of(database_url, categories)
     assert result.dong_stats == dong(database_url, "11110515", categories)
     assert result.dong_stats != dong(database_url, "11110515")
+
+
+# --- A38 행정동 경계 ---
+
+# 다른 시험의 행정동 판정과 섞이지 않게 서울 밖 좌표(경도 127.5, 위도 36)에 만들고 시험마다 지운다.
+BOUNDARY_CODES = ("11999001", "11999002", "11999003")
+
+
+def circle_wkt(center_lng, center_lat, radius, points=360) -> str:
+    ring = [
+        (
+            round(center_lng + radius * math.cos(2 * math.pi * k / points), 8),
+            round(center_lat + radius * math.sin(2 * math.pi * k / points), 8),
+        )
+        for k in range(points)
+    ]
+    ring.append(ring[0])
+    return "POLYGON((" + ",".join(f"{x} {y}" for x, y in ring) + "))"
+
+
+@pytest.fixture
+def add_region(database_url):
+    engine = create_engine(database_url)
+
+    def add(code, wkt, version="2026-10-01", name="시험동", gu="시험구", active=True):
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO regions (dong_code, dong_name, gu_name, boundary, "
+                    "boundary_version, is_active) VALUES (:code, :name, :gu, "
+                    "ST_Multi(ST_GeomFromText(:wkt, 4326)), :version, :active)"
+                ),
+                {
+                    "code": code,
+                    "name": name,
+                    "gu": gu,
+                    "wkt": wkt,
+                    "version": version,
+                    "active": active,
+                },
+            )
+
+    yield add
+    with engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM regions WHERE dong_code = ANY(:codes)"),
+            {"codes": list(BOUNDARY_CODES)},
+        )
+    engine.dispose()
+
+
+def boundary_of(url, code):
+    return run(url, lambda db: service.get_region_boundary(db, code))
+
+
+def ring_area(ring) -> float:
+    """고리의 넓이(제곱도). 신발끈 공식이다."""
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairwise(ring))) / 2
+
+
+def test_boundary_of_a_seeded_region_is_its_rectangle(database_url):
+    result = boundary_of(database_url, "11110515")
+
+    assert result.dong_code == "11110515"
+    assert (result.dong_name, result.gu_name) == ("청운효자동", "종로구")
+    assert result.boundary_version == date(2026, 10, 1)
+    assert result.source == service.boundary_source(date(2026, 10, 1))
+    assert result.boundary.type == "MultiPolygon"
+    (polygon,) = result.boundary.coordinates
+    (ring,) = polygon
+    # 고리는 첫 점으로 닫히고 네 모서리가 모두 남는다.
+    assert ring[0] == ring[-1]
+    assert {tuple(point) for point in ring[:-1]} == {
+        (126.96, 37.58),
+        (126.97, 37.58),
+        (126.97, 37.59),
+        (126.96, 37.59),
+    }
+
+
+@pytest.mark.parametrize("code", ["11110999", "99999999", "11110516"])
+def test_boundary_of_inactive_or_unknown_region_is_404(database_url, code):
+    # 11110999는 없어진 동(is_active = false)이다.
+    with pytest.raises(AppError) as raised:
+        boundary_of(database_url, code)
+
+    assert (raised.value.status, raised.value.code) == (404, "not_found")
+
+
+def test_boundary_is_simplified_but_keeps_shape(database_url, add_region):
+    radius = 0.005
+    add_region("11999001", circle_wkt(127.5, 36.0, radius))
+
+    result = boundary_of(database_url, "11999001")
+
+    (polygon,) = result.boundary.coordinates
+    (ring,) = polygon
+    # 360개 꼭짓점이 크게 줄어도 모양(넓이·범위)은 허용 오차 안에서 같다.
+    assert 5 <= len(ring) < 60
+    assert ring[0] == ring[-1]
+    assert ring_area(ring) == pytest.approx(math.pi * radius**2, rel=0.02)
+    tolerance = 2 * service.BOUNDARY_TOLERANCE_DEG
+    assert min(x for x, _ in ring) == pytest.approx(127.5 - radius, abs=tolerance)
+    assert max(x for x, _ in ring) == pytest.approx(127.5 + radius, abs=tolerance)
+    assert min(y for _, y in ring) == pytest.approx(36.0 - radius, abs=tolerance)
+    assert max(y for _, y in ring) == pytest.approx(36.0 + radius, abs=tolerance)
+
+
+def test_boundary_coordinates_have_at_most_six_decimals(database_url, add_region):
+    add_region("11999001", circle_wkt(127.5, 36.0, 0.005))
+
+    (polygon,) = boundary_of(database_url, "11999001").boundary.coordinates
+
+    for x, y in polygon[0]:
+        assert round(x, service.BOUNDARY_DECIMALS) == x
+        assert round(y, service.BOUNDARY_DECIMALS) == y
+
+
+def test_boundary_keeps_holes(database_url, add_region):
+    add_region(
+        "11999002",
+        "POLYGON((127.50 36.00,127.52 36.00,127.52 36.02,127.50 36.02,127.50 36.00),"
+        "(127.505 36.005,127.515 36.005,127.515 36.015,127.505 36.015,127.505 36.005))",
+    )
+
+    (polygon,) = boundary_of(database_url, "11999002").boundary.coordinates
+
+    outer, hole = polygon
+    assert outer[0] == outer[-1] and hole[0] == hole[-1]
+    # 바깥 고리 넓이에서 구멍을 빼면 0.0004 - 0.0001이다.
+    assert ring_area(outer) - ring_area(hole) == pytest.approx(0.0003)
+
+
+def test_boundary_keeps_every_part_of_a_multipart_region(database_url, add_region):
+    add_region(
+        "11999003",
+        "MULTIPOLYGON(((127.50 36.00,127.51 36.00,127.51 36.01,127.50 36.01,127.50 36.00)),"
+        "((127.60 36.10,127.61 36.10,127.61 36.11,127.60 36.11,127.60 36.10)))",
+    )
+
+    result = boundary_of(database_url, "11999003")
+
+    assert result.boundary.type == "MultiPolygon"
+    assert len(result.boundary.coordinates) == 2
+
+
+def test_boundary_source_and_date_follow_the_stored_version(database_url, add_region):
+    add_region("11999001", circle_wkt(127.5, 36.0, 0.005), version="2027-04-01", name="새동")
+
+    result = boundary_of(database_url, "11999001")
+
+    assert (result.dong_name, result.gu_name) == ("새동", "시험구")
+    assert result.boundary_version == date(2027, 4, 1)
+    assert "ver20270401" in result.source

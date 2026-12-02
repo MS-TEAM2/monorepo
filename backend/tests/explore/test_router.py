@@ -621,7 +621,7 @@ def test_stores_response_has_closed_fields(db_client, monkeypatch):
     assert data["items"][0]["closed_on"] == "2026-08-20"
 
 
-# A38 행정동 경계 (명세와 빈 라우트: SCRUM-302, 구현: SCRUM-303)
+# A38 행정동 경계 (명세: SCRUM-302, 구현: SCRUM-303)
 
 BOUNDARY_PATH = "/api/v1/regions/{dong_code}/boundary"
 BOUNDARY = BOUNDARY_PATH.format(dong_code="11110515")
@@ -691,14 +691,6 @@ def test_boundary_example_fits_the_response_model_and_is_shown_in_the_spec():
 
     assert model.model_dump(mode="json") == BOUNDARY_EXAMPLE
     assert component("RegionBoundaryResponse")["examples"] == [BOUNDARY_EXAMPLE]
-
-
-def test_boundary_without_login_reaches_the_empty_service(db_client):
-    # 로그인 토큰 없이 부르며, 구현 전(SCRUM-303)에는 service가 503을 준다.
-    response = db_client.get(BOUNDARY)
-
-    assert response.status_code == 503
-    assert response.json()["code"] == "service_unavailable"
 
 
 def test_boundary_without_database_is_503(client):

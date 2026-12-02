@@ -3,7 +3,6 @@ A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 �
 
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn
 
 from sqlalchemy import Integer, Numeric, cast, extract, func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -28,12 +27,14 @@ from app.explore.models import (
 from app.explore.schemas import (
     AreaRegion,
     AreaSummaryResponse,
+    BoundaryGeometry,
     CategoryCount,
     CategoryItem,
     CategoryListResponse,
     CountValue,
     DongStats,
     RadiusStats,
+    RegionBoundaryResponse,
     RegionResolveResponse,
     SourceRegion,
     StoreItem,
@@ -102,9 +103,52 @@ async def resolve_region(db: AsyncSession, lat: float, lng: float) -> RegionReso
     )
 
 
-async def get_region_boundary(db: AsyncSession, dong_code: str) -> NoReturn:
-    """A38. 구현은 SCRUM-303에서 채운다."""
-    raise AppError(503, "service_unavailable", "행정동 경계를 아직 사용할 수 없습니다")
+# A38 경계를 화면에 그릴 수 있게 줄이는 허용 오차(도). 약 4m이며 프로토타입이 쓰던 값이다.
+# 실제 경계의 응답 크기를 재고 필요하면 조정한다(SCRUM-303).
+BOUNDARY_TOLERANCE_DEG = 0.00004
+# 좌표 소수 자릿수. 6자리는 약 0.1m다.
+BOUNDARY_DECIMALS = 6
+
+
+def boundary_source(version: date) -> str:
+    """경계 기준일로 출처 표시 문구를 만든다(CC BY 4.0).
+
+    경계 적재(`ai_core.ingest.boundaries`)는 파일 이름의 `ver20XXXXXX`를 기준일로 읽으므로 둘은
+    같은 날이다. `regions`에는 문구 컬럼이 없어 기준일에서 만든다.
+    """
+    return f"통계청 SGIS 행정동 경계 (vuski/admdongkor ver{version:%Y%m%d} 가공, CC BY 4.0)"
+
+
+async def get_region_boundary(db: AsyncSession, dong_code: str) -> RegionBoundaryResponse:
+    """A38. 현재 행정동의 경계를 화면에 그릴 수 있게 줄여서 준다. 없거나 현재 경계가 아니면 404.
+
+    PostGIS에서 줄이고(`ST_SimplifyPreserveTopology`) 좌표를 줄여 GeoJSON으로 받는다. 줄이면 단일
+    다각형이 될 수 있어 `ST_Multi`로 항상 MultiPolygon으로 맞춘다.
+    """
+    simplified = func.ST_Multi(
+        func.ST_SimplifyPreserveTopology(Region.boundary, BOUNDARY_TOLERANCE_DEG)
+    )
+    query = select(
+        Region.dong_code,
+        Region.dong_name,
+        Region.gu_name,
+        Region.boundary_version,
+        func.ST_AsGeoJSON(simplified, BOUNDARY_DECIMALS).label("geojson"),
+    ).where(Region.dong_code == dong_code, Region.is_active)
+    try:
+        row = (await db.execute(query)).first()
+    except SQLAlchemyError:
+        raise _database_error() from None
+    if row is None:
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
+    return RegionBoundaryResponse(
+        dong_code=row.dong_code,
+        dong_name=row.dong_name,
+        gu_name=row.gu_name,
+        boundary_version=row.boundary_version,
+        source=boundary_source(row.boundary_version),
+        boundary=BoundaryGeometry.model_validate_json(row.geojson),
+    )
 
 
 def _point(lat: float, lng: float):
