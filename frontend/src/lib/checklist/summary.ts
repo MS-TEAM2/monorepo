@@ -9,7 +9,7 @@ import {
 } from "@/lib/checklist/filter";
 import items from "@/lib/checklist/items.json";
 import type { ChecklistRecord } from "@/lib/checklist/progress";
-import type { ChecklistConditionKey, ChecklistEntry, ReportType } from "@/lib/checklist/types";
+import type { ChecklistConditionKey, ChecklistEntry, ChecklistPhase, ReportType } from "@/lib/checklist/types";
 import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
 
@@ -24,6 +24,9 @@ export function conditionsFromKeys(keys: readonly ChecklistConditionKey[] = []):
   return { ...NO_CONDITIONS, ...Object.fromEntries(keys.map((key) => [key, true])) };
 }
 
+/** 시기(로드맵 한 칸)별 진행 */
+export type ChecklistPhaseProgress = { phase: ChecklistPhase; done: number; total: number };
+
 export type ChecklistSummary = {
   category: CategoryId;
   /** 업종으로 정해지거나 사용자가 고른 신고 종류. 카페·패스트푸드에서 아직 안 골랐으면 null */
@@ -32,6 +35,8 @@ export type ChecklistSummary = {
   total: number;
   /** 0~100 정수 */
   percent: number;
+  /** 할 일이 있는 시기만, 시기 순서대로 (계약 전 → 영업신고 전 → 개업 전후) */
+  phases: ChecklistPhaseProgress[];
 };
 
 /**
@@ -44,16 +49,21 @@ export function summarizeChecklist(
 ): ChecklistSummary {
   const reportType = reportTypeFor(record.category) ?? record.reportType;
   const conditions = effectiveConditions(record.category, conditionsFromKeys(record.conditions));
-  const ids = reportType
-    ? buildChecklistGroups(entries, reportType, conditions).flatMap((group) => group.items.map(({ entry }) => entry.id))
-    : [];
+  const groups = reportType ? buildChecklistGroups(entries, reportType, conditions) : [];
   const doneIds = new Set(record.done);
-  const done = ids.filter((id) => doneIds.has(id)).length;
+  const phases = groups.map((group) => ({
+    phase: group.phase,
+    done: group.items.filter(({ entry }) => doneIds.has(entry.id)).length,
+    total: group.items.length,
+  }));
+  const done = phases.reduce((sum, phase) => sum + phase.done, 0);
+  const total = phases.reduce((sum, phase) => sum + phase.total, 0);
   return {
     category: record.category,
     reportType,
     done,
-    total: ids.length,
-    percent: ids.length ? Math.round((done / ids.length) * 100) : 0,
+    total,
+    percent: total ? Math.round((done / total) * 100) : 0,
+    phases,
   };
 }

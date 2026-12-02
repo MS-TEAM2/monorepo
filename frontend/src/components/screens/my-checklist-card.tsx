@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, ListChecks } from "lucide-react";
+import { Check, ChevronRight, ListChecks } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { CATEGORIES } from "@/lib/categories";
@@ -8,6 +8,7 @@ import { accountSyncEnabled, loadAccountChecklistRecord } from "@/lib/checklist/
 import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
 import { summarizeChecklist, type ChecklistSummary } from "@/lib/checklist/summary";
 import { formatRecordTime } from "@/lib/my-report-view";
+import { cn } from "@/lib/utils";
 
 const noSubscribe = () => () => {};
 
@@ -44,6 +45,63 @@ export function MyChecklistCard({ onOpen }: { onOpen: () => void }) {
   return <ChecklistCardView summary={summary} updatedAt={updatedAt} onOpen={onOpen} />;
 }
 
+type PhaseState = "done" | "current" | "upcoming";
+
+/** 다 끝낸 시기는 done, 아직 남은 첫 시기는 current(지금 할 차례), 그 뒤는 upcoming */
+export function phaseStates(phases: ChecklistSummary["phases"]): PhaseState[] {
+  const current = phases.findIndex((phase) => phase.done < phase.total);
+  return phases.map((_, index) =>
+    current === -1 || index < current ? "done" : index === current ? "current" : "upcoming",
+  );
+}
+
+const NODE_STYLE: Record<PhaseState, string> = {
+  done: "bg-primary text-primary-foreground",
+  current: "border-2 border-primary bg-card text-primary",
+  upcoming: "bg-muted text-ink-400",
+};
+
+/** 시기별 로드맵. 칸 사이 선은 앞 시기를 다 끝냈으면 채운다 */
+function PhaseRoadmap({ phases }: { phases: ChecklistSummary["phases"] }) {
+  const states = phaseStates(phases);
+  return (
+    <span role="list" aria-label="시기별 진행" className="mt-3 flex">
+      {phases.map((phase, index) => (
+        <span
+          key={phase.phase}
+          role="listitem"
+          aria-current={states[index] === "current" ? "step" : undefined}
+          className="relative flex flex-1 flex-col items-center gap-1 text-center"
+        >
+          {index > 0 && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute top-3.5 right-1/2 h-0.5 w-full -translate-y-1/2",
+                states[index - 1] === "done" ? "bg-primary" : "bg-muted",
+              )}
+            />
+          )}
+          <span
+            className={cn(
+              "relative flex size-7 items-center justify-center rounded-full text-xs font-extrabold",
+              NODE_STYLE[states[index]],
+            )}
+          >
+            {states[index] === "done" ? <Check className="size-4" aria-hidden="true" /> : index + 1}
+          </span>
+          <span className={cn("text-xs font-bold", states[index] === "upcoming" ? "text-ink-400" : "text-foreground")}>
+            {phase.phase}
+          </span>
+          <span className="text-[11px] text-ink-500 tabular-nums">
+            {phase.done}/{phase.total}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** 그리기만 하는 부분. 테스트에서 상태별로 그려 본다 */
 export function ChecklistCardView({
   summary,
@@ -56,72 +114,40 @@ export function ChecklistCardView({
 }) {
   const categoryName = summary ? (CATEGORIES.find((c) => c.id === summary.category)?.name ?? "") : "";
   const savedAt = updatedAt ? formatRecordTime(updatedAt) : "";
+  const meta = summary
+    ? [categoryName, summary.reportType, savedAt && `${savedAt} 저장`].filter(Boolean).join(" · ")
+    : "업종별로 챙길 일을 시기 순서로 알려 드려요.";
   return (
-    <section
-      aria-labelledby="my-checklist"
-      className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm"
-    >
-      <div className="flex items-center gap-2">
-        <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
-          <ListChecks className="size-5" aria-hidden="true" />
-        </span>
-        <h2 id="my-checklist" className="text-lg font-extrabold text-foreground">
-          체크리스트
-        </h2>
-      </div>
-
-      {summary === null ? (
-        <div className="space-y-3 rounded-2xl border border-dashed border-line-strong bg-secondary p-5 text-center">
-          <p className="text-sm text-ink-500">아직 체크리스트를 시작하지 않았어요.</p>
-          <button
-            type="button"
-            onClick={onOpen}
-            className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-brand-200 bg-primary-soft px-4 text-sm font-bold text-primary transition-colors hover:bg-brand-100"
-          >
-            체크리스트 시작하기
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-label={`${categoryName} 체크리스트 이어서 하기`}
-          className="group block w-full rounded-2xl border border-border bg-secondary p-4 text-left transition-colors hover:border-brand-light hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 truncate font-extrabold text-foreground">
-              {categoryName}
-              {summary.reportType && (
-                <span className="ml-1.5 text-sm font-bold text-ink-500">· {summary.reportType}</span>
-              )}
-            </p>
-            <span className="inline-flex shrink-0 items-center gap-0.5 text-sm font-bold text-primary">
-              이어서 하기
-              <ChevronRight className="size-4" aria-hidden="true" />
+    <section aria-labelledby="my-checklist" className="rounded-3xl border border-border bg-card shadow-sm">
+      {/* 카드 전체가 한 번에 누르는 영역이다. 기록이 있으면 이어서, 없으면 처음부터 */}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={summary ? `${categoryName} 체크리스트 이어서 하기` : "체크리스트 시작하기"}
+        className="block w-full rounded-3xl p-4 text-left transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <span className="flex items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <ListChecks className="size-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span id="my-checklist" className="block font-extrabold text-foreground">
+              체크리스트
             </span>
-          </div>
-          {summary.total > 0 ? (
-            <>
-              <div
-                role="progressbar"
-                aria-label="체크리스트 진행률"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={summary.percent}
-                className="mt-3 h-2 overflow-hidden rounded-full bg-muted"
-              >
-                <div className="h-full rounded-full bg-primary" style={{ width: `${summary.percent}%` }} />
-              </div>
-              <p className="mt-2 text-sm text-ink-600 tabular-nums">
-                {summary.done}/{summary.total} 완료 · {summary.percent}%
-              </p>
-            </>
+            <span className="block truncate text-xs text-ink-500 tabular-nums">{meta}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-sm font-extrabold text-primary tabular-nums">
+            {summary ? (summary.total > 0 ? `${summary.percent}%` : "이어서") : "시작하기"}
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </span>
+        </span>
+        {summary &&
+          (summary.phases.length > 0 ? (
+            <PhaseRoadmap phases={summary.phases} />
           ) : (
-            <p className="mt-2 text-sm text-ink-500">신고 종류를 고르면 할 일이 보여요.</p>
-          )}
-          {savedAt && <p className="mt-1 text-xs text-ink-400 tabular-nums">{savedAt} 저장</p>}
-        </button>
-      )}
+            <span className="mt-2 block text-sm text-ink-500">신고 종류를 고르면 할 일이 보여요.</span>
+          ))}
+      </button>
     </section>
   );
 }

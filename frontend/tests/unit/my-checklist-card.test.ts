@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ChecklistCardView } from "@/components/screens/my-checklist-card";
+import { ChecklistCardView, phaseStates } from "@/components/screens/my-checklist-card";
 import { buildChecklistGroups, effectiveConditions, reportTypeFor } from "@/lib/checklist/filter";
 import { conditionsFromKeys, summarizeChecklist, VISIBLE_CHECKLIST } from "@/lib/checklist/summary";
 import type { ChecklistEntry } from "@/lib/checklist/types";
@@ -22,7 +22,14 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
   it("신고 종류에 맞는 항목만 세고, 조건부 항목은 고른 조건이 맞을 때만 센다", () => {
     expect(
       summarizeChecklist({ category: "cafe", reportType: "휴게음식점", conditions: [], done: ["a"] }, ENTRIES),
-    ).toEqual({ category: "cafe", reportType: "휴게음식점", done: 1, total: 2, percent: 50 });
+    ).toEqual({
+      category: "cafe",
+      reportType: "휴게음식점",
+      done: 1,
+      total: 2,
+      percent: 50,
+      phases: [{ phase: BASE.phase, done: 1, total: 2 }],
+    });
     expect(
       summarizeChecklist(
         { category: "cafe", reportType: "휴게음식점", conditions: ["franchise"], done: ["a", "d"] },
@@ -47,6 +54,7 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
       done: 0,
       total: 0,
       percent: 0,
+      phases: [],
     });
   });
 
@@ -64,34 +72,55 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
   });
 });
 
-describe("마이페이지 체크리스트 카드", () => {
+describe("마이페이지 체크리스트 로드맵 카드", () => {
   const noop = () => {};
   const render = (props: Partial<Parameters<typeof ChecklistCardView>[0]>) =>
     renderToStaticMarkup(createElement(ChecklistCardView, { summary: null, updatedAt: null, onOpen: noop, ...props }));
+  const SUMMARY = {
+    category: "cafe" as const,
+    reportType: "휴게음식점" as const,
+    done: 5,
+    total: 9,
+    percent: 56,
+    phases: [
+      { phase: "계약 전" as const, done: 3, total: 3 },
+      { phase: "영업신고 전" as const, done: 2, total: 4 },
+      { phase: "개업 전후" as const, done: 0, total: 2 },
+    ],
+  };
 
-  it("기록이 없으면 시작 안내를 보여 준다", () => {
+  it("다 끝낸 시기는 done, 남은 첫 시기는 current, 그 뒤는 upcoming 이다", () => {
+    expect(phaseStates(SUMMARY.phases)).toEqual(["done", "current", "upcoming"]);
+    expect(phaseStates([{ phase: "계약 전", done: 2, total: 2 }])).toEqual(["done"]);
+    expect(
+      phaseStates([
+        { phase: "계약 전", done: 0, total: 2 },
+        { phase: "개업 전후", done: 1, total: 1 },
+      ]),
+    ).toEqual(["current", "upcoming"]);
+  });
+
+  it("기록이 없으면 큰 빈 상자 없이 한 줄로 시작을 안내한다", () => {
     const markup = render({});
-    expect(markup).toContain("아직 체크리스트를 시작하지 않았어요.");
-    expect(markup).toContain("체크리스트 시작하기");
+    expect(markup).toContain('aria-label="체크리스트 시작하기"');
+    expect(markup).toContain("시작하기");
+    expect(markup).not.toContain('role="list"');
+    expect(markup).not.toContain("border-dashed");
   });
 
-  it("기록이 있으면 업종·신고 종류·진행률·저장 시각을 보여 준다", () => {
-    const markup = render({
-      summary: { category: "cafe", reportType: "휴게음식점", done: 3, total: 8, percent: 38 },
-      updatedAt: "2026-12-02T03:04:00Z",
-    });
-    expect(markup).toContain("카페");
-    expect(markup).toContain("· 휴게음식점");
-    expect(markup).toContain("3/8 완료 · 38%");
-    expect(markup).toContain('aria-valuenow="38"');
-    expect(markup).toContain("이어서 하기");
-    expect(markup).toMatch(/2026\.12\.0\d \d\d:\d\d 저장/);
+  it("기록이 있으면 업종·신고 종류·저장 시각·전체 %와 시기별 로드맵을 보여 준다", () => {
+    const markup = render({ summary: SUMMARY, updatedAt: "2026-12-02T03:04:00Z" });
+    expect(markup).toMatch(/카페 · 휴게음식점 · 2026\.12\.0\d \d\d:\d\d 저장/);
+    expect(markup).toContain("56%");
+    expect(markup.match(/role="listitem"/g)).toHaveLength(3);
+    expect(markup).toContain("영업신고 전");
+    expect(markup).toContain("2/4");
+    expect(markup).toMatch(/aria-current="step"[^>]*>(?:(?!role="listitem")[\s\S])*영업신고 전/);
   });
 
-  it("셀 항목이 없으면 진행률 대신 신고 종류 안내, 저장 시각이 없으면 빼고 그린다", () => {
-    const markup = render({ summary: { category: "cafe", reportType: null, done: 0, total: 0, percent: 0 } });
+  it("셀 항목이 없으면 로드맵 대신 신고 종류 안내를 보여 준다", () => {
+    const markup = render({ summary: { ...SUMMARY, done: 0, total: 0, percent: 0, reportType: null, phases: [] } });
     expect(markup).toContain("신고 종류를 고르면 할 일이 보여요.");
-    expect(markup).not.toContain("progressbar");
-    expect(markup).not.toContain("저장</p>");
+    expect(markup).not.toContain('role="list"');
   });
 });
