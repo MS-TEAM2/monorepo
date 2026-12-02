@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ClosedSign } from "@/components/illustrations";
 import { PageHero } from "@/components/layout/page-hero";
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: "페이지를 찾을 수 없어요" }
 export default function NotFound() {
   return (
     <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col px-4 py-5 sm:px-6 sm:py-8">
+      <ClosedSign className="mx-auto mt-4 mb-2 max-w-56" />
       <PageHero
         eyebrow="404"
         title="페이지를 찾을 수 없어요"

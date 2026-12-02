@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { HEADER_NAV_ITEMS, isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
+import {
+  HEADER_NAV_ITEMS,
+  isAppTab,
+  isNavActive,
+  MORE_NAV_ITEMS,
+  NAV_ITEMS,
+  shouldNavigateOnPress,
+  WEB_TAB_ITEMS,
+} from "@/lib/navigation";
 
 describe("NAV_ITEMS", () => {
   it("Notion 화면 목록 경로와 팀 회의로 추가한 지원정책 경로를 순서대로 가진다", () => {
@@ -63,5 +71,35 @@ describe("isAppTab", () => {
       "체크",
       "지원정책",
     ]);
+  });
+});
+
+describe("WEB_TAB_ITEMS · MORE_NAV_ITEMS", () => {
+  it("웹 하단 탭은 네 메뉴만 두고, 지원정책·데이터·한계는 더 보기로 옮긴다", () => {
+    expect(WEB_TAB_ITEMS.map((item) => item.href)).toEqual(["/explore", "/diagnose", "/contract", "/guide"]);
+    expect(MORE_NAV_ITEMS.map((item) => item.href)).toEqual(["/policy", "/about-data"]);
+  });
+});
+
+describe("누르는 순간 이동 (shouldNavigateOnPress)", () => {
+  const press = { button: 0, isPrimary: true, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+  const other = { current: false, loginRequired: false };
+
+  it("다른 탭을 주 버튼·첫 손가락으로 누르면 바로 옮긴다", () => {
+    expect(shouldNavigateOnPress(press, other)).toBe(true);
+  });
+
+  it("보고 있는 탭이거나 로그인 안내가 필요하면 click 에 맡긴다", () => {
+    expect(shouldNavigateOnPress(press, { current: true, loginRequired: false })).toBe(false);
+    expect(shouldNavigateOnPress(press, { current: false, loginRequired: true })).toBe(false);
+  });
+
+  it("보조 키·오른쪽 버튼·두 번째 손가락은 원래 링크 동작에 맡긴다", () => {
+    expect(shouldNavigateOnPress({ ...press, metaKey: true }, other)).toBe(false);
+    expect(shouldNavigateOnPress({ ...press, ctrlKey: true }, other)).toBe(false);
+    expect(shouldNavigateOnPress({ ...press, shiftKey: true }, other)).toBe(false);
+    expect(shouldNavigateOnPress({ ...press, altKey: true }, other)).toBe(false);
+    expect(shouldNavigateOnPress({ ...press, button: 2 }, other)).toBe(false);
+    expect(shouldNavigateOnPress({ ...press, isPrimary: false }, other)).toBe(false);
   });
 });

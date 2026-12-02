@@ -4,6 +4,7 @@ import { ArrowRight, ChevronLeft, ClipboardCheck, Landmark } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
@@ -11,7 +12,7 @@ import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/co
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { ContractRecordList } from "@/components/screens/contract-record-list";
-import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
+import { CONTRACT_STAGE_LABELS, ContractTermsForm, termCardElement } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
@@ -93,7 +94,6 @@ export function ContractView({
   onGoPolicy,
   onGoGuide,
 }: ContractViewProps) {
-  const [reviewError, setReviewError] = useState("");
   // 정적 HTML 에서는 주소를 알 수 없어 null 이다
   const search = useSyncExternalStore(
     noSubscribe,
@@ -133,7 +133,6 @@ export function ContractView({
   const showExample = (draft: ContractDraft) => {
     setContractFields(createContractFields());
     setContractDraft(draft);
-    setReviewError("");
     goStage("review");
   };
 
@@ -168,9 +167,9 @@ export function ContractView({
 
   const applyContract = () => {
     // 예시 계약서도 서버(A17)와 같은 필수 조건·값 검사를 한다
-    const { error } = buildTermsRequest(contractFields);
+    const { error, field } = buildTermsRequest(contractFields);
     if (error) {
-      setReviewError(error);
+      alertAt(termCardElement(field), error);
       return;
     }
     setAppliedContract(appliedFromFields(contractFields));
@@ -192,20 +191,19 @@ export function ContractView({
       <PageIntro
         eyebrow="계약서 검토"
         title={title}
-        description={contractStage === "upload" ? "사진이나 PDF로 올려 주세요" : headline}
+        description={contractStage === "upload" ? "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요." : headline}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
           <button
             type="button"
             onClick={() => onGoReport(reportDiagnosisId(contractStage, uploadLinkId, contractDraft))}
+            data-coach="contract-report"
             className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
           >
             진단 결과
           </button>
         }
       />
-
-      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
 
       <StepProgress labels={CONTRACT_STAGE_LABELS} step={stageIndex} />
 
@@ -237,20 +235,21 @@ export function ContractView({
         </section>
       )}
 
+      {/* 올리기가 이 화면의 주 행동이라 먼저 두고, 지난 기록은 그 아래에 둔다 */}
+      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
+
       {contractStage === "review" && (
         <>
           <ContractPreview source="example" files={contractDraft?.files ?? []} />
           <section
             key="review"
+            data-coach="contract-terms"
             className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
           >
             <ContractTermsForm
               fields={contractFields}
-              onChange={(update) => {
-                setContractFields(update);
-                setReviewError("");
-              }}
-              error={reviewError}
+              onChange={setContractFields}
+              error={null}
               submitLabel="확인한 조건 반영하기"
               onSubmit={applyContract}
               backLabel="이전"
@@ -263,6 +262,7 @@ export function ContractView({
       {contractStage === "result" && appliedContract && (
         <div
           key="result"
+          data-coach="contract-result"
           className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
           {!linked && (

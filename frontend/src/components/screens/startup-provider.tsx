@@ -71,6 +71,11 @@ export type StartupState = {
   setCategory: (category: Category) => void;
   /** 고른 동네·업종·반경·핀을 모두 지운다. 상권 지도는 처음 들어온 상태로 돌아간다 */
   clearSelection: () => void;
+  /**
+   * 저장해 둔 선택값(sessionStorage 문자열)으로 되돌린다. null 이면 선택 없음.
+   * 사용법 안내의 `예시로 따라 해보기`가 예시 상권을 고르기 전 선택으로 돌려놓을 때 쓴다.
+   */
+  restoreSelectionRaw: (raw: string | null) => void;
   stores: Store[];
   radiusStats: RadiusStats;
   dongSummary: DongSummary;
@@ -411,6 +416,16 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       clearSelection: () => {
         clearSavedSelection();
         setChosen(null);
+      },
+      restoreSelectionRaw: (raw) => {
+        const restored = restoreSelection(raw);
+        if (!restored) {
+          clearSavedSelection();
+          setChosen(null);
+          return;
+        }
+        setChosen(restored);
+        saveSelection(toSaved(restored));
       },
       stores,
       radiusStats,

@@ -1,13 +1,17 @@
 "use client";
 
-import { Camera, Upload, X } from "lucide-react";
+import { Camera, FileText, ScanLine, Upload, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
-import { MascotTip } from "@/components/mascot";
+import { alertAt, notify } from "@/components/feedback/toast";
+import { ContractScan } from "@/components/illustrations";
 import { CheckCircle } from "@/components/screens/check-circle";
+import { useAppInfo } from "@/hooks/use-app-info";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
+import { StickyActions } from "@/components/screens/sticky-actions";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
@@ -33,6 +37,7 @@ import {
   type UploadFailure,
 } from "@/lib/contract-upload";
 import { formatMan } from "@/lib/mock/startup/calc";
+import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { contractReviewHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +65,6 @@ export function ContractUpload({
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
@@ -96,20 +100,30 @@ export function ContractUpload({
   }, [linkId, attempt]);
 
   const allConsented = consents.every(Boolean);
-  const canPick = allConsented && !submitting;
+  const consentRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const appInfo = useAppInfo();
+  const canScan = supportsNativeScan(appInfo);
+  // 브라우저(웹)에서는 카메라 찍기 버튼을 두지 않는다. 앱에서만 스캐너(구버전 앱은 카메라)를 연다
+  const showCamera = appInfo !== null;
+  const [scanning, setScanning] = useState(false);
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
     setConsents(next);
+    if (next.every(Boolean) && !allConsented) haptic("light");
     setFailure(null);
   };
 
-  const changeFiles = (next: File[], error = "") => {
+  const changeFiles = (next: File[]) => {
     setFiles(next);
-    setFileError(error);
     setFailure(null);
     setAcceptedId(null);
   };
+
+  /** 동의 전에 찍기·고르기·올리기를 누르면 토스트로 알리고 동의 칸으로 데려간다 */
+  const askConsent = () =>
+    alertAt(consentRef.current, "필수 항목에 동의해 주세요", { description: "동의하면 바로 찍거나 고를 수 있어요." });
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
@@ -117,13 +131,48 @@ export function ContractUpload({
     const picked = Array.from(event.target.files ?? []);
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
-    if (picked.length === 0) return;
+    // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
+    if (picked.length === 0 || !allConsented) return;
+    addPicked(picked);
+  };
+
+  const addPicked = (picked: File[]) => {
     const result = addContractFiles(files, picked);
-    changeFiles(result.files, result.error ?? "");
+    changeFiles(result.files);
+    if (result.error) {
+      notify.error(result.error);
+      haptic("error");
+    } else {
+      haptic("light");
+    }
+  };
+
+  /** 앱 계약서 스캐너. 안내 테두리 안만 잘라 올리므로 글자 인식이 더 잘 된다 */
+  const scan = async () => {
+    if (!allConsented) return askConsent();
+    setScanning(true);
+    try {
+      const scanned = await scanContractPages(10 - files.length);
+      if (scanned.length > 0) addPicked(scanned);
+    } catch {
+      notify.error("스캐너를 열지 못했어요", { description: "`파일 고르기`로 사진을 골라 주세요." });
+    } finally {
+      setScanning(false);
+    }
   };
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (submitting) return;
+    if (!allConsented) return askConsent();
+    if (files.length === 0) {
+      return alertAt(pickerRef.current, "올릴 계약서를 찍거나 골라 주세요");
+    }
+    if (link === "loading")
+      return notify.info("연결할 진단을 불러오는 중이에요", { description: "잠시 후 다시 눌러 주세요." });
+    if (!canSubmit)
+      return notify.error("연결할 진단을 확인해 주세요", {
+        description: "위에서 다시 불러오거나 연결 없이 올려 주세요.",
+      });
     setSubmitting(true);
     setFailure(null);
     try {
@@ -131,6 +180,8 @@ export function ContractUpload({
         buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: linkId }),
       );
       onAccepted?.({ files, diagnosisId: linkId, contractId: id });
+      haptic("success");
+      notify.success("계약서를 접수했어요", { description: "분석이 끝나면 조건을 확인할 수 있어요." });
       setFiles([]);
       setAcceptedId(id);
     } catch (error) {
@@ -139,6 +190,7 @@ export function ContractUpload({
         setLoaded({ id: linkId, status: "not_found", detail: null });
       } else {
         setFailure(next);
+        if (next.kind === "message") notify.error(next.title, { description: next.description });
       }
     } finally {
       setSubmitting(false);
@@ -158,63 +210,111 @@ export function ContractUpload({
         onUnlink={() => setUnlinkedId(linkId)}
       />
 
-      <MascotTip>
-        원본·글자 인식 보관분과 검토 결과는 보관 기간이 달라요. 아래 내용에 동의해야 올릴 수 있어요.
-      </MascotTip>
+      {/* 올리면 무엇이 되는지 먼저 보여 준다. 실제 순서라 번호를 붙인다 */}
+      <div className="flex items-center gap-4 rounded-2xl bg-brand-50 p-4">
+        <ContractScan className="w-24 shrink-0" />
+        <ol className="space-y-1.5 text-sm text-ink-700">
+          {["계약서를 찍거나 골라요", "보증금·월세·특약을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
+            <li key={text} className="flex items-center gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-extrabold text-primary-foreground">
+                {i + 1}
+              </span>
+              {text}
+            </li>
+          ))}
+        </ol>
+      </div>
 
-      <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
+      {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
+      <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+        <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
+      </div>
 
-      <div className="space-y-2">
-        <div className="grid gap-2 sm:grid-cols-2">
+      <div ref={pickerRef} className="space-y-2 rounded-2xl">
+        <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
+          {canScan ? (
+            <button
+              type="button"
+              onClick={scan}
+              disabled={submitting || scanning}
+              aria-disabled={!allConsented || undefined}
+              className={cn(
+                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                allConsented ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
+              )}
+            >
+              <ScanLine className="size-6" aria-hidden="true" />
+              <span>
+                <span className="block text-[15px] leading-tight font-extrabold">
+                  {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
+                </span>
+                <span className="block text-xs opacity-80">안내선에 맞춰 한 장씩</span>
+              </span>
+            </button>
+          ) : showCamera ? (
+            <FilePicker
+              primary
+              icon={<Camera className="size-6" aria-hidden="true" />}
+              label="카메라로 찍기"
+              hint="종이 계약서"
+              accept={CAMERA_TYPES}
+              capture
+              locked={!allConsented}
+              disabled={submitting}
+              onLocked={askConsent}
+              onChange={pickFiles}
+            />
+          ) : null}
           <FilePicker
-            icon={<Upload className="size-7" aria-hidden="true" />}
-            label="사진이나 PDF 고르기"
+            primary={!showCamera}
+            icon={<Upload className="size-6" aria-hidden="true" />}
+            label="파일 고르기"
+            hint="사진·PDF"
             accept={ACCEPTED_TYPES}
             multiple
-            disabled={!canPick}
-            onChange={pickFiles}
-          />
-          <FilePicker
-            icon={<Camera className="size-7" aria-hidden="true" />}
-            label="카메라로 찍기"
-            accept={CAMERA_TYPES}
-            capture
-            disabled={!canPick}
+            locked={!allConsented}
+            disabled={submitting}
+            onLocked={askConsent}
             onChange={pickFiles}
           />
         </div>
-        <p className="text-right text-xs text-ink-500">
-          {allConsented ? "여러 장은 고른 순서가 쪽 순서예요." : "위 내용에 모두 동의하면 고를 수 있어요."}
-          <br />
-          JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
+        <p className="text-xs text-ink-500">
+          여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
         </p>
       </div>
 
-      {fileError && <ErrorMessage>{fileError}</ErrorMessage>}
-
       {files.length > 0 && (
         <ol aria-label="올릴 파일" className="space-y-2">
-          {files.map((file, index) => (
-            <li
-              key={`${index}-${file.name}`}
-              className="flex items-center gap-3 rounded-2xl border border-border py-1.5 pr-1.5 pl-3.5"
-            >
-              <span className="shrink-0 text-sm font-bold text-primary tabular-nums">{index + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
-                <span className="block text-xs text-ink-500">{formatFileSize(file.size)}</span>
-              </span>
-              <button
-                type="button"
-                disabled={submitting}
-                aria-label={`${file.name} 빼기`}
-                onClick={() => changeFiles(files.filter((_, i) => i !== index))}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+          <AnimatePresence initial={false}>
+            {files.map((file, index) => (
+              <motion.li
+                key={`${file.name}-${file.size}-${file.lastModified}`}
+                layout
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -24, transition: { duration: 0.15 } }}
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="flex items-center gap-3 rounded-2xl border border-border bg-card py-1.5 pr-1.5 pl-1.5"
               >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+                <FileThumb file={file} page={index + 1} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
+                  <span className="block text-xs text-ink-500">
+                    {index + 1}쪽 · {formatFileSize(file.size)}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  aria-label={`${file.name} 빼기`}
+                  onClick={() => changeFiles(files.filter((_, i) => i !== index))}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ol>
       )}
 
@@ -240,22 +340,32 @@ export function ContractUpload({
         </div>
       )}
 
-      <button
-        type="button"
-        disabled={!canSubmit}
-        onClick={submit}
-        className="min-h-12 w-full rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
-      >
-        {submitting ? "올리는 중이에요…" : "계약서 올리기"}
-      </button>
+      <StickyActions surface="page">
+        {/* 준비가 덜 됐어도 누를 수 있게 둔다. 누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
+        <button
+          type="button"
+          disabled={submitting}
+          aria-disabled={!canSubmit || undefined}
+          onClick={submit}
+          data-coach="contract-submit"
+          className={cn(
+            "min-h-12 w-full rounded-2xl font-extrabold shadow-float transition-colors disabled:cursor-not-allowed",
+            canSubmit || submitting
+              ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+              : "bg-muted text-ink-400 shadow-none",
+          )}
+        >
+          {submitting ? "올리는 중이에요…" : "계약서 올리기"}
+        </button>
+      </StickyActions>
 
       <button
         type="button"
         disabled={submitting}
         onClick={showExample}
-        className="min-h-12 w-full rounded-2xl border border-input bg-card font-bold text-ink-700 transition-colors hover:border-brand-light hover:text-brand disabled:cursor-not-allowed disabled:text-ink-300"
+        className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
       >
-        계약서가 없어요 · 예시 계약서로 해 보기
+        계약서가 없어요 · 예시 계약서로 둘러보기
       </button>
     </div>
   );
@@ -274,31 +384,43 @@ export function ContractConsentList({
   const all = checked.every(Boolean);
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold text-foreground">계약서 개인정보 처리 동의</h2>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(CONTRACT_CONSENTS.map(() => !all))}
-          className="min-h-11 px-1 text-sm font-bold text-primary hover:underline"
-        >
-          {all ? "모두 해제" : "모두 동의"}
-        </button>
+      <h2 className="text-base font-extrabold text-foreground">계약서 개인정보 처리 동의</h2>
+      <p className="text-sm text-ink-500">
+        원본·글자 인식 보관분과 검토 결과는 보관 기간이 달라요. 아래 내용에 동의해야 올릴 수 있어요.
+      </p>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={all}
+        disabled={disabled}
+        data-coach="contract-consent"
+        onClick={() => onChange(CONTRACT_CONSENTS.map(() => !all))}
+        className={cn(
+          "flex min-h-14 w-full items-center gap-3 rounded-2xl border-2 px-4 text-left text-[15px] font-extrabold transition-colors",
+          all
+            ? "border-primary bg-primary-soft text-primary"
+            : "border-input bg-card text-foreground hover:border-brand-light",
+        )}
+      >
+        <CheckCircle checked={all} />
+        필수 항목 모두 동의하기
+      </button>
+      <div className="divide-y divide-line px-1">
+        {CONTRACT_CONSENTS.map((consent, index) => (
+          <ConsentRow
+            key={consent.id}
+            consent={consent}
+            checked={checked[index] ?? false}
+            disabled={disabled}
+            onChange={(value) =>
+              onChange(CONTRACT_CONSENTS.map((_, i) => (i === index ? value : (checked[i] ?? false))))
+            }
+          />
+        ))}
       </div>
-      {CONTRACT_CONSENTS.map((consent, index) => (
-        <ConsentRow
-          key={consent.id}
-          consent={consent}
-          checked={checked[index] ?? false}
-          disabled={disabled}
-          onChange={(value) => onChange(CONTRACT_CONSENTS.map((_, i) => (i === index ? value : (checked[i] ?? false))))}
-        />
-      ))}
-      <p className="text-sm leading-relaxed text-ink-600">{CONTRACT_CONSENT_REFUSAL}</p>
-      <p className="text-right text-xs text-ink-400">
-        로그인 때 받은 이용약관 동의와는 따로 받아요.
-        <br />
-        초안 · 법률 검토 전 · 버전 {CONTRACT_CONSENT_VERSION}
+      <p className="text-[13px] leading-relaxed text-ink-500">{CONTRACT_CONSENT_REFUSAL}</p>
+      <p className="text-xs text-ink-400">
+        로그인 때 받은 이용약관 동의와는 따로 받아요. 초안 · 법률 검토 전 · 버전 {CONTRACT_CONSENT_VERSION}
       </p>
     </div>
   );
@@ -316,13 +438,8 @@ function ConsentRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-2xl border transition-colors",
-        checked ? "border-brand-light bg-primary-soft" : "border-border bg-card",
-      )}
-    >
-      <label className="flex cursor-pointer items-start gap-3 rounded-2xl p-3.5 pb-1 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+    <div>
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl px-1 pt-3 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
         <input
           type="checkbox"
           checked={checked}
@@ -332,12 +449,14 @@ function ConsentRow({
         />
         <CheckCircle checked={checked} />
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-foreground">(필수) {consent.title}</span>
-          <span className="mt-0.5 block text-sm leading-relaxed text-ink-500">{consent.summary}</span>
+          <span className="block text-sm font-bold text-foreground">
+            <span className="text-primary">필수</span> {consent.title}
+          </span>
+          <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-500">{consent.summary}</span>
         </span>
       </label>
-      <details className="px-3.5 pb-1 pl-[3.25rem]">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-primary">
+      <details className="pb-1 pl-10">
+        <summary className="flex min-h-10 cursor-pointer items-center text-[13px] font-bold text-ink-500 underline underline-offset-2">
           자세히 보기
         </summary>
         <dl className="space-y-2 pb-3 text-sm">
@@ -441,41 +560,87 @@ export function ExampleOffer({ onShowExample }: { onShowExample: () => void }) {
 function FilePicker({
   icon,
   label,
+  hint,
   accept,
   multiple = false,
   capture = false,
+  primary = false,
+  locked,
   disabled,
+  onLocked,
   onChange,
 }: {
   icon: ReactNode;
   label: string;
+  hint: string;
   accept: readonly string[];
   multiple?: boolean;
   capture?: boolean;
+  /** 강조 버튼(카메라). 종이 계약서를 찍는 경우가 가장 많다 */
+  primary?: boolean;
+  /** 동의 전. 눌러도 파일 창을 열지 않고 onLocked 로 동의 칸을 안내한다 */
+  locked: boolean;
   disabled: boolean;
+  onLocked: () => void;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
     <label
+      onClick={(event) => {
+        if (!locked || disabled) return;
+        event.preventDefault();
+        onLocked();
+      }}
       className={cn(
-        "flex flex-col items-center gap-1.5 rounded-2xl border-2 border-dashed p-5 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        disabled
-          ? "cursor-not-allowed border-line-strong bg-muted text-ink-300"
-          : "cursor-pointer border-brand-light bg-primary-soft text-brand hover:bg-brand-100",
+        "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+        disabled && "cursor-not-allowed opacity-60",
+        primary
+          ? locked
+            ? "bg-primary/55 text-primary-foreground"
+            : "bg-primary text-primary-foreground hover:bg-primary-hover"
+          : "border border-input bg-card text-foreground hover:border-brand-light",
+        !disabled && "cursor-pointer",
       )}
     >
       {icon}
-      <span className={cn("font-extrabold", disabled ? "text-ink-400" : "text-foreground")}>{label}</span>
+      <span>
+        <span className="block text-[15px] leading-tight font-extrabold">{label}</span>
+        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500")}>{hint}</span>
+      </span>
       <input
         type="file"
         accept={accept.join(",")}
         multiple={multiple}
         capture={capture ? "environment" : undefined}
-        disabled={disabled}
+        // 동의 전에는 입력을 막는다(R6). 라벨을 누르면 onLocked 가 동의 칸으로 안내한다
+        disabled={disabled || locked}
         onChange={onChange}
         className="sr-only"
       />
     </label>
+  );
+}
+
+/** 올릴 파일 미리보기. 이미지는 작은 썸네일, PDF 는 문서 아이콘. 주소는 화면을 떠나면 해제한다 */
+function FileThumb({ file, page }: { file: File; page: number }) {
+  const url = useMemo(
+    () =>
+      file.type.startsWith("image/") && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null,
+    [file],
+  );
+  useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  return (
+    <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-field">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- 로컬 파일 미리보기(blob:)라 next/image 를 쓸 수 없다
+        <img src={url} alt="" className="size-full object-cover" />
+      ) : (
+        <FileText className="size-5 text-brand" aria-hidden="true" />
+      )}
+      <span className="absolute right-0.5 bottom-0.5 rounded-md bg-foreground/80 px-1 text-[10px] font-bold text-card tabular-nums">
+        {page}
+      </span>
+    </span>
   );
 }
 

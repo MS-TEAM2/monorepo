@@ -27,7 +27,11 @@ describe("현재 위치 찾기 (SCRUM-219)", () => {
   });
 
   it("예시 상권에서 멀면 outside", async () => {
-    expect(await locateCurrent(fakeGeolocation({ lat: 35.1796, lng: 129.0756 }))).toEqual({ kind: "outside" });
+    // 예시 상권 밖이어도 실제 위치는 돌려줘 지도를 그 자리로 옮길 수 있다
+    expect(await locateCurrent(fakeGeolocation({ lat: 35.1796, lng: 129.0756 }))).toEqual({
+      kind: "outside",
+      coords: { lat: 35.1796, lng: 129.0756 },
+    });
   });
 
   it("권한이 없으면 failed, 위치 기능이 없으면 unsupported", async () => {

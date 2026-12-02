@@ -1,8 +1,16 @@
-import type { AppToWebMessage, BridgeRequests, WebToAppMessage } from "@ax/bridge";
+import {
+  type AppToWebMessage,
+  type BridgeRequests,
+  type HapticStyle,
+  SCAN_MAX_PAGES,
+  type WebToAppMessage,
+} from "@ax/bridge";
+import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
 import { Linking, Share } from "react-native";
 
 import { AUTH_RETURN_URL, isAllowedAuthCallback, isAllowedAuthStart } from "./auth-url-policy";
+import { requestScan } from "./scan-session";
 
 type Handlers = {
   [K in keyof BridgeRequests]: (payload: BridgeRequests[K]["payload"]) => Promise<BridgeRequests[K]["result"]>;
@@ -10,7 +18,25 @@ type Handlers = {
 
 const SAFE_EXTERNAL_SCHEMES = /^(https?:|tel:|mailto:|sms:)/;
 /** 웹이 요청할 수 있는 네이티브 기능. 요청을 추가하면 packages/bridge 의 BridgeRequests 와 함께 고친다. */
+const HAPTICS: Record<HapticStyle, () => Promise<void>> = {
+  light: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
+  medium: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+  success: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+  warning: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
+  error: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
+};
+
 const handlers: Handlers = {
+  async scanDocument({ maxPages, quality }) {
+    // 앱의 스캐너 화면(components/DocumentScanner)을 띄우고 닫힐 때까지 기다린다. 취소하면 빈 배열
+    const limit = Math.min(maxPages, SCAN_MAX_PAGES);
+    const images = await requestScan({ maxPages: limit, quality });
+    return { images: images.slice(0, limit) };
+  },
+  async haptic({ style }) {
+    await HAPTICS[style]();
+    return { done: true };
+  },
   async share({ message, url, title }) {
     const result = await Share.share({ message: url ? `${message}\n${url}` : message, url, title });
     return { shared: result.action === Share.sharedAction };

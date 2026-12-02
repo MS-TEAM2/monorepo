@@ -12,20 +12,15 @@ type PageHeroProps = {
   className?: string;
 };
 
-/** 화면 맨 위의 연한 주황 안내 상자. 가이드·지원정책·빈 자리 화면이 함께 쓴다. */
+/** 화면 맨 위 머리말. 가이드·지원정책·빈 자리 화면이 함께 쓴다. 장식 상자 없이 글자 크기로 위계를 만든다. */
 export function PageHero({ eyebrow, title, description, children, className }: PageHeroProps) {
   return (
-    <section
-      className={cn(
-        "rounded-4xl border border-brand-200 bg-gradient-to-br from-brand-50 to-brand-100 px-6 py-7 sm:px-8 sm:py-9",
-        className,
-      )}
-    >
-      {eyebrow && <p className="text-sm font-bold text-primary">{eyebrow}</p>}
-      <h1 className="mt-1 text-2xl leading-snug font-extrabold tracking-tight text-foreground sm:text-[28px]">
+    <section className={cn("border-b border-line pt-2 pb-6", className)}>
+      {eyebrow && <p className="sr-only">{eyebrow}</p>}
+      <h1 className="text-[26px] leading-tight font-extrabold tracking-[-0.03em] text-foreground sm:text-[32px]">
         {title}
       </h1>
-      {description && <p className="mt-2 text-base leading-relaxed text-ink-600">{description}</p>}
+      {description && <p className="mt-2 max-w-prose text-base leading-relaxed text-ink-500">{description}</p>}
       {children && <div className="mt-5 flex flex-wrap gap-2">{children}</div>}
     </section>
   );

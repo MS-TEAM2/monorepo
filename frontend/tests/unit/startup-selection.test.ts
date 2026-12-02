@@ -145,8 +145,11 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     const markup = render(false, undefined, picked);
     expect(markup).toContain(`${picked[0]!.label} 외 1 상권 요약`);
     expect(markup).toContain("영업 매장");
-    expect(markup).toContain('aria-label="행정동 집계 업종"');
-    expect(markup).toContain(`행정동 집계 · ${dongSummary.quarter} · ${picked[0]!.label}`);
+    expect(markup).toContain(`집계 업종"`);
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label}`));
+    // 집계 이름은 `행정동 집계`가 아니라 그 동 이름으로 적는다
+    expect(markup).not.toContain("행정동 집계");
+    expect(markup).toMatch(/반경 \d+(m|km) 기준/);
   });
 
   it("조건을 고르기 전에는 바탕 지도만 보여 주고 지역·반경·요약을 그리지 않는다", () => {

@@ -3,10 +3,11 @@
 import { CircleCheck, Hourglass, LogIn, LogOut, UserX } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { notify } from "@/components/feedback/toast";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
+import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { getMe, logout, PROVIDER_LABEL, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
@@ -107,6 +108,7 @@ export function AccountSection({
   async function onLogout() {
     setBusy("logout");
     setDone({ kind: "logged_out", ...(await logout()) });
+    notify.success("로그아웃했어요");
     onCleared?.();
     setBusy(null);
   }
@@ -117,10 +119,13 @@ export function AccountSection({
     setActionError(null);
     try {
       setDone({ kind: "withdrawn", outcome: await withdraw() });
+      notify.success("회원 탈퇴를 마쳤어요");
       onCleared?.();
       onWithdrawn?.();
     } catch (error) {
-      setActionError(toErrorKind(error));
+      const kind = toErrorKind(error);
+      setActionError(kind);
+      notify.error("탈퇴하지 못했어요", { description: ERROR_COPY[kind].description });
     } finally {
       setBusy(null);
     }

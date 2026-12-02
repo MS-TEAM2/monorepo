@@ -1,8 +1,11 @@
 "use client";
 
+import { Unlink } from "lucide-react";
+
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { alertAt, notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
 import { ContractDeleteButton, ContractDeletedView } from "@/components/screens/contract-delete";
@@ -28,6 +31,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
@@ -240,6 +244,7 @@ export function ContractResultContent({
       ? "이전 비교 결과는 지웠어요. 종료 조건은 그대로예요. 다시 계산해 주세요."
       : "종료 조건을 입력해 전후 비교를 확인해 주세요.";
     setLinkNotice(updated.diagnosis_id === null ? null : `${done} ${next}`);
+    notify.success(updated.diagnosis_id === null ? "진단 연결을 풀었어요" : done.replace(/\.$/, ""));
   };
 
   const changeLink = async (request: ContractDiagnosisLinkRequest): Promise<LinkAttempt> => {
@@ -286,6 +291,10 @@ export function ContractResultContent({
     const { body, errors: invalid } = buildApplyRequest(form);
     if (!body) {
       setErrors(invalid);
+      // 오류 문구가 칸 아래에 그려진 뒤 첫 오류 칸으로 데려간다
+      requestAnimationFrame(() =>
+        alertAt(document.querySelector('[aria-invalid="true"]')?.closest("[data-field]"), "종료 조건을 확인해 주세요"),
+      );
       return;
     }
     setErrors({});
@@ -295,12 +304,14 @@ export function ContractResultContent({
     try {
       setApplication(await applyContract(detail.id, body));
       setCalculated(true);
+      notify.success("계약 조건을 손익에 반영했어요");
       setLinkNotice(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (reason) {
       const next = applyFailure(reason);
       if (next.kind === "message") {
         setFailure(next);
+        notify.error(next.title, { description: next.description });
       } else {
         // 계약 상태가 바뀌었으면 지난 비교를 남기지 않는다
         setApplication(null);
@@ -467,22 +478,19 @@ export function ContractResultContent({
         onStartDiagnosis={onStartDiagnosis}
       />
       <AlertDialog open={confirmingUnlink} onOpenChange={setConfirmingUnlink}>
-        <AlertDialogContent className="max-w-80 gap-3 p-5 sm:max-w-md">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-base font-extrabold text-foreground">
-              진단 연결을 풀까요?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-ink-600">
+            <AlertDialogIcon tone="warning">
+              <Unlink />
+            </AlertDialogIcon>
+            <AlertDialogTitle>진단 연결을 풀까요?</AlertDialogTitle>
+            <AlertDialogDescription>
               이 계약으로 계산한 전후 비교 결과가 지워져요. 진단과 계약 기록은 그대로 남아요.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row">
-            <AlertDialogCancel className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none">
-              닫기
-            </AlertDialogCancel>
-            <AlertDialogAction className="h-11 flex-1 rounded-xl text-sm font-bold sm:flex-none" onClick={unlink}>
-              연결 해제
-            </AlertDialogAction>
+          <AlertDialogFooter>
+            <AlertDialogCancel>닫기</AlertDialogCancel>
+            <AlertDialogAction onClick={unlink}>연결 해제</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

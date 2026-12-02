@@ -28,6 +28,11 @@ export type ChecklistRecord = {
   conditions: ChecklistConditionKey[];
   /** 완료한 항목 id */
   done: string[];
+  /**
+   * 모두 체크했을 때의 축하를 이미 보여 줬는지. 체크를 풀었다 다시 해도 한 번만 보여 준다.
+   * 초기화하거나 업종을 바꿔 기록을 지우면 다시 보여 준다. 예전 기록에는 없어서 선택 값이다
+   */
+  celebrated?: boolean;
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -54,13 +59,15 @@ export function parseChecklistRecord(raw: string | null): ChecklistRecord | null
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    const { category, reportType, conditions, done } = parsed as Record<string, unknown>;
+    const { category, reportType, conditions, done, celebrated } = parsed as Record<string, unknown>;
     if (!isCategoryId(category)) return null;
     return {
       category,
       reportType: isReportType(reportType) ? reportType : null,
       conditions: Array.isArray(conditions) ? conditions.filter(isConditionKey) : [],
       done: Array.isArray(done) ? done.filter(isItemId) : [],
+      // 보여 준 적이 있을 때만 남긴다
+      ...(celebrated === true && { celebrated: true }),
     };
   } catch {
     return null;
