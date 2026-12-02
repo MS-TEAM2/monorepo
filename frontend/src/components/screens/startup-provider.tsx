@@ -167,6 +167,9 @@ function toSaved(selection: Selection): StartupSelection {
     guName: selection.neighborhood.gu,
     ...(selection.neighborhood.pinAddress ? { address: selection.neighborhood.pinAddress } : {}),
     ...(selection.neighborhood.pinLabel ? { label: selection.neighborhood.pinLabel } : {}),
+    ...(selection.neighborhood.pinLat !== undefined && selection.neighborhood.pinLng !== undefined
+      ? { lat: selection.neighborhood.pinLat, lng: selection.neighborhood.pinLng }
+      : {}),
   };
 }
 
@@ -239,6 +242,7 @@ function selectionFrom(parsed: StartupSelection): Selection | null {
         ...named,
         ...(parsed.address ? { pinAddress: parsed.address } : {}),
         ...(parsed.label ? { pinLabel: parsed.label } : {}),
+        ...(parsed.lat !== undefined && parsed.lng !== undefined ? { pinLat: parsed.lat, pinLng: parsed.lng } : {}),
       }
     : named;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
@@ -273,11 +277,16 @@ export function reportPlace(held: HeldDiagnosis | null, selection: Selection): D
   return { ...held.place, changed: matchingDiagnosisId(held, selection) === null };
 }
 
-/** 선택값과 입력값으로 만든 진단 생성(A09) 요청 */
-function diagnosisRequest({ neighborhood, category }: Selection, form: FormState) {
+/** 선택값과 입력값으로 만든 진단 생성(A09) 요청. 테스트가 보낸 좌표를 확인한다 */
+export function diagnosisRequest({ neighborhood, category }: Selection, form: FormState) {
   return toDiagnosisCreateRequest({
     // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
-    location: { address: neighborhood.pinAddress ?? neighborhood.addr, lat: neighborhood.lat, lng: neighborhood.lng },
+    // 좌표도 고른 자리의 것을 보낸다. 예시 동을 그대로 골랐으면 기준점이다 (SCRUM-298)
+    location: {
+      address: neighborhood.pinAddress ?? neighborhood.addr,
+      lat: neighborhood.pinLat ?? neighborhood.lat,
+      lng: neighborhood.pinLng ?? neighborhood.lng,
+    },
     categoryId: category.id,
     form,
   });
@@ -315,7 +324,8 @@ export function selectionFromDiagnosis(
   if (!base || !category) return null;
   const named = withRegion(base, { dongName: detail.dong_name, guName: detail.gu_name });
   return {
-    neighborhood: { ...named, pinAddress: detail.address },
+    // 진단한 자리의 좌표를 되살려, 다시 진단해도 같은 자리로 계산한다 (SCRUM-298)
+    neighborhood: { ...named, pinAddress: detail.address, pinLat: detail.lat, pinLng: detail.lng },
     category,
     categories: [category],
     radiusM: DEFAULT_SELECTION.radiusM,
