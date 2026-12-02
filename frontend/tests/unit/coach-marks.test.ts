@@ -8,6 +8,7 @@ import {
   hideCoach,
   padRect,
   placeCard,
+  resetCoach,
   shouldOfferCoach,
   snoozeCoach,
   unhideCoach,
@@ -83,6 +84,20 @@ describe("다시 묻는 규칙", () => {
     const local = memory();
     unhideCoach("explore", local);
     expect(local.data[COACH_HIDDEN_KEY]).toBeUndefined();
+  });
+
+  it("초기화하면 모든 화면을 다시 묻는다", () => {
+    const local = memory();
+    const session = memory();
+    for (const page of ["explore", "diagnose", "contract", "guide"] as const) {
+      hideCoach(page, local);
+      snoozeCoach(page, session);
+    }
+    resetCoach(local, session);
+    for (const page of ["explore", "diagnose", "contract", "guide"] as const) {
+      expect(shouldOfferCoach(page, { local, session })).toBe(true);
+    }
+    expect(() => resetCoach(null, undefined)).not.toThrow();
   });
 
   it("같은 화면을 두 번 저장해도 한 번만 남긴다", () => {

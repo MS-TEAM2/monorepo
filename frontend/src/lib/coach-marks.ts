@@ -351,6 +351,16 @@ export function unhideCoach(page: CoachPage, local: CoachStorage | null | undefi
   );
 }
 
+/** 모든 화면의 안내 기록(다시 보지 않기·끝까지 봄·이번 방문에서 닫음)을 지워 다음에 각 화면에 들어가면 다시 묻게 한다 */
+export function resetCoach(local: CoachStorage | null | undefined, session: CoachStorage | null | undefined): void {
+  try {
+    local?.removeItem(COACH_HIDDEN_KEY);
+    session?.removeItem(COACH_SNOOZE_KEY);
+  } catch {
+    // 저장소를 못 쓰면 지울 것도 없다
+  }
+}
+
 /* ───────────── 말풍선 위치 ───────────── */
 
 export type Rect = { top: number; left: number; width: number; height: number };

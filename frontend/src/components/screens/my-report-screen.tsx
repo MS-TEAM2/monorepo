@@ -1,10 +1,11 @@
 "use client";
 
-import { Calculator, ChevronDown, ChevronLeft, ChevronRight, FileText, ShieldCheck } from "lucide-react";
+import { Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SampleDataBadge } from "@/components/feedback/sample-data";
+import { notify } from "@/components/feedback/toast";
 import { MyAccountMenu, MyProfileCard } from "@/components/screens/my-account-menu";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PageShell } from "@/components/screens/page-shell";
@@ -13,6 +14,7 @@ import { useStartup } from "@/components/screens/startup-provider";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { PRIVACY_NOTES } from "@/lib/data-status";
+import { resetCoach } from "@/lib/coach-marks";
 import { MORE_NAV_ITEMS } from "@/lib/navigation";
 import { CATEGORIES } from "@/lib/mock/startup/data";
 import {
@@ -329,6 +331,26 @@ export function MyReportScreen() {
                 </Link>
               </li>
             ))}
+            <li>
+              {/* 지도·진단·계약서·체크리스트의 첫 방문 사용법 안내를 처음 상태로 되돌린다. 다음에 각 화면에 들어가면 다시 뜬다 */}
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    resetCoach(window.localStorage, window.sessionStorage);
+                  } catch {
+                    // 저장소를 못 쓰면 지울 기록도 없다
+                  }
+                  notify.success("사용법 안내를 다시 켰어요", {
+                    description: "지도·진단·계약서·체크리스트에 들어가면 안내가 다시 나와요.",
+                  });
+                }}
+                className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-[15px] font-bold text-foreground transition-colors hover:bg-secondary"
+              >
+                <CircleHelp className="size-5 text-ink-400" aria-hidden="true" />
+                <span className="flex-1">사용법 안내 다시 보기</span>
+              </button>
+            </li>
             <li>
               <details className="group">
                 <summary
