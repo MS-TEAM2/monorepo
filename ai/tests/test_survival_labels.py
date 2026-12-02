@@ -43,7 +43,7 @@ def test_label_12m_and_censoring():
         store("2", "2023-01-10", "2024-03-01"),  # 12개월 넘기고 폐업
         store("3", "2023-01-10"),  # 영업 중, 관측 충분
         store("4", "2026-03-01"),  # 두 표본 기간 밖
-        store("5", "2025-12-01", "2026-02-01"),  # 관측은 짧지만 폐업이 확인됨
+        store("5", "2025-12-01", "2026-02-01"),  # 관측 12개월 미만 폐업: 표본에서 빠진다
     )
     assert out.loc["1", "label_12m"] == 0
     assert out.loc["2", "label_12m"] == 1
@@ -54,7 +54,7 @@ def test_label_12m_and_censoring():
         == (pd.Timestamp("2026-11-06") - pd.Timestamp("2023-01-10")).days
     )
     assert "4" not in out.index  # 2026년 개업은 결과에 넣지 않는다
-    assert out.loc["5", "label_12m"] == 0
+    assert pd.isna(out.loc["5", "label_12m"])
     assert out.loc["1", "role_dev"] == "dev_cv_by_dong"
     assert out.loc["1", "role_final"] == "final_train"
 
@@ -65,6 +65,35 @@ def test_not_observed_12m_is_not_closed():
     assert pd.isna(out.loc["1", "label_12m"])
     assert bool(out.loc["1", "km_sample"])  # Kaplan-Meier는 중도절단으로 남긴다
     assert not bool(out.loc["1", "event"])
+
+
+def test_short_observation_closed_store_is_not_in_m12_sample():
+    """관측이 12개월보다 짧은 폐업 매장은 영업 중인 매장처럼 12개월 표본에서 뺀다(SCRUM-270)."""
+    out = labels(
+        store("1", "2025-12-01", "2026-02-01"),  # 관측 11개월, 2개월 만에 폐업
+        store("2", "2025-12-01"),  # 같은 개업일의 영업 중 매장
+    )
+    for no in ("1", "2"):
+        assert out.loc[no, "m12_exclude_reason"] == "not_observed_12m"
+        assert not bool(out.loc[no, "m12_sample"])
+        assert pd.isna(out.loc[no, "label_12m"])
+        assert pd.isna(out.loc[no, "role_dev"])
+    assert bool(out.loc["1", "event"])  # 폐업 사실은 Kaplan-Meier가 그대로 쓴다
+    assert bool(out.loc["1", "km_sample"])
+
+
+def test_full_observation_labels_are_unchanged():
+    """12개월 관측이 끝난 매장의 라벨은 그대로다. 12개월째 날짜는 관측 종료일과 같아도 포함한다."""
+    out = labels(
+        store("1", "2025-11-06", "2026-01-01"),  # 정확히 12개월 관측, 안에 폐업
+        store("2", "2025-11-06"),  # 정확히 12개월 관측, 영업 중
+        store("3", "2024-06-01", "2025-05-31"),  # 12개월 안(하루 전) 폐업
+        store("4", "2024-06-01", "2025-06-01"),  # 12개월째 날 폐업은 생존
+    )
+    assert out.loc["1", "label_12m"] == 0
+    assert out.loc["2", "label_12m"] == 1
+    assert out.loc["3", "label_12m"] == 0
+    assert out.loc["4", "label_12m"] == 1
 
 
 def test_closed_after_observation_end_is_censored():

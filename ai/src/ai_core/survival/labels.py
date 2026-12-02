@@ -101,7 +101,9 @@ def build_labels(stores: pd.DataFrame) -> pd.DataFrame:
         ("closed_without_date", (s["status"] == "closed") & clo.isna()),
     ]
     twelve = lic + pd.DateOffset(months=12)
-    observed_12m = s["event"] | (s["obs_end"] >= twelve)
+    # 관측이 12개월보다 짧으면 영업·폐업과 관계없이 뺀다.
+    # 폐업만 남기면 최근 개업이 폐업 쪽으로 치우친다(SCRUM-270).
+    observed_12m = s["obs_end"] >= twelve
     s["km_exclude_reason"] = _first_reason(s.index, [("out_of_period", ~in_km), *common])
     s["m12_exclude_reason"] = _first_reason(
         s.index,
