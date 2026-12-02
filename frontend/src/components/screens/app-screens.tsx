@@ -186,12 +186,9 @@ export function ExploreScreen() {
   }
 
   function onMapClick(point: Point) {
-    if (picking) {
-      pickOnMap(point);
-      return;
-    }
-    // 반영한 조건을 보고 있을 때는 누른 곳으로 중심을 옮기고 관심 상권 이름도 그곳 행정동으로 바꾼다
-    if (layers.stores) placeAt(shownNeighborhood, point);
+    // `지도에서 선택`을 누른 동안에만 누른 곳을 고른다. 그 밖에는 지도를 눌러도 반경이 옮겨지지 않는다
+    // (길게 눌러 고르는 것은 onLongPress 가 따로 처리한다)
+    if (picking) pickOnMap(point);
   }
 
   // 위치 응답은 권한을 묻는 동안 늦게 온다. 그사이 저장된 선택이 되살아났거나
@@ -304,7 +301,7 @@ export function ExploreScreen() {
         onReset={resetAll}
         radiusStats={s.radiusStats}
         layers={layers}
-        pinMovable={picking || layers.stores}
+        pinMovable={picking}
         picking={picking}
         onLocate={locateOnMap}
         locating={locating}
