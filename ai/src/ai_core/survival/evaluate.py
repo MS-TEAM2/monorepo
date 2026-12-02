@@ -370,7 +370,7 @@ def sample_data(rows_per_year: int = 1800, seed: int = SEED) -> tuple[pd.DataFra
     event = closed <= obs_end
     twelve = licensed + pd.DateOffset(months=12)
     survived = ~(event & (closed < twelve))
-    sample = event | (obs_end >= twelve)
+    sample = obs_end >= twelve
     keys = {"source": "general", "management_no": np.arange(n).astype(str)}
     labels = pd.DataFrame(
         {
