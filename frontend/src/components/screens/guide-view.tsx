@@ -31,7 +31,6 @@ import { SPRING_EASE } from "@/components/motion";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
-import { isMockMode } from "@/lib/api/mock";
 import { CATEGORIES } from "@/lib/categories";
 import {
   CATEGORY_AUTO_CONDITIONS,
@@ -40,24 +39,22 @@ import {
   SELECTABLE_REPORT_TYPES,
   buildChecklistGroups,
   effectiveConditions,
-  entriesToShow,
   reportTypeFor,
   type ChecklistConditions,
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import { checklistSync } from "@/lib/checklist/account";
-import items from "@/lib/checklist/items.json";
 import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
+import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
-import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
 import { particleRo } from "@/lib/korean-particle";
 import { cn } from "@/lib/utils";
 
 const NONE: readonly ChecklistConditionKey[] = [];
 
-// 항목 파일은 빌드에 들어가는 정적 자료다. 형식이 틀리면 아무 항목도 보이지 않는다(validateChecklist).
-const CHECKLIST = entriesToShow(validateChecklist(items).items, { sampleMode: isMockMode() });
+// 항목은 마이페이지 카드와 같은 것을 센다(lib/checklist/summary.ts)
+const CHECKLIST = VISIBLE_CHECKLIST;
 
 type GuideViewProps = {
   /** /guide?category= 로 들어오면 그 업종을 미리 고른다. 저장된 기록이 있으면 기록이 먼저다 */
@@ -81,11 +78,6 @@ const LAST_STEP = SETUP_LABELS.length;
 
 const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
 
-/** 기록에 남은 조건 키 목록 → 조건 선택값 */
-function toConditions(keys: readonly ChecklistConditionKey[] = []): ChecklistConditions {
-  return { ...NO_CONDITIONS, ...Object.fromEntries(keys.map((key) => [key, true])) };
-}
-
 /**
  * S12 체크리스트(메뉴 이름은 팀 합의로 `창업 가이드` → `체크리스트`). 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다.
  * 처음 고른 업종·조건과 완료 표시는 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
@@ -108,7 +100,7 @@ export function GuideView({
   const [groupIndex, setGroupIndex] = useState(0);
   const [category, setCategory] = useState<CategoryId>(record?.category ?? initialCategory ?? "korean");
   const [chosenReportType, setChosenReportType] = useState<ReportType | null>(record?.reportType ?? null);
-  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(record?.conditions));
+  const [conditions, setConditions] = useState<ChecklistConditions>(() => conditionsFromKeys(record?.conditions));
   // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
   const [recordCategory, setRecordCategory] = useState<CategoryId | null>(record?.category ?? null);
   const [doneIds, setDoneIds] = useState<readonly string[]>(record?.done ?? []);

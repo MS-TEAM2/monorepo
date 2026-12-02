@@ -90,13 +90,20 @@ export function accountSyncEnabled(): boolean {
   return typeof window !== "undefined" && getSessionStatus() === "logged_in" && !inChecklistDemo();
 }
 
-export type AccountLoadResult = { status: "loaded"; record: ChecklistRecord | null } | { status: "failed" };
+export type AccountLoadResult =
+  | {
+      status: "loaded";
+      record: ChecklistRecord | null;
+      /** 계정 기록을 쓸 때 그 기록의 마지막 저장 시각(A35 updated_at). 이 브라우저 기록을 올렸으면 올린 결과의 시각 */
+      updatedAt: string | null;
+    }
+  | { status: "failed" };
 
 type LoadOptions = {
   local?: ChecklistRecord | null;
   signal?: AbortSignal;
   request?: (signal?: AbortSignal) => Promise<ChecklistRecordResponse>;
-  upload?: (body: ChecklistRecordRequest) => Promise<unknown>;
+  upload?: (body: ChecklistRecordRequest) => Promise<ChecklistRecordResponse>;
   saveLocal?: (record: ChecklistRecord) => void;
 };
 
@@ -118,17 +125,19 @@ export async function loadAccountChecklistRecord({
   } catch {
     return { status: "failed" };
   }
-  const { record, upload: shouldUpload } = resolveAccountRecord(fromChecklistRecordDto(dto, local), local);
+  const server = fromChecklistRecordDto(dto, local);
+  const { record, upload: shouldUpload } = resolveAccountRecord(server, local);
+  let updatedAt = server ? (dto?.updated_at ?? null) : null;
   if (record && shouldUpload) {
     try {
-      await upload(toChecklistRecordRequest(record));
+      updatedAt = (await upload(toChecklistRecordRequest(record))).record?.updated_at ?? null;
     } catch {
       // 올리지 못하면 다음에 체크할 때 다시 저장된다
     }
   } else if (record) {
     saveLocal(record);
   }
-  return { status: "loaded", record };
+  return { status: "loaded", record, updatedAt };
 }
 
 type SyncDeps = {

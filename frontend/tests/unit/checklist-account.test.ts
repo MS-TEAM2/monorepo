@@ -93,20 +93,24 @@ describe("계정 기록 불러오기", () => {
       upload,
       saveLocal,
     });
-    expect(result).toEqual({ status: "loaded", record: fromChecklistRecordDto(dto(), null) });
+    expect(result).toEqual({
+      status: "loaded",
+      record: fromChecklistRecordDto(dto(), null),
+      updatedAt: "2026-12-02T00:00:00Z",
+    });
     expect(saveLocal).toHaveBeenCalledWith(fromChecklistRecordDto(dto(), null));
     expect(upload).not.toHaveBeenCalled();
   });
 
   it("계정 기록이 없으면 이 브라우저 기록을 계정에 올린다", async () => {
-    const upload = vi.fn(async () => ({}));
+    const upload = vi.fn(async () => ({ record: dto({ updated_at: "2026-12-02T03:00:00Z" }) }));
     const result = await loadAccountChecklistRecord({
       local: CAFE,
       request: async () => ({ record: null }),
       upload,
       saveLocal: vi.fn(),
     });
-    expect(result).toEqual({ status: "loaded", record: CAFE });
+    expect(result).toEqual({ status: "loaded", record: CAFE, updatedAt: "2026-12-02T03:00:00Z" });
     expect(upload).toHaveBeenCalledWith(toChecklistRecordRequest(CAFE));
   });
 
@@ -119,7 +123,7 @@ describe("계정 기록 불러오기", () => {
       },
       saveLocal: vi.fn(),
     });
-    expect(result).toEqual({ status: "loaded", record: CAFE });
+    expect(result).toEqual({ status: "loaded", record: CAFE, updatedAt: null });
   });
 
   it("조회에 실패하면 failed: 화면은 이 브라우저 기록을 그대로 쓴다", async () => {
