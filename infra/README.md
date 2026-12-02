@@ -257,7 +257,7 @@ Container Apps Job 하나가 백엔드 이미지로 `python -m app.jobs.cleanup`
 | --- | --- | --- | --- |
 | `job-jjcs-cleanup` | `0 17 * * *` | 매일 02:00 | 만료 세션·로그인 요청, 10분 넘게 멈춘 분석 계약의 실패 처리, 실패·삭제 요청·만료 계약에 남은 OCR 보관분과 원본, 만료·삭제 요청 뒤 남은 진단·계약, 탈퇴 요청 뒤 남은 사용자, 동의하지 않고 7일 지난 사용자 |
 
-- **운영에는 2026-12-02 11:33(KST)에 만들었다**(이미지 `02df6bb`, SCRUM-144(#204)의 변경은 아직 포함하지 않는다). 새 API 이미지를 배포해도 Job의 이미지는 자동으로 바뀌지 않는다. `deploy.yml`이 이 Job을 갱신하지 않으므로 정리 로직이 바뀌면 아래의 `az containerapp job update`로 직접 바꾼다. 운영 Job에는 `AZURE_DOCINTEL_ENDPOINT`가 아직 없으므로 SCRUM-144 이후 이미지로 올릴 때 `--set-env-vars AZURE_DOCINTEL_ENDPOINT=...`도 함께 넣는다.
+- **운영에는 2026-12-02 11:33(KST)에 만들었고, 같은 날 이미지를 SCRUM-144(#204) 이후(`8db5bef`)로 올리고 `AZURE_DOCINTEL_ENDPOINT`를 넣었다.** 새 API 이미지를 배포해도 Job의 이미지는 자동으로 바뀌지 않는다. `deploy.yml`이 이 Job을 갱신하지 않으므로 정리 로직이 바뀌면 아래의 `az containerapp job update --image`로 직접 바꾼다.
 - 수집 Job(03:00)과 겹치지 않게 02:00으로 한다. 정리는 DB와 임시 원본(Blob)을 쓰고, 남은 OCR 보관분을 지울 때만 OCR 서비스(Document Intelligence)의 삭제 API를 부른다.
 - 다시 실행해도 안전하다. 단계마다 따로 실행해 한 단계가 실패해도 다음 단계는 계속하고, 실패한 단계가 있으면 종료 코드가 1이라 Job 실행 이력에도 실패로 보인다. 못 지운 삭제는 다음 실행이 이어서 지운다.
 - 출력과 로그에는 개수만 남는다(예: `{"counts": {...}, "failed": []}`). 사용자·계약 ID, 주소, 예외 메시지는 남기지 않는다.
