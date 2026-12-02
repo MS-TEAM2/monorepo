@@ -443,6 +443,17 @@ html {
     box-shadow: 0 0 0 12px color-mix(in oklab, var(--primary) 0%, transparent);
   }
 }
+/* 직접 누를 버튼 가운데에서 바깥으로 번지는 파동 */
+@keyframes coach-ripple {
+  0% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35, 1.7);
+  }
+}
 @keyframes page-enter {
   from {
     opacity: 0.5;

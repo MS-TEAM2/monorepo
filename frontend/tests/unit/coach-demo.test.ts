@@ -100,6 +100,15 @@ describe("데모 단계", () => {
     }
   });
 
+  it("직접 누르는 단계는 누를 버튼의 이름을 알려 준다", () => {
+    for (const flow of FLOWS) {
+      for (const step of demoSteps(flow, "app")) {
+        if (step.advance === "click") expect(step.tap, `${flow}:${step.id}`).toBeTruthy();
+        else expect(step.tap).toBeUndefined();
+      }
+    }
+  });
+
   it("실제 올리기·진단하기·저장 같은 API 동작은 누르게 하지 않는다", () => {
     const forbidden = new Set(["contract-submit", "diagnose-run"]);
     for (const flow of FLOWS) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, MousePointerClick } from "lucide-react";
+import { ChevronRight, Pointer } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -282,8 +282,23 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
             className={cn(
               "absolute inset-0 rounded-[inherit] ring-2 ring-primary/80",
               !reduce && "animate-[coach-pulse_1.9s_ease-out_infinite]",
+              // 직접 눌러야 하는 버튼은 테두리를 더 굵고 선명하게 한다
+              interactive && "ring-[3px] ring-primary",
             )}
           />
+          {/* 직접 누를 버튼: 버튼 가운데에서 바깥으로 파동이 번져 `여기를 눌러요`를 알린다 */}
+          {interactive && !reduce && (
+            <>
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[inherit] border-2 border-primary animate-[coach-ripple_1.7s_ease-out_infinite]"
+              />
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[inherit] border-2 border-primary animate-[coach-ripple_1.7s_ease-out_0.85s_infinite]"
+              />
+            </>
+          )}
         </motion.div>
       ) : (
         <div
@@ -291,6 +306,37 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
           className="pointer-events-none fixed inset-0"
           style={{ background: "color-mix(in oklab, var(--scrim) 62%, transparent)" }}
         />
+      )}
+
+      {/* 누르는 손가락: 버튼 위에서 톡 누르는 동작을 되풀이한다. 가려지지 않게 버튼 오른쪽 아래 모서리에 걸친다 */}
+      {interactive && spot && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-10 text-primary drop-shadow-[0_2px_3px_rgb(0_0_0/0.35)]"
+          style={
+            spot.height > 110
+              ? // 카드처럼 큰 항목은 글을 가리지 않게 왼쪽 위(체크 표시가 있는 쪽)에 둔다
+                { left: spot.left + 30, top: spot.top + 30 }
+              : {
+                  left: Math.min(viewport.width - 44, spot.left + spot.width * 0.62),
+                  top: spot.top + spot.height * 0.52,
+                }
+          }
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={
+            reduce ? { opacity: 1, scale: 1 } : { opacity: 1, scale: [1, 0.86, 1], x: [0, -5, 0], y: [0, -7, 0] }
+          }
+          transition={
+            reduce
+              ? { duration: 0 }
+              : {
+                  opacity: { duration: 0.3, delay: 0.25 },
+                  default: { duration: 1.1, repeat: Infinity, ease: "easeInOut", delay: 0.4 },
+                }
+          }
+        >
+          <Pointer className="size-9 fill-card stroke-[2.2]" aria-hidden="true" />
+        </motion.div>
       )}
 
       <motion.div
@@ -362,9 +408,9 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
           </button>
           {interactive ? (
             // 직접 눌러 보는 단계: 다음 버튼 대신 눌러 보라고 알린다
-            <p className="ml-auto inline-flex items-center gap-1.5 text-sm font-bold text-primary">
-              <MousePointerClick className="size-4 motion-safe:animate-bounce" aria-hidden="true" />
-              빛나는 곳을 눌러 보세요
+            <p className="ml-auto inline-flex min-w-0 items-center gap-1.5 rounded-full bg-primary-soft py-1.5 pr-3 pl-2.5 text-sm font-extrabold text-primary">
+              <Pointer className="size-4 shrink-0 motion-safe:animate-bounce" aria-hidden="true" />
+              <span className="truncate">{step.tap ? `‘${step.tap}’ 누르기` : "표시된 버튼 누르기"}</span>
             </p>
           ) : (
             <div className="ml-auto flex items-center gap-2">

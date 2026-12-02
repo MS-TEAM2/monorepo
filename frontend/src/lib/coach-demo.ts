@@ -109,9 +109,10 @@ function exploreMapSteps(variant: CoachVariant): DemoStep[] {
       path: "/explore",
       target: "explore-analyze",
       title: "분석하기를 눌러 보세요",
-      body: "골라 둔 조건으로 이 상권을 분석해요. 빛나는 버튼을 직접 눌러 보세요.",
+      body: "골라 둔 조건으로 이 상권을 분석해요. 아래 버튼을 직접 눌러 보세요.",
       placement: "top",
       advance: "click",
+      tap: "분석하기",
     },
     {
       id: "summary",
@@ -134,6 +135,7 @@ const EXPLORE_DIAGNOSE_STEPS: DemoStep[] = [
     body: "마음에 든 자리는 바로 진단으로 이어갈 수 있어요. 눌러서 이어가 보세요.",
     placement: "top",
     advance: "click",
+    tap: "이 자리 진단하기",
   },
   {
     id: "diagnose-main",
@@ -152,6 +154,7 @@ const EXPLORE_DIAGNOSE_STEPS: DemoStep[] = [
     body: "입력하기 전에 어떤 결과를 받는지 예시로 볼 수 있어요. 눌러 보세요.",
     placement: "bottom",
     advance: "click",
+    tap: "결과 미리보기",
   },
   ...REPORT_STEPS,
   {
@@ -200,6 +203,7 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "필수 칸이 비어 있으면 넘어가지 않아요. 눌러서 월 비용으로 가 보세요.",
     placement: "top",
     advance: "click",
+    tap: "다음",
   },
   {
     id: "rent",
@@ -218,6 +222,7 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "눌러서 운영 비용으로 넘어가 보세요.",
     placement: "top",
     advance: "click",
+    tap: "다음",
   },
   {
     id: "labor",
@@ -236,6 +241,7 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "눌러서 초기 비용 단계로 가 보세요.",
     placement: "top",
     advance: "click",
+    tap: "다음",
   },
   {
     id: "run",
@@ -254,6 +260,7 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "진단하면 받게 될 결과를 예시로 볼 수 있어요. 눌러 보세요.",
     placement: "bottom",
     advance: "click",
+    tap: "결과 미리보기",
   },
   ...REPORT_STEPS,
   {
@@ -284,6 +291,7 @@ const CONTRACT_FLOW: DemoStep[] = [
     body: "올린 원본은 분석이 끝나면 지워져요. 필수 항목에 동의해야 계약서를 찍거나 골라 올릴 수 있어요.",
     placement: "auto",
     advance: "click",
+    tap: "모두 동의하기",
   },
   {
     id: "submit",
@@ -308,9 +316,10 @@ const CONTRACT_FLOW: DemoStep[] = [
     path: "/contract",
     target: "contract-terms-submit",
     title: "확인한 조건을 반영해 보세요",
-    body: "조건이 맞다면 눌러서 결과를 확인해요. 빛나는 버튼을 눌러 보세요.",
+    body: "조건이 맞다면 눌러서 결과를 확인해요.",
     placement: "top",
     advance: "click",
+    tap: "확인한 조건 반영하기",
   },
   {
     id: "result",
@@ -357,6 +366,7 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "골랐다면 눌러서 조건 고르기로 가 보세요.",
     placement: "top",
     advance: "click",
+    tap: "다음",
   },
   {
     id: "choice-conditions",
@@ -375,6 +385,7 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "눌러서 체크리스트를 열어 보세요.",
     placement: "top",
     advance: "click",
+    tap: "체크리스트 보기",
   },
   {
     id: "progress",
@@ -393,6 +404,7 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "항목을 눌러 체크해 보세요. 체크한 기록은 이 기기에 남아서 다음에 이어서 볼 수 있어요.",
     placement: "auto",
     advance: "click",
+    tap: "첫 번째 항목",
   },
   {
     id: "done",
