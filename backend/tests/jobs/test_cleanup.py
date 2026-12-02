@@ -17,6 +17,18 @@ from app.users import service as users_service
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 RETENTION = timedelta(days=7)
 STORE = object()
+OCR = object()
+ORDER = [
+    "logins",
+    "diagnoses",
+    "stuck",
+    "unidentified_ocr",
+    "ocr_leftovers",
+    "expire",
+    "purge",
+    "failed_originals",
+    "users",
+]
 
 
 def session_factory():
@@ -44,7 +56,10 @@ def steps(monkeypatch):
     name_target = {
         "logins": (auth_service, "purge_expired_logins"),
         "diagnoses": (diagnoses_service, "purge_diagnoses"),
+        "stuck": (contracts_service, "fail_stuck_contracts"),
         "unidentified_ocr": (contracts_service, "close_unidentified_ocr"),
+        "ocr_leftovers": (contracts_service, "purge_ocr_leftovers"),
+        "failed_originals": (contracts_service, "purge_failed_originals"),
         "expire": (contracts_service, "expire_contracts"),
         "purge": (contracts_service, "purge_all_canceling_contracts"),
         "users": (users_service, "purge_pending_users"),
@@ -52,7 +67,10 @@ def steps(monkeypatch):
     defaults = {
         "logins": (3, 2),
         "diagnoses": 4,
+        "stuck": 6,
         "unidentified_ocr": 1,
+        "ocr_leftovers": (7, 8),
+        "failed_originals": 9,
         "expire": 5,
         "purge": 0,
         "users": (2, 1),
@@ -62,8 +80,8 @@ def steps(monkeypatch):
     return calls, fake
 
 
-def run_all():
-    return asyncio.run(cleanup.run_cleanup(session_factory(), STORE, NOW, RETENTION))
+def run_all(ocr=OCR):
+    return asyncio.run(cleanup.run_cleanup(session_factory(), STORE, NOW, RETENTION, ocr))
 
 
 def test_runs_every_step_in_order_and_reports_counts(steps):
@@ -71,16 +89,20 @@ def test_runs_every_step_in_order_and_reports_counts(steps):
 
     report = run_all()
 
-    # 결과 ID 없는 OCR 행을 먼저 닫아야 같은 실행에서 그 계약을 지울 수 있다.
-    assert calls == ["logins", "diagnoses", "unidentified_ocr", "expire", "purge", "users"]
+    # 멈춘 계약을 먼저 실패로 바꾸고 OCR을 닫거나 지워야 같은 실행에서 원본과 계약을 지울 수 있다.
+    assert calls == ORDER
     assert report.failed == []
     assert report.counts == {
         "sessions_deleted": 3,
         "login_attempts_deleted": 2,
         "diagnoses_deleted": 4,
+        "contracts_failed_stuck": 6,
         "ocr_without_id_closed": 1,
+        "ocr_leftovers_deleted": 7,
+        "ocr_leftovers_remaining": 8,
         "contracts_expired": 5,
         "contracts_remaining": 0,
+        "failed_originals_remaining": 9,
         "users_deleted": 2,
         "users_remaining": 1,
     }
@@ -93,7 +115,7 @@ def test_a_failing_step_does_not_stop_the_next_ones(steps, caplog):
 
     report = run_all()
 
-    assert calls == ["logins", "diagnoses", "unidentified_ocr", "expire", "purge", "users"]
+    assert calls == ORDER
     assert report.failed == ["diagnoses"]
     assert "diagnoses_deleted" not in report.counts
     assert report.counts["users_deleted"] == 2
@@ -116,6 +138,53 @@ def test_retention_defaults_to_the_setting(steps, monkeypatch):
     asyncio.run(cleanup.run_cleanup(session_factory(), STORE, NOW, timedelta(days=2)))
 
     assert [(s, r) for s, _, r in seen] == [(STORE, timedelta(days=9)), (STORE, timedelta(days=2))]
+
+
+def test_ocr_step_is_skipped_without_an_ocr_client(steps):
+    calls, _ = steps
+
+    report = run_all(ocr=None)
+
+    assert "ocr_leftovers" not in calls
+    assert report.failed == []
+    assert report.counts["ocr_leftovers_skipped"] == 1
+    assert "ocr_leftovers_deleted" not in report.counts
+    # 나머지 단계는 그대로 실행한다.
+    assert calls == [name for name in ORDER if name != "ocr_leftovers"]
+
+
+def test_ocr_client_and_store_are_passed_to_the_steps(monkeypatch):
+    seen = []
+
+    async def leftovers(db, ocr, now):
+        seen.append(("ocr", ocr, now))
+        return 0, 0
+
+    async def originals(db, store, now):
+        seen.append(("store", store, now))
+        return 0
+
+    monkeypatch.setattr(contracts_service, "purge_ocr_leftovers", leftovers)
+    monkeypatch.setattr(contracts_service, "purge_failed_originals", originals)
+    zeros = [
+        (auth_service, "purge_expired_logins", (0, 0)),
+        (diagnoses_service, "purge_diagnoses", 0),
+        (contracts_service, "fail_stuck_contracts", 0),
+        (contracts_service, "close_unidentified_ocr", 0),
+        (contracts_service, "expire_contracts", 0),
+        (contracts_service, "purge_all_canceling_contracts", 0),
+        (users_service, "purge_pending_users", (0, 0)),
+    ]
+    for module, name, result in zeros:
+
+        async def zero(db, *args, result=result):
+            return result
+
+        monkeypatch.setattr(module, name, zero)
+
+    run_all()
+
+    assert seen == [("ocr", OCR, NOW), ("store", STORE, NOW)]
 
 
 @pytest.mark.parametrize(("failed", "code"), [([], 0), (["users"], 1)])
