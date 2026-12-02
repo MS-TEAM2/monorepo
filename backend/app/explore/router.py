@@ -45,11 +45,14 @@ async def resolve_region(lat: Latitude, lng: Longitude, db: DbSession) -> Region
 @router.get(
     "/stores",
     response_model=StoreListResponse,
-    responses=error_responses(400, 422, 429, 503),
+    responses=error_responses(400, 404, 422, 429, 503),
     summary="주변 매장 조회 (A05)",
     description=(
-        "영업 중이고 업종이 매핑됐으며 좌표가 있는 매장만 가까운 순(같으면 ID 순)으로 준다. "
-        "중심이 서울 밖이면 400 `out_of_service_area`, 결과가 없으면 200과 빈 배열이다."
+        "영업 중이고 업종이 매핑됐으며 좌표가 있는 매장과, 최근 1년 안에 폐업한 같은 조건의 매장을 "
+        "가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 "
+        "`closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `dong_code`가 있으면 `radius`를 "
+        "무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, "
+        "없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다."
     ),
 )
 async def list_stores(
@@ -60,9 +63,18 @@ async def list_stores(
     category: Annotated[
         list[str] | None, Query(description="업종 ID. 여러 번 보낸다. 없으면 외식 9종 전체")
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=1000, description="이 API만 기본·최대 1000")] = 1000,
+    limit: Annotated[
+        int, Query(ge=1, le=1000, description="이 API만 기본·최대 1000. 영업 중 매장에만 적용")
+    ] = 1000,
+    dong_code: Annotated[
+        str | None,
+        Query(
+            pattern=r"^\d{8}$",
+            description="행정동 코드. 있으면 radius 대신 그 행정동 경계 안을 조회한다",
+        ),
+    ] = None,
 ) -> StoreListResponse:
-    return await service.list_stores(db, lat, lng, int(radius), category, limit)
+    return await service.list_stores(db, lat, lng, int(radius), category, limit, dong_code)
 
 
 @router.get(

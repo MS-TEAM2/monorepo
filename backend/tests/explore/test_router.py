@@ -1,6 +1,7 @@
 """상권 탐색 API 명세(A03–A05, A07)와 라우트의 동작. 실제 쿼리는 test_service_db.py에서 확인한다."""
 
 import uuid
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +15,9 @@ from app.explore.schemas import (
     AreaSummaryResponse,
     CategoryItem,
     CategoryListResponse,
+    CountValue,
     RegionResolveResponse,
+    StoreItem,
     StoreListResponse,
 )
 from app.main import app
@@ -56,7 +59,7 @@ def is_nullable(schema: dict) -> bool:
     [
         (CATEGORIES, {"200", "429", "503"}),
         (RESOLVE, {"200", "422", "429", "503"}),
-        (STORES, {"200", "400", "422", "429", "503"}),
+        (STORES, {"200", "400", "404", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_without_login(url, statuses):
@@ -77,12 +80,30 @@ def test_spec_lists_status_codes_without_login(url, statuses):
         ("CategoryCount", {"category_id", "count"}, set()),
         (
             "StoreItem",
-            {"id", "name", "category_id", "licensed_year", "lat", "lng", "distance_m"},
-            {"name", "licensed_year"},
+            {
+                "id",
+                "name",
+                "category_id",
+                "licensed_year",
+                "lat",
+                "lng",
+                "distance_m",
+                "status",
+                "closed_on",
+            },
+            {"name", "licensed_year", "closed_on"},
         ),
         (
             "StoreListResponse",
-            {"total", "returned", "truncated", "category_counts", "base_date", "items"},
+            {
+                "total",
+                "returned",
+                "truncated",
+                "category_counts",
+                "closed_1y",
+                "base_date",
+                "items",
+            },
             {"base_date"},
         ),
     ],
@@ -110,13 +131,16 @@ def test_store_filter_parameters():
     radius = found["radius"]["schema"]
     radius = app.openapi()["components"]["schemas"][radius["$ref"].split("/")[-1]] | radius
 
-    assert set(found) == {"lat", "lng", "radius", "category", "limit"}
+    assert set(found) == {"lat", "lng", "radius", "category", "limit", "dong_code"}
     assert radius["enum"] == [150, 300, 500, 1000]
     assert radius["default"] == 500
     assert found["category"]["required"] is False
     assert {"type": "array", "items": {"type": "string"}} in found["category"]["schema"]["anyOf"]
     limit = found["limit"]["schema"]
     assert (limit["minimum"], limit["maximum"], limit["default"]) == (1, 1000, 1000)
+    dong = found["dong_code"]
+    assert dong["required"] is False
+    assert {"type": "string", "pattern": r"^\d{8}$"} in dong["schema"]["anyOf"]
 
 
 @pytest.mark.parametrize(
@@ -488,25 +512,32 @@ def test_resolve_rejects_invalid_location_without_querying(db_client):
 # A05: service를 바꿔 끼워 쿼리 값이 그대로 넘어가고 오류가 명세대로 나오는지 본다.
 
 EMPTY_STORES = StoreListResponse(
-    total=0, returned=0, truncated=False, category_counts=[], base_date=None, items=[]
+    total=0,
+    returned=0,
+    truncated=False,
+    category_counts=[],
+    closed_1y=CountValue(status="unavailable", count=None, display="자료 없음"),
+    base_date=None,
+    items=[],
 )
 
 
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        (HERE, (37.5665, 126.978, 500, None, 1000)),
+        (HERE, (37.5665, 126.978, 500, None, 1000, None)),
         (
             f"{HERE}&radius=150&category=cafe&category=korean&limit=10",
-            (37.5665, 126.978, 150, ["cafe", "korean"], 10),
+            (37.5665, 126.978, 150, ["cafe", "korean"], 10, None),
         ),
+        (f"{HERE}&dong_code=11110515", (37.5665, 126.978, 500, None, 1000, "11110515")),
     ],
 )
 def test_stores_passes_query_to_service(db_client, monkeypatch, query, expected):
     calls = []
 
-    async def fake(db, lat, lng, radius, categories, limit):
-        calls.append((lat, lng, radius, categories, limit))
+    async def fake(db, lat, lng, radius, categories, limit, dong_code):
+        calls.append((lat, lng, radius, categories, limit, dong_code))
         return EMPTY_STORES
 
     monkeypatch.setattr(service, "list_stores", fake)
@@ -522,6 +553,7 @@ def test_stores_passes_query_to_service(db_client, monkeypatch, query, expected)
     "error",
     [
         AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다"),
+        AppError(404, "not_found", "행정동을 찾을 수 없습니다"),
         AppError(422, "validation_error", "지원하지 않는 업종이 있습니다"),
     ],
 )
@@ -535,3 +567,42 @@ def test_stores_errors_follow_spec(db_client, monkeypatch, error):
 
     assert response.status_code == error.status
     assert response.json() == {"detail": error.detail, "code": error.code}
+
+
+@pytest.mark.parametrize("dong_code", ["1111051", "111105150", "abcdefgh", ""])
+def test_stores_rejects_malformed_dong_code_without_querying(db_client, dong_code):
+    # FakeSession에는 execute가 없어 쿼리를 보내면 500이 난다. 422면 쿼리 전에 막힌 것이다.
+    response = db_client.get(f"{STORES}?{HERE}&dong_code={dong_code}")
+
+    assert response.status_code == 422
+
+
+def test_stores_response_has_closed_fields(db_client, monkeypatch):
+    item = StoreItem(
+        id="general:X",
+        name=None,
+        category_id="cafe",
+        licensed_year=None,
+        lat=37.5,
+        lng=126.9,
+        distance_m=10,
+        status="closed",
+        closed_on=date(2026, 8, 20),
+    )
+    body = EMPTY_STORES.model_copy(
+        update={
+            "items": [item],
+            "closed_1y": CountValue(status="exact", count=6, display="6"),
+        }
+    )
+
+    async def fake(*args):
+        return body
+
+    monkeypatch.setattr(service, "list_stores", fake)
+
+    data = db_client.get(f"{STORES}?{HERE}").json()
+
+    assert data["closed_1y"] == {"status": "exact", "count": 6, "display": "6"}
+    assert data["items"][0]["status"] == "closed"
+    assert data["items"][0]["closed_on"] == "2026-08-20"

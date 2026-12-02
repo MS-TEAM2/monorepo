@@ -114,6 +114,23 @@ def _within_radius(lat: float, lng: float, radius: int):
     return conditions, func.ST_Distance(location, center)
 
 
+def _within_dong(lat: float, lng: float, dong_code: str):
+    """좌표가 있고 그 행정동 경계 안인 매장 조건과 거리 식. 거리 기준은 반경 조회와 같다."""
+    center = cast(_point(lat, lng), Geography())
+    boundary = select(Region.boundary).where(Region.dong_code == dong_code).scalar_subquery()
+    conditions = (Store.location.is_not(None), func.ST_Covers(boundary, Store.location))
+    return conditions, func.ST_Distance(cast(Store.location, Geography()), center)
+
+
+async def _require_active_dong(db: AsyncSession, dong_code: str) -> None:
+    """현재 경계인 행정동이 아니면 404."""
+    found = await db.execute(
+        select(Region.dong_code).where(Region.dong_code == dong_code, Region.is_active)
+    )
+    if found.first() is None:
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
+
+
 async def requested_categories(db: AsyncSession, requested: list[str] | None) -> list[str]:
     """요청한 업종을 순서대로 중복 없이. 없으면 사용 중인 업종 전체. 모르는 업종은 422."""
     active = list(
@@ -201,6 +218,39 @@ async def licenses_near(
     return [dict(row) for row in rows.mappings().all()]
 
 
+# 폐업 매장은 영업 중 매장과 달리 `limit`이 없다. 지도에 한꺼번에 그릴 수 있는 수로 막는다.
+MAX_CLOSED_ITEMS = 500
+
+
+def _store_columns(distance):
+    return (
+        Store.source,
+        Store.management_no,
+        Store.name,
+        Store.category_id,
+        cast(extract("year", Store.licensed_on), Integer).label("licensed_year"),
+        func.ST_Y(Store.location).label("lat"),
+        func.ST_X(Store.location).label("lng"),
+        # double의 round는 동률 처리가 플랫폼마다 달라 numeric으로 바꿔 반올림한다.
+        cast(func.round(cast(distance, Numeric)), Integer).label("distance_m"),
+        Store.closed_on,
+    )
+
+
+def _store_item(row, status: str) -> StoreItem:
+    return StoreItem(
+        id=f"{row.source}:{row.management_no}",
+        name=row.name,
+        category_id=row.category_id,
+        licensed_year=row.licensed_year,
+        lat=row.lat,
+        lng=row.lng,
+        distance_m=row.distance_m,
+        status=status,
+        closed_on=row.closed_on if status == "closed" else None,
+    )
+
+
 async def list_stores(
     db: AsyncSession,
     lat: float,
@@ -208,18 +258,26 @@ async def list_stores(
     radius: int,
     categories: list[str] | None,
     limit: int,
+    dong_code: str | None = None,
 ) -> StoreListResponse:
-    """A05. 영업 중이고 업종이 매핑됐으며 좌표가 있는 반경 안 매장을 가까운 순으로 준다.
+    """A05. 영업 중 매장과 최근 1년 폐업 매장을 가까운 순으로 준다.
 
-    `total`과 `category_counts`는 `limit`으로 자르기 전 전체 기준이다.
+    범위는 `dong_code`가 있으면 그 행정동 경계 안, 없으면 반경 안이다. 둘 다 업종이 매핑되고
+    좌표가 있는 매장만 본다. `total`과 `category_counts`는 영업 중 매장의 `limit`으로 자르기 전
+    기준이다. 폐업은 `base_date`를 포함해 거슬러 1년 안에 폐업한 매장이며, 5건 미만이면 값과
+    목록을 모두 숨긴다.
     """
     if await find_region(db, lat, lng) is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
 
     try:
+        if dong_code is not None:
+            await _require_active_dong(db, dong_code)
+            in_area, distance = _within_dong(lat, lng, dong_code)
+        else:
+            in_area, distance = _within_radius(lat, lng, radius)
         requested = await requested_categories(db, categories)
-        in_radius, distance = _within_radius(lat, lng, radius)
-        conditions = (Store.status == "open", Store.category_id.in_(requested), *in_radius)
+        conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
 
         counted = dict(
             (
@@ -232,38 +290,40 @@ async def list_stores(
         )
         rows = (
             await db.execute(
-                select(
-                    Store.source,
-                    Store.management_no,
-                    Store.name,
-                    Store.category_id,
-                    cast(extract("year", Store.licensed_on), Integer).label("licensed_year"),
-                    func.ST_Y(Store.location).label("lat"),
-                    func.ST_X(Store.location).label("lng"),
-                    # double의 round는 동률 처리가 플랫폼마다 달라 numeric으로 바꿔 반올림한다.
-                    cast(func.round(cast(distance, Numeric)), Integer).label("distance_m"),
-                )
+                select(*_store_columns(distance))
                 .where(*conditions)
                 .order_by(distance, Store.source, Store.management_no)
                 .limit(limit)
             )
         ).all()
         base_date = await _stores_base_date(db, requested)
+
+        closed_rows = []
+        closed_count = 0
+        if base_date is not None:
+            closed_conditions = (
+                Store.status == "closed",
+                Store.category_id.in_(requested),
+                Store.closed_on > one_year_before(base_date),
+                Store.closed_on <= base_date,
+                *in_area,
+            )
+            closed_count = (
+                await db.execute(select(func.count()).where(*closed_conditions))
+            ).scalar_one()
+            if closed_count >= MIN_EXACT_COUNT:
+                closed_rows = (
+                    await db.execute(
+                        select(*_store_columns(distance))
+                        .where(*closed_conditions)
+                        .order_by(distance, Store.source, Store.management_no)
+                        .limit(MAX_CLOSED_ITEMS)
+                    )
+                ).all()
     except SQLAlchemyError:
         raise _database_error() from None
 
-    items = [
-        StoreItem(
-            id=f"{row.source}:{row.management_no}",
-            name=row.name,
-            category_id=row.category_id,
-            licensed_year=row.licensed_year,
-            lat=row.lat,
-            lng=row.lng,
-            distance_m=row.distance_m,
-        )
-        for row in rows
-    ]
+    items = [_store_item(row, "open") for row in rows]
     total = sum(counted.values())
     return StoreListResponse(
         total=total,
@@ -273,8 +333,9 @@ async def list_stores(
             CategoryCount(category_id=category_id, count=counted.get(category_id, 0))
             for category_id in requested
         ],
+        closed_1y=count_value(closed_count, base_date),
         base_date=base_date,
-        items=items,
+        items=[*items, *(_store_item(row, "closed") for row in closed_rows)],
     )
 
 
