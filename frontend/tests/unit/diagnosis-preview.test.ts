@@ -12,7 +12,6 @@ function renderReport(preview: boolean): string {
       preview,
       neighborhood: data.neighborhood,
       category: data.category,
-      radiusM: data.radiusM,
       report: data.report,
       areaProvided: true,
       formState: data.form,
