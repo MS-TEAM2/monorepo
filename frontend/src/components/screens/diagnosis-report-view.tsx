@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
+import { useAppInfo } from "@/hooks/use-app-info";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
@@ -67,6 +68,7 @@ export function DiagnosisReportView({
   const { profit } = report;
   const year1 = firstYearRow(report.survival);
   const conclusion = buildConclusion({ areaProvided, report });
+  const inApp = useAppInfo() !== null;
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
@@ -157,32 +159,52 @@ export function DiagnosisReportView({
           <p className="mt-1 text-sm text-ink-600">
             관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
           </p>
-          {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
-              휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓고,
-              주요 행동인 계약서 검토를 엄지가 닿는 아래쪽에 둔다 (SCRUM-253) */}
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={onGoGuide}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
-            >
-              <ClipboardCheck className="size-4" aria-hidden="true" />
-              체크리스트
-            </button>
-            <button
-              type="button"
-              onClick={onGoContract}
-              className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
-            >
-              <FileText className="size-4" aria-hidden="true" />
-              임대차 계약서 검토하기
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </button>
-          </div>
+          <ContractCtaButtons inApp={inApp} onGoGuide={onGoGuide} onGoContract={onGoContract} />
         </section>
       )}
     </div>
   );
+}
+
+/**
+ * 계약서 안내의 버튼 줄. 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
+ * 휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓는다 (SCRUM-253).
+ * 앱에서는 체크리스트가 먼저 눈에 띄어 그쪽을 누르게 되므로, 주요 행동인 계약서 검토를 맨 위에 둔다.
+ * 화면 읽기 순서도 같게 하려고 CSS order 가 아니라 요소 순서를 바꾼다. 웹은 그대로다.
+ */
+export function ContractCtaButtons({
+  inApp,
+  onGoGuide,
+  onGoContract,
+}: {
+  inApp: boolean;
+  onGoGuide: () => void;
+  onGoContract: () => void;
+}) {
+  const guide = (
+    <button
+      key="guide"
+      type="button"
+      onClick={onGoGuide}
+      className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
+    >
+      <ClipboardCheck className="size-4" aria-hidden="true" />
+      체크리스트
+    </button>
+  );
+  const contract = (
+    <button
+      key="contract"
+      type="button"
+      onClick={onGoContract}
+      className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
+    >
+      <FileText className="size-4" aria-hidden="true" />
+      임대차 계약서 검토하기
+      <ArrowRight className="size-4" aria-hidden="true" />
+    </button>
+  );
+  return <div className="mt-4 flex flex-col gap-2 sm:flex-row">{inApp ? [contract, guide] : [guide, contract]}</div>;
 }
 
 const SURVIVAL_STATUS_LABEL: Record<SurvivalView["status"], string> = {
@@ -477,7 +499,8 @@ function LossSection({
   }
 
   return (
-    <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+    // 좁은 폰은 카드와 접기 영역의 여백이 겹쳐 입력 칸이 좁아지므로 안쪽 여백을 줄인다. 넓은 화면은 그대로
+    <section className="space-y-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="space-y-0.5">
         <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
         <p className="text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
@@ -503,11 +526,12 @@ function LossSection({
       </p>
 
       <details className="group rounded-2xl border border-border bg-secondary">
-        <summary className="flex min-h-11 cursor-pointer items-center justify-between px-4 text-sm font-bold text-ink-700">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between px-3 text-sm font-bold text-ink-700 sm:px-4">
           그만두는 조건 바꿔 보기
           <ChevronDown className="size-4 text-ink-400 transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
-        <div className="grid gap-4 px-4 pb-4">
+        {/* grid-cols-1(minmax(0,1fr)): 칸의 최소 폭 때문에 열이 카드보다 넓어지지 않게 한다 */}
+        <div className="grid grid-cols-1 gap-4 px-3 pb-4 sm:px-4">
           <NumberField
             label="그만두는 시점"
             unit="개월 차"
