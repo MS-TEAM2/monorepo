@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "AX Service",
+    "name": "전지적 창업시점",
     "slug": "ax-service",
     "scheme": "axservice",
     "version": "0.1.0",
@@ -23,7 +23,7 @@
     "android": {
       "package": "com.axteam.service",
       "adaptiveIcon": {
-        "backgroundColor": "#fbf9f7",
+        "backgroundColor": "#db4e45",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -51,6 +51,12 @@
           "barcodeScannerEnabled": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1de8d029-b14d-457e-ae60-5411117bf60a"
+      }
+    },
+    "owner": "cjt3591"
   }
 }
