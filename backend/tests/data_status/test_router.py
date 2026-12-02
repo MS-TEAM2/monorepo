@@ -216,6 +216,7 @@ def test_returns_all_datasets_before_any_collection(client, use_db):
 
 
 def test_failed_run_keeps_last_success_base_date(client, use_db, monkeypatch):
+    monkeypatch.setattr(service.settings, "survival_location_history", True)
     monkeypatch.setattr(service, "datetime", FrozenDatetime)
     success_at = datetime(2026, 11, 25, 0, 30, tzinfo=UTC)
     use_db(
@@ -275,6 +276,29 @@ class FrozenDatetime(datetime):
     @classmethod
     def now(cls, tz=None):
         return NOW.astimezone(tz)
+
+
+@pytest.mark.parametrize(
+    ("history", "method", "shown"),
+    [
+        (False, "logistic", False),
+        (False, "lightgbm", False),
+        (False, "km_baseline", True),
+        (True, "logistic", True),
+    ],
+)
+def test_model_that_is_not_used_is_hidden(client, use_db, monkeypatch, history, method, shown):
+    """자리 이력을 끄면 1년도 기준선이라, 이력을 쓰는 모델의 지표를 내보내지 않는다 (SCRUM-272)."""
+    monkeypatch.setattr(service.settings, "survival_location_history", history)
+    row = SimpleNamespace(
+        name="v1", method=method, data_until=date(2026, 11, 22), metrics={"auc": 0.7}
+    )
+    use_db([], [], [], row)
+
+    response = client.get(URL)
+
+    assert response.status_code == 200
+    assert (response.json()["model"] is not None) is shown
 
 
 def test_today_is_seoul_date():

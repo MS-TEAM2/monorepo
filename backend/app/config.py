@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # 생존 진단 모델(A09). 파일이 없으면 확률 없이 손익만 준다.
     # `model_versions`에 해시가 등록된 파일만 읽는다. 배포 이미지의 경로는 Dockerfile이 정한다.
     survival_model_path: Path = REPO_ROOT / "ai" / "artifacts" / "survival.joblib"
+    # 1년 모델의 자리 이력(입력 좌표 2m 안의 매장)을 쓸지. 끄면 12·24·36개월이 모두 업종 기준선이고
+    # A24는 이력을 쓰는 모델을 보여 주지 않는다. 화면이 보내는 좌표를 확인한 뒤에 켠다
+    # (켜는 조건은 specs/survival-diagnosis/handoff.md).
+    survival_location_history: bool = False
     cors_origins: list[str] = ["http://localhost:3000"]
     # 휴대폰 앱에서 PC의 개발 서버(192.168.x.x:3000)를 열 때만 쓴다. 배포 환경에는 넣지 않는다.
     cors_origin_regex: str | None = None

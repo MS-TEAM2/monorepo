@@ -380,8 +380,9 @@ def cleaned(name: str, rows: list[dict]):
 
 
 @pytest.fixture
-def licenses(database_url):
+def licenses(database_url, monkeypatch):
     """가짜 원천을 실제 적재 코드로 DB에 넣고, 같은 매장 표를 돌려준다."""
+    monkeypatch.setattr(service.settings, "survival_location_history", True)
     as_of = seoul_today(datetime.now(UTC))
 
     def load(*names: str) -> pd.DataFrame:

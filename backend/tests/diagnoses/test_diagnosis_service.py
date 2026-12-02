@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from ai_core.survival.contract import LocationHistory, SurvivalQuery, SurvivalResult
 from ai_core.survival.examples import EXAMPLE_INSUFFICIENT_DATA, EXAMPLE_SURVIVAL_RESULT
 from app.auth import service as auth_service
+from app.config import Settings
 from app.deps import LoginUser, get_db, get_login_user
 from app.diagnoses import service
 from app.diagnoses.dependencies import get_survival_model
@@ -196,6 +197,11 @@ def licenses(monkeypatch):
     return data
 
 
+@pytest.fixture
+def history_enabled(monkeypatch):
+    monkeypatch.setattr(service.settings, "survival_location_history", True)
+
+
 def create(client, **changes):
     return client.post(LIST, json={**BODY, **changes}, headers=AUTH)
 
@@ -249,7 +255,27 @@ def test_baseline_mode_saves_diagnosis_with_initial_simulation(client):
     assert initial.inputs == {"costs": COSTS, "exit": None, "applied_terms": []}
 
 
-def test_model_input_has_no_costs_and_has_location_history(client, licenses):
+def test_location_history_is_off_by_default():
+    assert Settings.model_fields["survival_location_history"].default is False
+
+
+def test_history_off_reads_no_stores_and_passes_no_history(client, licenses, monkeypatch):
+    """꺼져 있으면 모델과 면적이 있어도 좌표 주변 매장을 읽지 않는다 (SCRUM-272)."""
+    monkeypatch.setattr(service.settings, "survival_location_history", False)
+    model = FixedModel(BASELINE_RESULT)
+    db = setup(model, None)
+
+    response = create(client)
+
+    assert response.status_code == 201
+    [query] = model.queries
+    assert (query.area_sqm, query.location_history) == (33.0, None)
+    assert licenses["calls"] == []
+    assert response.json()["data_basis"]["stores"] is None
+    assert db.added[0].data_basis["stores"] is None
+
+
+def test_model_input_has_no_costs_and_has_location_history(client, licenses, history_enabled):
     model = FixedModel(BASELINE_RESULT)
     setup(model, None)
 
@@ -266,14 +292,14 @@ def test_model_input_has_no_costs_and_has_location_history(client, licenses):
 
 
 @pytest.mark.parametrize(("model", "area"), [(None, 33.0), (FixedModel(BASELINE_RESULT), None)])
-def test_stores_are_not_read_without_model_or_area(client, licenses, model, area):
+def test_stores_are_not_read_without_model_or_area(client, licenses, history_enabled, model, area):
     setup(model, None)
 
     assert create(client, area_sqm=area).status_code == 201
     assert licenses["calls"] == []
 
 
-def test_no_history_when_a_license_source_never_succeeded(client, licenses):
+def test_no_history_when_a_license_source_never_succeeded(client, licenses, history_enabled):
     licenses["base_date"] = None
     model = FixedModel(BASELINE_RESULT)
     setup(model, None)
@@ -289,7 +315,7 @@ def test_no_history_when_a_license_source_never_succeeded(client, licenses):
     ("result", "stores"),
     [(EXAMPLE_SURVIVAL_RESULT, "2026-11-06"), (BASELINE_RESULT, None)],
 )
-def test_stores_basis_only_when_history_is_used(client, result, stores):
+def test_stores_basis_only_when_history_is_used(client, history_enabled, result, stores):
     db = setup(FixedModel(result), None)
 
     response = create(client)
