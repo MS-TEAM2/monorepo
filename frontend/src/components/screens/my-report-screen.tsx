@@ -26,7 +26,6 @@ import { PRIVACY_NOTES } from "@/lib/data-status";
 import { resetCoach } from "@/lib/coach-marks";
 import { MORE_NAV_ITEMS } from "@/lib/navigation";
 import { CATEGORIES } from "@/lib/mock/startup/data";
-import { clearMyReports } from "@/lib/my-report";
 import { daysLeft, formatRecordTime, MY_REPORT_PATHS, previewRecords } from "@/lib/my-report-view";
 import { ALL_PAGE_SIZE, isFirstLoad, MY_PAGE_FETCH_LIMIT, recordCountLabel, type RecordPage } from "@/lib/record-pages";
 import { reportHref } from "@/lib/routes";
@@ -466,7 +465,6 @@ export function MyReportScreen() {
             diagnosisRecords.reload();
             contractRecords.reload();
           }}
-          onClearRecords={clearMyReports}
         />
       </div>
     </PageShell>

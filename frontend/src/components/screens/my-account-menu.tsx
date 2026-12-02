@@ -111,12 +111,9 @@ type Result =
  */
 export function MyAccountMenu({
   onCleared,
-  onClearRecords,
 }: {
   /** 로그아웃·삭제·탈퇴 뒤 이 브라우저의 화면 상태(진단 입력·계약서 단계)를 비운다 */
   onCleared: () => void;
-  /** 삭제·탈퇴를 접수한 뒤 이 브라우저에 남은 기록을 지운다 */
-  onClearRecords: () => void;
 }) {
   const session = useSessionStatus();
   const [busy, setBusy] = useState<"logout" | "delete" | "withdraw" | null>(null);
@@ -140,13 +137,11 @@ export function MyAccountMenu({
       if (action === "delete") {
         const outcome = await deleteMyData();
         onCleared();
-        onClearRecords();
         setResult({ kind: "deleted", outcome });
         notify.success(outcome === "deleting" ? "데이터 삭제를 요청했어요" : "데이터를 삭제했어요");
       } else {
         const outcome = await withdraw();
         onCleared();
-        onClearRecords();
         setResult({ kind: "withdrawn", outcome });
         notify.success("회원 탈퇴를 마쳤어요");
       }

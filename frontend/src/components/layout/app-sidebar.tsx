@@ -3,7 +3,7 @@
 import { CircleHelp, History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useCoachPage } from "@/components/coach/coach-help";
@@ -12,22 +12,20 @@ import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { useLogout } from "@/components/layout/header-account";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { Mascot } from "@/components/mascot";
-import { useStartup } from "@/components/screens/startup-provider";
+import { useRecordPages } from "@/components/screens/use-my-records";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { listContracts } from "@/lib/api/contracts";
+import { listDiagnoses } from "@/lib/api/diagnoses";
+import { usesMock } from "@/lib/api/mock";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
-import {
-  contractSnapshotFor,
-  diagnosisSnapshotFor,
-  parseMyReports,
-  readMyReportsRaw,
-  sampleReports,
-  subscribeMyReports,
-  type MyReports,
-} from "@/lib/my-report";
+import { contractRecordHref } from "@/lib/contract-records";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
+import { isFirstLoad } from "@/lib/record-pages";
 import { recentRecords, type RecordEntry } from "@/lib/record-search";
+import { reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
@@ -40,41 +38,94 @@ const MENU_ROW = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-l
 const ICON_BUTTON =
   "inline-flex size-11 items-center justify-center rounded-full text-ink-600 transition-colors hover:bg-primary-soft hover:text-primary";
 
-/** 이 브라우저의 분석기록 + 화면 시안용 예시 기록 (분석기록 화면과 같은 목록) */
-function useReports(): MyReports {
-  const [now] = useState(() => new Date());
-  const raw = useSyncExternalStore(
-    subscribeMyReports,
-    () => readMyReportsRaw(),
-    () => null,
-  );
-  return useMemo(() => {
-    const own = parseMyReports(raw, now);
-    const samples = sampleReports(now);
-    return {
-      diagnoses: [...own.diagnoses, ...samples.diagnoses],
-      contracts: [...own.contracts, ...samples.contracts],
-    };
-  }, [raw, now]);
+/** 사이드바 최근 기록 수. 진단·계약을 이만큼씩 받아 합친 뒤 최신 것부터 보여 준다 */
+const SIDEBAR_RECENT = 3;
+/** 예시 모드에서는 A10·A32 예시 응답이 보여서 표시를 붙인다 */
+const RECORDS_SAMPLE = usesMock("/api/v1/diagnoses") || usesMock("/api/v1/contracts");
+
+/** 기록을 누르면 마이페이지와 같이 연다: 진단은 결과 화면(A11), 계약은 계약서 화면의 기록 흐름 */
+export function recordHref(entry: RecordEntry): string {
+  return entry.kind === "diagnosis" ? reportHref(entry.id) : contractRecordHref(entry.item);
 }
 
-/** 기록을 누르면 분석기록 화면과 같은 방법으로 그 결과를 다시 연다 */
-function useOpenRecord(reports: MyReports) {
-  const { navigate } = useRequireLogin();
-  const { openDiagnosis, openContract } = useStartup();
-  return (entry: RecordEntry) => {
-    if (entry.kind === "diagnosis") {
-      const record = reports.diagnoses.find((d) => d.id === entry.id);
-      if (!record) return;
-      openDiagnosis(diagnosisSnapshotFor(record));
-      navigate(SCREEN_PATHS.report);
-      return;
-    }
-    const record = reports.contracts.find((c) => c.id === entry.id);
-    if (!record) return;
-    openContract(contractSnapshotFor(record, reports));
-    navigate(SCREEN_PATHS.contract);
-  };
+/**
+ * 사이드바의 최근 분석기록 (SCRUM-284). 서버 목록(A10·A32)을 진단·계약 3개씩 받아 합친다.
+ * 메뉴가 열려 있고 로그인했을 때만 그려지므로, 그때만 부른다.
+ */
+function SidebarRecords({ onOpen }: { onOpen: (entry: RecordEntry) => void }) {
+  const diagnoses = useRecordPages(listDiagnoses, SIDEBAR_RECENT);
+  const contracts = useRecordPages(listContracts, SIDEBAR_RECENT);
+  if (isFirstLoad(diagnoses) || isFirstLoad(contracts)) {
+    return <SidebarRecordsLoading />;
+  }
+  if (diagnoses.error || contracts.error) {
+    return (
+      <SidebarRecordsFailed
+        onRetry={() => {
+          if (diagnoses.error) diagnoses.retry();
+          if (contracts.error) contracts.retry();
+        }}
+      />
+    );
+  }
+  return (
+    <SidebarRecordList entries={recentRecords(diagnoses.items, contracts.items, SIDEBAR_RECENT)} onOpen={onOpen} />
+  );
+}
+
+export function SidebarRecordsLoading() {
+  return (
+    <div role="status" aria-label="분석기록을 불러오는 중" className="space-y-1 px-3 py-2">
+      {[0, 1, 2].map((key) => (
+        <Skeleton key={key} className="h-7 rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
+export function SidebarRecordsFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex items-center justify-between gap-2 px-3 py-1 text-sm text-ink-500">
+      <span>기록을 불러오지 못했어요.</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 font-bold text-primary hover:bg-primary-soft"
+      >
+        다시 시도
+      </button>
+    </div>
+  );
+}
+
+export function SidebarRecordList({
+  entries,
+  onOpen,
+  sample = RECORDS_SAMPLE,
+}: {
+  entries: RecordEntry[];
+  onOpen: (entry: RecordEntry) => void;
+  sample?: boolean;
+}) {
+  if (entries.length === 0) {
+    return <p className="px-3 py-2 text-sm text-ink-500">아직 분석기록이 없어요. 상권을 골라 진단해 보세요.</p>;
+  }
+  return (
+    <ul>
+      {entries.map((entry) => (
+        <li key={`${entry.kind}:${entry.id}`}>
+          <button
+            type="button"
+            onClick={() => onOpen(entry)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm text-foreground transition-colors hover:bg-secondary"
+          >
+            <span className="min-w-0 truncate">{entry.title}</span>
+            {sample && <SampleDataBadge className="shrink-0" />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /**
@@ -87,12 +138,9 @@ export function AppSidebar() {
   const session = useSessionStatus();
   const { prompt, navigate, openLogin } = useRequireLogin();
   const { busy, logout } = useLogout();
-  const reports = useReports();
-  const openRecord = useOpenRecord(reports);
   const [open, setOpen] = useState(false);
   // 사용법 안내가 있는 화면(지도·진단·계약서·체크리스트)에서만 메뉴에 `이 화면 사용법`을 보인다
   const coachPage = useCoachPage();
-  const recent = recentRecords(reports, 3);
   const loggedIn = session === "logged_in";
   const onMap = isNavActive(pathname, SCREEN_PATHS.map);
 
@@ -239,26 +287,15 @@ export function AppSidebar() {
                   <History className="size-5" aria-hidden="true" />
                 </button>
               </div>
-              {recent.length === 0 ? (
-                <p className="px-3 py-2 text-sm text-ink-500">아직 분석기록이 없어요. 상권을 골라 진단해 보세요.</p>
+              {loggedIn ? (
+                <SidebarRecords
+                  onOpen={(entry) => {
+                    setOpen(false);
+                    navigate(recordHref(entry));
+                  }}
+                />
               ) : (
-                <ul>
-                  {recent.map((entry) => (
-                    <li key={`${entry.kind}:${entry.id}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          openRecord(entry);
-                        }}
-                        className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm text-foreground transition-colors hover:bg-secondary"
-                      >
-                        <span className="min-w-0 truncate">{entry.title}</span>
-                        {entry.sample && <SampleDataBadge className="shrink-0" />}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <p className="px-3 py-2 text-sm text-ink-500">로그인하면 분석기록이 보여요.</p>
               )}
             </section>
           </div>

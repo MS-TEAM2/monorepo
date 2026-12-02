@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -16,12 +17,11 @@ import { ApiError } from "@/lib/api/errors";
 import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
 import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
 import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
+import { clearLegacyRecords } from "@/lib/legacy-records";
 import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
-import { recordContract, recordDiagnosis, type ContractSnapshot, type DiagnosisSnapshot } from "@/lib/my-report";
 import { locateInSample } from "@/lib/sample-location";
-import { getSessionStatus } from "@/lib/session";
 import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
   clearSelection as clearSavedSelection,
@@ -97,9 +97,8 @@ export type StartupState = {
   /**
    * `진단하기`: 진단 생성(A09)을 부르고 응답의 생존 추정으로 결과를 만든다 (SCRUM-125).
    * 실패하면 결과를 바꾸지 않고 ApiError 를 던진다. 화면은 입력 단계에서 다시 시도를 보여 준다.
-   * record: 로그인한 사용자의 진단을 분석기록에 남길지
    */
-  runDiagnosis: (options?: { record?: boolean }) => Promise<void>;
+  runDiagnosis: () => Promise<void>;
   /**
    * 지금 결과의 진단에 쓴 입력값(진단할 때 저장된 값). 결과 화면의 `입력값 보기`가 읽기만 한다 (SCRUM-247).
    * 결과 화면의 가정 계산(월세 슬라이더·중도 종료 조건)이나 입력 화면에서 바꾼 값은 반영하지 않는다. 진단 결과가 없으면 null
@@ -120,10 +119,6 @@ export type StartupState = {
   appliedContract: AppliedContract | null;
   setAppliedContract: (contract: AppliedContract | null) => void;
   resetAll: () => void;
-  /** 분석기록의 진단을 그때의 선택값·입력값으로 다시 계산해 연다. 기록을 새로 남기지 않는다 (SCRUM-208) */
-  openDiagnosis: (snapshot: DiagnosisSnapshot) => void;
-  /** 분석기록의 계약서 검토를 그때의 항목·반영값으로 결과 단계에서 연다. 기록을 새로 남기지 않는다 */
-  openContract: (snapshot: ContractSnapshot) => void;
   /** 새로 진단하기: 진단 입력값과 결과를 처음 상태로 돌린다. 지도에서 고른 동·업종·반경은 그대로 둔다 */
   startNewDiagnosis: () => void;
   /** 새 계약서 검토하기: 계약서 단계·항목·반영값을 처음 상태로 돌린다 */
@@ -131,9 +126,6 @@ export type StartupState = {
 };
 
 const StartupContext = createContext<StartupState | null>(null);
-
-const OLD_RECORD_REASON = "이 기록에는 진단 ID 가 없어 생존 결과를 다시 볼 수 없어요. 새로 진단해 주세요.";
-const LOAD_FAILED_REASON = "생존 결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.";
 
 const FIRST_NEIGHBORHOOD = NEIGHBORHOODS[0] as Neighborhood;
 const FIRST_CATEGORY = CATEGORIES[0] as Category;
@@ -334,6 +326,8 @@ export function selectionFromDiagnosis(
  * 실제 API가 연결되면 각 화면이 API 결과를 쓰도록 바꾼다.
  */
 export function StartupProvider({ children }: { children: ReactNode }) {
+  // 예전에 이 브라우저에 쌓던 분석기록을 한 번 지운다. 기록은 서버 목록(A10·A32)만 쓴다 (SCRUM-284)
+  useEffect(() => clearLegacyRecords(), []);
   // 선택값(동네·업종·반경·핀)은 이 탭의 sessionStorage 에도 둔다. 로그인하러 사이트를 떠났다 와도 되살린다
   // (Notion 기획서 2장). 정적 HTML 은 기본값으로 그리고 브라우저에서 저장값으로 맞춘다
   const savedRaw = useSyncExternalStore(
@@ -380,46 +374,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const buildCostParams = useCallback(
     (rentMan: number | null = null): CostParams => costParamsFrom(formState, rentMan),
     [formState],
-  );
-
-  /** 저장해 둔 진단 입력을 되살리고 결과를 계산한다. 동·업종을 찾지 못하면 지금 선택값으로 계산한다 */
-  const restoreDiagnosis = useCallback(
-    (snapshot: DiagnosisSnapshot) => {
-      const restored = selectionFrom(snapshot.selection) ?? selection;
-      setChosen(restored);
-      saveSelection(toSaved(restored));
-      setFormState(snapshot.form);
-      const id = snapshot.diagnosisId ?? null;
-      const request = ++restoreRequest.current;
-      setHeldDiagnosis(id ? holdDiagnosis(id, restored) : null);
-      setSavedRequest(null);
-      setDiagnosedForm(snapshot.form);
-      setInitialRentMan(snapshot.rentMan);
-      setSliderRentMan(snapshot.rentMan);
-      if (!id) {
-        // 진단 ID 가 없는 예전 기록은 생존 결과를 다시 볼 수 없다
-        setReport(buildReport(snapshot.form, snapshot.rentMan, { status: "unavailable", reason: OLD_RECORD_REASON }));
-        return;
-      }
-      setReport(buildReport(snapshot.form, snapshot.rentMan, { status: "loading" }));
-      // 생존 결과만 A11 로 불러온다. 손익은 그때의 입력값으로 이 기기에서 계산한다
-      getDiagnosis(id).then(
-        (detail) => {
-          if (request !== restoreRequest.current) return;
-          const survival = toSurvivalView(detail.survival, detail.factors);
-          setReport((previous) =>
-            previous ? { ...previous, survival, dataAsOf: detail.data_basis.stores } : previous,
-          );
-        },
-        () => {
-          if (request !== restoreRequest.current) return;
-          setReport((previous) =>
-            previous ? { ...previous, survival: { status: "unavailable", reason: LOAD_FAILED_REASON } } : previous,
-          );
-        },
-      );
-    },
-    [selection],
   );
 
   const value = useMemo<StartupState>(
@@ -485,7 +439,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         const survival = toSurvivalView(detail.survival, detail.factors);
         setReport(buildReport(form, rent, survival, detail.data_basis.stores));
       },
-      runDiagnosis: async (options) => {
+      runDiagnosis: async () => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
         const request = diagnosisRequest(selection, formState);
         // 저장된 진단과 위치·업종·면적·비용이 모두 같으면 새로 저장(A09)하지 않고 그 진단(A11)을 다시 연다 (SCRUM-247)
@@ -499,15 +453,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setDiagnosedForm(formState);
         setInitialRentMan(rent);
         setSliderRentMan(rent);
-        // 로그인한 사용자의 새 진단은 분석기록에 남긴다 (목록 A10 연결 전이라 이 브라우저에만, lib/my-report)
-        if (!reuseId && options?.record && getSessionStatus() === "logged_in") {
-          recordDiagnosis({
-            address: detail.address,
-            category_id: category.id,
-            dong_name: neighborhood.shortName,
-            snapshot: { selection: toSaved(selection), form: formState, rentMan: rent, diagnosisId: detail.id },
-          });
-        }
       },
       prepareReport: () => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
@@ -534,21 +479,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       contractDraft,
       setContractDraft,
       appliedContract,
-      setAppliedContract: (contract) => {
-        setAppliedContract(contract);
-        // 계약서 검토를 마쳐 손익에 반영하면 분석기록에 남긴다
-        if (contract && getSessionStatus() === "logged_in") {
-          recordContract("confirmed", {
-            // 이 상태에는 예시 계약서의 값만 담는다. 실제 계약(A16)은 이 브라우저에 저장하지 않는다
-            sample: true,
-            snapshot: {
-              fields: contractFields,
-              applied: contract,
-              diagnosis: { selection: toSaved(selection), form: formState, rentMan: initialRentMan },
-            },
-          });
-        }
-      },
+      setAppliedContract,
       resetAll: () => {
         restoreRequest.current += 1;
         setReport(null);
@@ -557,14 +488,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setContractFields([]);
         setContractDraft(null);
         setAppliedContract(null);
-      },
-      openDiagnosis: restoreDiagnosis,
-      openContract: (snapshot) => {
-        if (snapshot.diagnosis) restoreDiagnosis(snapshot.diagnosis);
-        setContractFields(snapshot.fields);
-        setContractDraft(null);
-        setAppliedContract(snapshot.applied);
-        setContractStage("result");
       },
       startNewDiagnosis: () => {
         restoreRequest.current += 1;
@@ -611,7 +534,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       contractDraft,
       appliedContract,
       selection,
-      restoreDiagnosis,
       savedRequest,
       diagnosedForm,
     ],
