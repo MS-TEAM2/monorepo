@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ai_core.contract.clause_judge import Judgments
 from ai_core.contract.extract import LlmClient, Term
 from ai_core.contract.law_review import AdditionalCheck, LawServices
 from ai_core.contract.ocr import OcrClient
@@ -40,6 +41,8 @@ from app.contracts.schemas import (
     ContractDiagnosisLinkRequest,
     ContractExit,
     ContractFinding,
+    ContractJudgment,
+    ContractJudgments,
     ContractLaw,
     ContractLawCheck,
     ContractLawCitation,
@@ -847,6 +850,17 @@ async def _law_check(db: AsyncSession, contract: models.Contract) -> ContractLaw
     )
 
 
+def _judgments(contract: models.Contract) -> ContractJudgments | None:
+    """특약별 판정. 실행하지 않은 계약은 None이다. 저장 형식은 테이블 정의서 11장을 따른다."""
+    saved = contract.judgments
+    if saved is None:
+        return None
+    return ContractJudgments(
+        status=saved["status"],
+        items=[ContractJudgment(**item) for item in saved["items"]],
+    )
+
+
 async def _application(db: AsyncSession, contract_id: uuid.UUID) -> ContractApplication | None:
     """가장 최근의 계약 반영 계산(A18). 저장 형식은 테이블 정의서 11장을 따른다."""
     simulation = (
@@ -884,6 +898,7 @@ async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetail
         terms=await _terms(db, contract.id) if analyzed else [],
         findings=await _findings(db, contract.id) if analyzed else [],
         law_check=await _law_check(db, contract) if analyzed else None,
+        judgments=_judgments(contract) if analyzed else None,
         # 비교에는 진단 입력이 들어 있어, 진단을 볼 수 없으면 삭제 전이라도 주지 않는다.
         application=None if diagnosis_id is None else await _application(db, contract.id),
         error_code=contract.error_code,
@@ -1431,6 +1446,40 @@ def _finding_rows(contract_id: uuid.UUID, findings: list[Finding]) -> list[dict[
     ]
 
 
+def _judgments_json(judgments: Judgments | None) -> dict[str, Any] | None:
+    """AI의 판정을 contracts.judgments 에 저장할 JSON으로. 판정을 실행하지 않았으면 None이다."""
+    if judgments is None:
+        return None
+    return {
+        "status": judgments.status,
+        "items": [
+            {
+                "id": str(uuid.uuid4()),
+                "page_no": item.page_no,
+                "line_no": item.line_no,
+                "evidence_text": item.evidence_text,
+                "verdict": item.verdict,
+                "rule_id": item.rule_id,
+                "severity": item.severity,
+                "reason": item.reason,
+                "check_points": list(item.check_points),
+                "question": item.question,
+                "laws": [
+                    {
+                        "law_name": law.law_name,
+                        "article_no": law.article_no,
+                        "title": law.title,
+                        "effective_on": law.effective_date,
+                        "source_url": law.source_url,
+                    }
+                    for law in item.laws
+                ],
+            }
+            for item in judgments.items
+        ],
+    }
+
+
 def _additional_check_rows(
     contract_id: uuid.UUID, items: tuple[AdditionalCheck, ...]
 ) -> list[dict[str, Any]]:
@@ -1472,6 +1521,7 @@ async def _finish(
         now = _now()
         status = "needs_review" if succeeded else "failed"
         law_check = analysis.law_check if succeeded else None
+        judgments = _judgments_json(analysis.judgments) if succeeded else None
         result = await db.execute(
             update(models.Contract)
             .where(models.Contract.id == contract_id, models.Contract.status == "processing")
@@ -1482,6 +1532,7 @@ async def _finish(
                 error_code=None if succeeded else analysis.error_code or "service_unavailable",
                 original_deleted_at=now if all_deleted else None,
                 law_check_status=None if law_check is None else law_check.status,
+                judgments=judgments,
                 updated_at=now,
             )
         )

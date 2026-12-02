@@ -147,6 +147,46 @@ class ContractLawCheck(BaseModel):
     items: list[ContractAdditionalCheck] = Field(description="failed면 빈 배열")
 
 
+JudgmentVerdict = Literal["ok", "check", "caution"]
+
+
+class ContractJudgmentLaw(BaseModel):
+    """판정의 근거 조문. 분석할 때 검색한 조문의 값이다. 규칙 주제의 조문만 담는다."""
+
+    law_name: str
+    article_no: str = Field(description="'10' 또는 '19의2' 형식")
+    title: str
+    effective_on: date
+    source_url: str
+
+
+class ContractJudgment(BaseModel):
+    """특약 한 줄의 판정. ok의 reason·question은 빈 문자열이고 check_points·laws는 빈 배열이다."""
+
+    id: UUID
+    page_no: int
+    evidence_text: str = Field(description="마스킹한 원문")
+    verdict: JudgmentVerdict = Field(
+        description="ok(괜찮음)는 위험 신호를 찾지 못했다는 뜻이며 문제가 없다는 보증이 아니다"
+    )
+    rule_id: str | None = Field(description="R01–R08이 찾은 줄만 값이 있고 나머지는 null")
+    severity: Literal["high", "medium", "low"] | None = Field(description="rule_id가 있을 때만")
+    reason: str = Field(description="규칙별·유형별 고정 문구")
+    check_points: list[str]
+    question: str = Field(description="중개사에게 물을 질문")
+    laws: list[ContractJudgmentLaw] = Field(
+        max_length=3,
+        description="규칙 주제의 조문. 검색 결과에 있던 조문이며 그 줄에 적용된다는 뜻은 아니다",
+    )
+
+
+class ContractJudgments(BaseModel):
+    """특약별 판정. failed는 법령 근거를 붙이지 못했다는 뜻이고 items에 R01–R08 판정은 있다."""
+
+    status: LawCheckStatus
+    items: list[ContractJudgment]
+
+
 # 아래 네 모델은 계약 반영(A18) 응답 형식이다. A16의 application이 같은 형식을 쓴다.
 class ContractProfitSnapshot(BaseModel):
     monthly_rent: int = Field(description="부가세를 뺀 공급가")
@@ -197,6 +237,9 @@ class ContractDetailResponse(BaseModel):
     findings: list[ContractFinding]
     law_check: ContractLawCheck | None = Field(
         description="법령 확인을 실행하지 않았거나 분석 전·실패면 null"
+    )
+    judgments: ContractJudgments | None = Field(
+        description="특약별 판정. 실행하지 않았거나 분석 전·실패면 null"
     )
     application: ContractApplication | None = Field(description="가장 최근 계약 반영 결과")
     error_code: ContractErrorCode | None

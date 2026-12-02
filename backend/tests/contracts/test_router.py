@@ -102,6 +102,7 @@ DETAIL_EXAMPLE = {
         }
     ],
     "law_check": None,
+    "judgments": None,
     "application": None,
     "error_code": None,
     "created_at": "2026-11-25T00:00:00Z",
@@ -358,13 +359,14 @@ def test_upload_is_documented_as_multipart():
                 "terms",
                 "findings",
                 "law_check",
+                "judgments",
                 "application",
                 "error_code",
                 "created_at",
                 "expires_at",
                 "notice",
             },
-            {"diagnosis_id", "step", "law_check", "application", "error_code"},
+            {"diagnosis_id", "step", "law_check", "judgments", "application", "error_code"},
         ),
         (
             "ContractTerm",
@@ -536,6 +538,66 @@ def test_law_check_example_fits_detail_response(law_check):
     model = contract_model("ContractDetailResponse").model_validate(example)
 
     assert model.model_dump(mode="json") == example
+
+
+# API 명세서 A16 `judgments` 예시 (SCRUM-268)
+JUDGMENT_LAW = {
+    "law_name": "예시 임대차법",
+    "article_no": "10의4",
+    "title": "예시 제목",
+    "effective_on": "2026-05-12",
+    "source_url": "https://law.example.test/10-4",
+}
+JUDGMENTS_EXAMPLE = {
+    "status": "ok",
+    "items": [
+        {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "page_no": 2,
+            "evidence_text": "임차인은 권리금을 주장하지 않는다",
+            "verdict": "caution",
+            "rule_id": "R05",
+            "severity": "high",
+            "reason": "나갈 때 권리금을 회수하기 어려울 수 있습니다.",
+            "check_points": ["권리금 포기·주선 금지 문구가 있는지"],
+            "question": "계약이 끝날 때 신규 임차인을 주선해 권리금을 받을 수 있나요?",
+            "laws": [JUDGMENT_LAW],
+        },
+        {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "page_no": 2,
+            "evidence_text": "갑은 신규 임차인과의 계약을 정당한 사유 없이 거절하지 않는다",
+            "verdict": "ok",
+            "rule_id": None,
+            "severity": None,
+            "reason": "",
+            "check_points": [],
+            "question": "",
+            "laws": [],
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "judgments",
+    [JUDGMENTS_EXAMPLE, {"status": "failed", "items": []}, {"status": "ok", "items": []}, None],
+    ids=["example", "failed", "no-items", "not-run"],
+)
+def test_judgments_example_fits_detail_response(judgments):
+    example = {**DETAIL_EXAMPLE, "judgments": judgments}
+
+    model = contract_model("ContractDetailResponse").model_validate(example)
+
+    assert model.model_dump(mode="json") == example
+
+
+def test_judgment_with_too_many_laws_or_unknown_verdict_is_rejected():
+    item = JUDGMENTS_EXAMPLE["items"][0]
+    for bad in ({**item, "laws": [JUDGMENT_LAW] * 4}, {**item, "verdict": "danger"}):
+        example = {**DETAIL_EXAMPLE, "judgments": {"status": "ok", "items": [bad]}}
+        with pytest.raises(ValidationError):
+            contract_model("ContractDetailResponse").model_validate(example)
 
 
 def test_additional_check_without_law_is_rejected():

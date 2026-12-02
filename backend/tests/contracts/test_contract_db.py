@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from ai_core.contract import extract, law_review
+from ai_core.contract import clause_judge, extract, law_review
 from ai_core.contract.extract_fake import FakeLlmClient
 from ai_core.contract.law_search import LawArticle, LawHit
 from ai_core.contract.law_search_fake import FakeEmbedder, FakeLawSearcher
@@ -1663,8 +1663,9 @@ LAW_LINES = (*LINES, "임대인은 언제든지 점포에 들어올 수 있다",
 
 
 def law_article(number: str) -> LawArticle:
+    # 규칙 주제(law_scope.csv)의 조문이어야 판정의 근거로 쓴다
     return LawArticle(
-        law_name="예시 임대차법",
+        law_name="상가건물 임대차보호법",
         article_no=number,
         title=f"예시 제목 {number}",
         text="예시 조문",
@@ -1675,11 +1676,11 @@ def law_article(number: str) -> LawArticle:
 
 
 def law_services(items, *, search_error=None):
-    """services()에 법령 확인을 더한다. items는 법령 판단 LLM의 가짜 응답이다."""
+    """services()에 특약 판정을 더한다. items는 판정 LLM의 가짜 응답이다."""
     base = fake_llm()
 
     def answer(system, user):
-        if system == law_review.SYSTEM_PROMPT:
+        if system == clause_judge.SYSTEM_PROMPT:
             return json.dumps({"items": items})
         return base.answer(system, user)
 
@@ -1703,74 +1704,72 @@ def analyzed_detail(url, tmp_path, used):
     return contract_id, get(url, contract_id)
 
 
-def test_law_check_saves_additional_checks_with_laws(database_url, tmp_path, caplog):
+def test_judgments_save_rule_and_law_judgments(database_url, tmp_path, caplog):
     items = [
-        # 뒤의 줄을 먼저 답해도 쪽·줄 순서로 준다.
-        {"page": 1, "line": 5, "laws": ["A2"]},
-        {"page": 1, "line": 4, "laws": ["A1", "A2"]},
-        # R01–R08이 찾은 줄은 추가 확인 항목에서 빠진다.
-        {"page": 1, "line": 3, "laws": ["A1"]},
-        # 근거 조문이 없는 항목은 버린다.
-        {"page": 1, "line": 2, "laws": []},
+        # 4번 줄: 후보 조문 둘을 인용해 확인 필요가 된다. A1=10조, A2=19의2
+        {"page": 1, "line": 4, "type": "stricter_than_law", "laws": ["A1", "A2"]},
+        # 5번 줄의 후보는 A2뿐이라 A1 인용은 인정하지 않는다.
+        {"page": 1, "line": 5, "type": "added_burden", "laws": ["A1"]},
+        # 3번 줄은 R02가 찾았다. 10조는 R02의 주제가 아니라 근거로 붙이지 않는다.
+        {"page": 1, "line": 3, "type": "unclear_scope", "laws": ["A1"]},
     ]
 
     contract_id, detail = analyzed_detail(database_url, tmp_path, law_services(items))
 
     assert detail.status == "needs_review"
     assert [f.rule_id for f in detail.findings] == ["R02"]
-    assert detail.law_check.status == "ok"
-    first, second = detail.law_check.items
-    assert (first.page_no, first.evidence_text) == (1, LAW_LINES[3])
-    assert second.evidence_text == LAW_LINES[4]
-    assert (first.reason, first.check_points, first.question) == (
-        law_review.REASON,
-        list(law_review.CHECK_POINTS),
-        law_review.QUESTION,
-    )
-    assert [law.article_no for law in first.laws] == ["10", "19의2"]
-    law = first.laws[0]
-    assert (law.law_name, law.title, law.effective_on.isoformat(), law.source_url) == (
-        "예시 임대차법",
-        "예시 제목 10",
-        "2025-01-01",
-        "https://law.example.test/10",
-    )
+    assert detail.law_check is None  # 옛 추가 확인 항목은 더 만들지 않는다
+    assert detail.judgments.status == "ok"
+    by_line = {j.evidence_text: j for j in detail.judgments.items}
+    assert list(by_line) == list(LAW_LINES[1:])  # 표제 줄은 판정하지 않고, 쪽·줄 순서다
+    assert [(j.verdict, j.rule_id) for j in detail.judgments.items] == [
+        ("ok", None),
+        ("caution", "R02"),
+        ("check", None),
+        ("ok", None),
+    ]
+    rule = by_line[LAW_LINES[2]]
+    assert (rule.severity, rule.laws) == ("high", [])
+    check = by_line[LAW_LINES[3]]
+    assert [law.article_no for law in check.laws] == ["10", "19의2"]
+    assert check.laws[0].effective_on.isoformat() == "2025-01-01"
+    assert check.reason.startswith("상가건물 임대차보호법 제10조보다")
+    ok = by_line[LAW_LINES[4]]
+    assert (ok.reason, ok.check_points, ok.question, ok.laws) == ("", [], "", [])
     for secret in LAW_LINES[1:]:
         assert secret not in caplog.text
 
     execute(database_url, "DELETE FROM contract_files WHERE contract_id = :id", id=contract_id)
     execute(database_url, "DELETE FROM contracts WHERE id = :id", id=contract_id)
-    assert execute(database_url, "SELECT id FROM contract_additional_checks") == []
+    assert execute(database_url, "SELECT id FROM contracts WHERE id = :id", id=contract_id) == []
 
 
-@pytest.mark.parametrize(
-    ("used", "status"),
-    [
-        (lambda: law_services([]), "ok"),
-        (lambda: law_services([], search_error=ConnectionError("가짜 검색 실패")), "failed"),
-    ],
-)
-def test_law_check_without_items_keeps_analysis(database_url, tmp_path, used, status):
-    _, detail = analyzed_detail(database_url, tmp_path, used())
+def test_judgments_failed_search_keeps_rule_judgments(database_url, tmp_path):
+    used = law_services([], search_error=ConnectionError("가짜 검색 실패"))
+
+    _, detail = analyzed_detail(database_url, tmp_path, used)
 
     # 검색에 실패해도 R01–R08 결과로 분석은 성공한다.
     assert (detail.status, detail.error_code) == ("needs_review", None)
     assert [f.rule_id for f in detail.findings] == ["R02"]
-    assert (detail.law_check.status, detail.law_check.items) == (status, [])
+    assert detail.judgments.status == "failed"
+    assert [(j.verdict, j.rule_id, j.laws) for j in detail.judgments.items] == [
+        ("caution", "R02", [])
+    ]
 
 
-def test_analysis_without_law_search_has_no_law_check(database_url, tmp_path):
+def test_analysis_without_law_search_has_no_judgments(database_url, tmp_path):
     _, detail = analyzed_detail(database_url, tmp_path, services())
 
-    assert (detail.status, detail.law_check) == ("needs_review", None)
+    assert (detail.status, detail.judgments, detail.law_check) == ("needs_review", None, None)
 
 
 @pytest.mark.parametrize("status", ["processing", "failed", "needs_review"])
-def test_contract_without_saved_law_check_returns_null(database_url, status):
-    # needs_review는 법령 확인이 생기기 전에 분석한 계약이다.
+def test_contract_without_saved_judgments_returns_null(database_url, status):
+    # needs_review는 특약 판정이 생기기 전에 분석한 계약이다.
     contract_id = add_contract(database_url, status=status)
 
-    assert get(database_url, contract_id).law_check is None
+    assert get(database_url, contract_id).judgments is None
 
 
 # --- 멈춘 분석과 남은 원본·OCR 보관분 정리 (SCRUM-144) ---
