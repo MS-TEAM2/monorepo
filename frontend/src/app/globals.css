@@ -84,6 +84,21 @@
   --destructive-700: #991b1b;
   --destructive-line: #fecaca;
 
+  /* 지원정책 유형 뱃지 (SCRUM-255). 유형마다 배경(-soft)·글자·테두리(-line)를 한 쌍으로 쓴다.
+     글자와 배경의 대비는 모두 4.5:1 이상이다 */
+  --policy-fund: #047857; /* 자금 */
+  --policy-fund-soft: #ecfdf5;
+  --policy-fund-line: #a7f3d0;
+  --policy-guarantee: #1d4ed8; /* 보증 */
+  --policy-guarantee-soft: #eff6ff;
+  --policy-guarantee-line: #bfdbfe;
+  --policy-edu: #6d28d9; /* 교육 */
+  --policy-edu-soft: #f5f3ff;
+  --policy-edu-line: #ddd6fe;
+  --policy-consult: #92400e; /* 컨설팅 */
+  --policy-consult-soft: #fef3c7;
+  --policy-consult-line: #fcd34d;
+
   --border: #f3e5d8;
   --input: #ebdcd0;
   --ring: #c2410c;
@@ -191,6 +206,18 @@
   --color-destructive-soft: var(--destructive-soft);
   --color-destructive-700: var(--destructive-700);
   --color-destructive-line: var(--destructive-line);
+  --color-policy-fund: var(--policy-fund);
+  --color-policy-fund-soft: var(--policy-fund-soft);
+  --color-policy-fund-line: var(--policy-fund-line);
+  --color-policy-guarantee: var(--policy-guarantee);
+  --color-policy-guarantee-soft: var(--policy-guarantee-soft);
+  --color-policy-guarantee-line: var(--policy-guarantee-line);
+  --color-policy-edu: var(--policy-edu);
+  --color-policy-edu-soft: var(--policy-edu-soft);
+  --color-policy-edu-line: var(--policy-edu-line);
+  --color-policy-consult: var(--policy-consult);
+  --color-policy-consult-soft: var(--policy-consult-soft);
+  --color-policy-consult-line: var(--policy-consult-line);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
