@@ -89,8 +89,11 @@ def _label(text: str) -> str | None:
     return re.sub(r"\s+", " ", match["label"]).strip() if match else None
 
 
-def is_plain_line(text: str) -> bool:
-    """`추가 확인 항목` 으로 내지 않을 줄이면 True."""
+def is_boilerplate_line(text: str) -> bool:
+    """판정할 특약이 아닌 줄이면 True. 당사자·날짜·표제·금액이나 기간만 적은 조건 줄이다.
+
+    R01–R08 주제 줄은 판정 대상이므로 여기서 걸러 내지 않는다.
+    """
     if not text.strip():
         return True
     if (
@@ -100,10 +103,12 @@ def is_plain_line(text: str) -> bool:
         or _PARTY.search(text)
     ):
         return True
-    label = _label(text)
-    if label in _TOPIC_LABELS:
-        return True
-    if label in _CONDITION_LABELS and not _BURDEN.search(text):
+    return _label(text) in _CONDITION_LABELS and not _BURDEN.search(text)
+
+
+def is_plain_line(text: str) -> bool:
+    """`추가 확인 항목` 으로 내지 않을 줄이면 True. 판정할 특약이 아닌 줄과 R01–R08 주제 줄."""
+    if is_boilerplate_line(text) or _label(text) in _TOPIC_LABELS:
         return True
     return bool(_TOPIC_WORDS.search(text)) and not _BURDEN.search(text)
 

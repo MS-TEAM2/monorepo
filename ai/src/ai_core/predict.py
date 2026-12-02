@@ -9,6 +9,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 
+from ai_core.contract.clause_judge import Judgments, judge_clauses, merge_judgments
 from ai_core.contract.extract import ExtractionError, LlmClient, Term, extract_terms
 from ai_core.contract.law_review import AdditionalCheck, LawCheck, LawServices, check_laws
 from ai_core.contract.masking import MaskingError, mask_pages_with_detector
@@ -70,7 +71,9 @@ class ContractAnalysis:
     error_code: str | None
     terms: dict[str, Term] = field(default_factory=dict, repr=False)  # 9개 조건 키를 모두 담음
     findings: list[Finding] = field(default_factory=list, repr=False)
-    # 법령 확인 (SCRUM-235). 법령 검색을 넘기지 않았거나 분석이 실패하면 None
+    # 특약별 판정 (SCRUM-268). 법령 검색을 넘기지 않았거나 분석이 실패하면 None
+    judgments: Judgments | None = field(default=None, repr=False)
+    # 옛 추가 확인 항목 (SCRUM-235). 판정으로 대체되어 더 만들지 않는다. BE 이전이 끝나면 지운다
     law_check: LawCheck | None = field(default=None, repr=False)
 
     @classmethod
@@ -89,6 +92,7 @@ async def analyze_contract(
     on_deleted: FileNotify,
     on_step: StepNotify,
     laws: LawServices | None = None,
+    legacy_law_check: bool = False,
 ) -> ContractAnalysis:
     """계약서 파일 (media_type, 내용) 목록을 OCR → 마스킹 → 조건 추출·위험 특약 순으로 분석한다.
 
@@ -106,9 +110,12 @@ async def analyze_contract(
     `run_ocr` 가 지운다. 마스킹에 실패하면 LLM 에 보내지 않는다 (스펙 R6). 실패는 error_code 로
     돌려주고, 취소는 그대로 전달한다. 결과와 오류에는 계약서 원문을 로그로 남기지 않는다.
 
-    laws 를 넘기면 R01–R08 밖 조항의 법령 확인을 조건 추출·특약 분석과 동시에 실행한다.
-    법령 확인이 실패해도 분석은 성공이고 `law_check.status` 가 failed 다. R01–R08 이 찾은 줄은
-    추가 확인 항목에서 뺀다. 넘기지 않으면 `law_check` 는 None 이다.
+    laws 를 넘기면 특약별 법령 판정을 조건 추출·특약 분석과 동시에 실행하고, R01–R08 결과와 합쳐
+    `judgments` 로 낸다. 법령 판정이 실패해도 분석은 성공이고 `judgments.status` 가 failed 이며
+    R01–R08 판정은 법령 근거 없이 들어 있다. 넘기지 않으면 `judgments` 는 None 이다.
+    옛 추가 확인 항목(`law_check`)은 더 만들지 않는다. 옛 평가 도구(`law_review_eval`)만
+    `legacy_law_check=True` 로 켠다(이때 `judgments` 는 만들지 않는다).
+    BE 이전과 평가 개편이 끝나면 지운다.
     """
     documents: list[OcrDocument] = []
     for index, (media_type, data) in enumerate(files):
@@ -140,14 +147,30 @@ async def analyze_contract(
         async with asyncio.TaskGroup() as group:
             terms = group.create_task(extract_terms(masked, llm))
             findings = group.create_task(analyze_risks(masked, llm))
-            law_task = None if laws is None else group.create_task(check_laws(masked, laws))
+            judge_task = (
+                group.create_task(judge_clauses(masked, laws))
+                if laws is not None and not legacy_law_check
+                else None
+            )
+            law_task = (
+                group.create_task(check_laws(masked, laws))
+                if laws is not None and legacy_law_check
+                else None
+            )
     except ExceptionGroup as group_error:
         if group_error.subgroup((ExtractionError, RiskAnalysisError)) is None:
             raise
         return ContractAnalysis.failed(ERROR_ANALYSIS_FAILED)
+    judgments = (
+        None if judge_task is None else merge_judgments(findings.result(), judge_task.result())
+    )
     law_check = None if law_task is None else _without(law_task.result(), findings.result())
     return ContractAnalysis(
-        error_code=None, terms=terms.result(), findings=findings.result(), law_check=law_check
+        error_code=None,
+        terms=terms.result(),
+        findings=findings.result(),
+        judgments=judgments,
+        law_check=law_check,
     )
 
 
