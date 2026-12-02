@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { CircleAlert, ShieldCheck } from "lucide-react";
+import { ChevronDown, CircleAlert, ShieldCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
@@ -26,7 +25,14 @@ import {
   toggleAll,
 } from "@/lib/consent";
 import { getSessionStatus } from "@/lib/session";
-import { PRIVACY_HREF, TERMS_HREF, TERMS_VERSION } from "@/lib/terms";
+import {
+  POLICY_DOCUMENTS,
+  POLICY_PENDING_COPY,
+  TERMS_VERSION,
+  policyParagraphs,
+  termsVersionLabel,
+  type PolicyDocument,
+} from "@/lib/terms";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
@@ -236,15 +242,13 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
               <Label htmlFor={termsId} className="text-base leading-snug font-semibold">
                 이용약관과 개인정보 처리방침에 동의해요 (필수)
               </Label>
-              <p className="flex gap-3 text-sm">
-                <Link href={TERMS_HREF} className="text-primary underline underline-offset-2">
-                  이용약관 보기
-                </Link>
-                <Link href={PRIVACY_HREF} className="text-primary underline underline-offset-2">
-                  개인정보 처리방침 보기
-                </Link>
-              </p>
+              <p className="text-xs text-ink-500">{termsVersionLabel(TERMS_VERSION)}</p>
             </div>
+          </div>
+          <div className="flex flex-col px-4 pb-2 pl-11">
+            {POLICY_DOCUMENTS.map((doc) => (
+              <PolicyDetails key={doc.id} doc={doc} />
+            ))}
           </div>
           <div ref={ageRow} className="flex min-h-11 items-start gap-3 rounded-xl px-4 py-3">
             <Checkbox
@@ -289,6 +293,34 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** 약관 본문을 동의 창 안에서 접고 펼친다. 별도 약관 화면은 없다(기획서 S14) */
+function PolicyDetails({ doc }: { doc: PolicyDocument }) {
+  const paragraphs = policyParagraphs(doc.body);
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold text-ink-500 [&::-webkit-details-marker]:hidden">
+        <span className="underline underline-offset-2">{doc.title} 보기</span>
+        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      {paragraphs.length > 0 ? (
+        <div
+          tabIndex={0}
+          aria-label={`${doc.title} 본문`}
+          className="mb-2 max-h-60 space-y-2 overflow-y-auto rounded-lg bg-secondary p-3 text-sm leading-relaxed text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          {paragraphs.map((paragraph, index) => (
+            <p key={index} className="whitespace-pre-line">
+              {paragraph}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p className="mb-2 rounded-lg bg-secondary p-3 text-sm text-ink-500">{POLICY_PENDING_COPY}</p>
+      )}
+    </details>
   );
 }
 

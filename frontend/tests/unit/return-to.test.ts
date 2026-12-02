@@ -42,7 +42,7 @@ describe("로그인 필요 화면 (Notion 기획서 2·3장)", () => {
     expect(isProtectedPath(path)).toBe(true);
   });
 
-  it.each(["/", "/explore", "/about-data", "/terms", "/privacy", "/login", "/auth/callback", "/diagnoses-intro"])(
+  it.each(["/", "/explore", "/about-data", "/login", "/auth/callback", "/diagnoses-intro"])(
     "%s 는 공개한다",
     (path) => {
       expect(isProtectedPath(path)).toBe(false);
