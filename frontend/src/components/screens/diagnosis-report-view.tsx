@@ -11,15 +11,17 @@ import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
-import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
+import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { sliderAffordableMan } from "@/lib/rent-slider";
 
 type DiagnosisReportViewProps = {
+  /** 진단 때 위치·업종. 반경은 진단에 쓰지 않아 제목에 넣지 않는다 (SCRUM-242) */
   neighborhood: Neighborhood;
   category: Category;
-  radiusM: RadiusM;
+  /** 지금 지도에서 고른 위치·업종이 진단 때와 다르면 그 값과 다시 진단하기. 제목 아래에 안내를 띄운다 */
+  changedSelection?: { neighborhood: Neighborhood; category: Category; onRediagnose: () => void } | null;
   report: Report;
   /** 면적을 넣었는지. 한 줄 결론의 안내 문구에만 쓴다. 산출 방법은 서버 값을 따른다 */
   areaProvided: boolean;
@@ -49,7 +51,7 @@ const ASSUMPTION_NOTE = "가정해서 계산해 보는 값이에요. 저장된 �
 export function DiagnosisReportView({
   neighborhood,
   category,
-  radiusM,
+  changedSelection = null,
   report,
   areaProvided,
   formState,
@@ -80,13 +82,14 @@ export function DiagnosisReportView({
           <Mascot mood="default" className="size-16" />
           <div className="min-w-0 flex-1">
             <p className="text-sm text-ink-500">
-              {neighborhood.name} · {category.label} · 반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`}
+              {neighborhood.name} · {category.label}
             </p>
             <h2 className="mt-1 text-base leading-relaxed font-bold text-foreground">{conclusion.summary}</h2>
             <p className="mt-1 text-sm font-semibold text-primary">{conclusion.next}</p>
             {report.dataAsOf && <p className="mt-1 text-xs text-ink-400 tabular-nums">자료 기준일 {report.dataAsOf}</p>}
           </div>
         </div>
+        {changedSelection && <ChangedSelectionNotice {...changedSelection} />}
         <dl className="mt-4 grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">1년 생존추정</dt>
@@ -640,5 +643,45 @@ function SectionLabel({ children }: { children: ReactNode }) {
       <span className="h-4 w-1 rounded-full bg-primary" aria-hidden="true" />
       {children}
     </h2>
+  );
+}
+
+/**
+ * 진단한 뒤 지도에서 위치·업종을 바꿨을 때의 안내 (SCRUM-242). 결과는 그대로 두고, 지금 고른 조건으로 다시 진단하게 한다.
+ * 값을 진단 때로 되돌리면 사라진다
+ */
+export function ChangedSelectionNotice({
+  neighborhood,
+  category,
+  onRediagnose,
+}: {
+  neighborhood: Neighborhood;
+  category: Category;
+  onRediagnose: () => void;
+}) {
+  return (
+    <div
+      role="note"
+      data-changed-selection=""
+      className="mt-4 rounded-2xl border border-brand-200 bg-primary-soft px-4 py-3 text-sm text-foreground"
+    >
+      <p className="flex items-start gap-2">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span>
+          지도에서 고른 조건(
+          <b>
+            {neighborhood.name} · {category.label}
+          </b>
+          )과 다른 진단 결과예요.
+        </span>
+      </p>
+      <button
+        type="button"
+        onClick={onRediagnose}
+        className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-1 font-bold text-primary hover:text-primary-hover"
+      >
+        <RefreshCw className="size-4" aria-hidden="true" />이 조건으로 다시 진단
+      </button>
+    </div>
   );
 }

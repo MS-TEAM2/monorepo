@@ -87,6 +87,8 @@ export type StartupState = {
   diagnosisId: string | null;
   /** 보관한 진단의 위치·업종이 지금 선택값과 같을 때의 진단 ID. 계약 화면에는 이 값만 넘긴다 */
   matchedDiagnosisId: string | null;
+  /** 결과 화면 제목의 위치·업종(진단 때 값)과 지금 선택값이 그와 다른지 (SCRUM-242) */
+  reportPlace: DiagnosedPlace & { changed: boolean };
   /**
    * 진단 상세(A11)를 불러와 선택값·입력값·결과를 그 진단으로 바꾼다 (SCRUM-223).
    * 실패하면 아무것도 바꾸지 않고 ApiError 를 던진다. signal 이 취소됐거나 그사이 다른 진단을 열었으면 반영하지 않는다
@@ -254,7 +256,28 @@ function selectionFrom(parsed: StartupSelection): Selection | null {
 }
 
 /** 보관 중인 진단. basis 는 그 진단의 위치·업종이다 */
-export type HeldDiagnosis = { id: string; basis: string };
+/** 보관한 진단. basis 는 위치·업종 비교용, place 는 결과 화면 제목에 쓰는 진단 때 위치·업종이다 (SCRUM-242) */
+export type HeldDiagnosis = { id: string; basis: string; place: DiagnosedPlace };
+export type DiagnosedPlace = Pick<Selection, "neighborhood" | "category">;
+
+/** 진단 결과로 보관할 값. 진단 때 선택값에서 비교용 문자열과 위치·업종을 함께 남긴다 */
+export function holdDiagnosis(id: string, selection: Selection): HeldDiagnosis {
+  return {
+    id,
+    basis: diagnosisBasis(selection),
+    place: { neighborhood: selection.neighborhood, category: selection.category },
+  };
+}
+
+/**
+ * 결과 화면 제목에 쓸 위치·업종 (SCRUM-242). 보관한 진단이 있으면 그 진단 때 값이라 제목과 수치가 같은 진단을 가리킨다.
+ * changed: 지금 지도에서 고른 위치·업종이 진단 때와 다른지. 반경·지도 업종 필터는 진단에 쓰지 않아 보지 않는다.
+ * 진단 없이 계산만 해 둔 결과면 지금 선택값을 쓴다
+ */
+export function reportPlace(held: HeldDiagnosis | null, selection: Selection): DiagnosedPlace & { changed: boolean } {
+  if (!held) return { neighborhood: selection.neighborhood, category: selection.category, changed: false };
+  return { ...held.place, changed: matchingDiagnosisId(held, selection) === null };
+}
 
 /** 선택값과 입력값으로 만든 진단 생성(A09) 요청 */
 function diagnosisRequest({ neighborhood, category }: Selection, form: FormState) {
@@ -278,7 +301,10 @@ export function diagnosisBasis({ neighborhood, category, pinCenter }: Selection)
 }
 
 /** 지금 선택값과 위치·업종이 같은 진단의 ID. 다르거나 보관한 진단이 없으면 null */
-export function matchingDiagnosisId(held: HeldDiagnosis | null, selection: Selection): string | null {
+export function matchingDiagnosisId(
+  held: Pick<HeldDiagnosis, "id" | "basis"> | null,
+  selection: Selection,
+): string | null {
   return held && held.basis === diagnosisBasis(selection) ? held.id : null;
 }
 
@@ -337,6 +363,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [diagnosedForm, setDiagnosedForm] = useState<FormState | null>(null);
   const diagnosisId = heldDiagnosis?.id ?? null;
   const matchedDiagnosisId = matchingDiagnosisId(heldDiagnosis, selection);
+  const placeOfReport = useMemo(() => reportPlace(heldDiagnosis, selection), [heldDiagnosis, selection]);
   // 보관한 진단을 바꿀 때마다 올려, 그 전에 보낸 A11 의 늦은 응답은 반영하지 않는다
   const restoreRequest = useRef(0);
   const [sliderRentMan, setSliderRentMan] = useState(250);
@@ -364,7 +391,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setFormState(snapshot.form);
       const id = snapshot.diagnosisId ?? null;
       const request = ++restoreRequest.current;
-      setHeldDiagnosis(id ? { id, basis: diagnosisBasis(restored) } : null);
+      setHeldDiagnosis(id ? holdDiagnosis(id, restored) : null);
       setSavedRequest(null);
       setDiagnosedForm(snapshot.form);
       setInitialRentMan(snapshot.rentMan);
@@ -436,6 +463,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       report,
       diagnosisId,
       matchedDiagnosisId,
+      reportPlace: placeOfReport,
       diagnosedForm,
       openDiagnosisById: async (id, signal) => {
         const generation = restoreRequest.current;
@@ -449,7 +477,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setChosen(restored);
         saveSelection(toSaved(restored));
         setFormState(form);
-        setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(restored) });
+        setHeldDiagnosis(holdDiagnosis(detail.id, restored));
         setSavedRequest({ id: detail.id, request: diagnosisRequest(restored, form) });
         setDiagnosedForm(form);
         setInitialRentMan(rent);
@@ -466,7 +494,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         const survival = toSurvivalView(detail.survival, detail.factors);
         restoreRequest.current += 1;
         setReport(buildReport(formState, rent, survival, detail.data_basis.stores));
-        setHeldDiagnosis({ id: detail.id, basis: diagnosisBasis(selection) });
+        setHeldDiagnosis(holdDiagnosis(detail.id, selection));
         setSavedRequest({ id: detail.id, request });
         setDiagnosedForm(formState);
         setInitialRentMan(rent);
@@ -575,6 +603,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       report,
       diagnosisId,
       matchedDiagnosisId,
+      placeOfReport,
       sliderRentMan,
       initialRentMan,
       contractStage,

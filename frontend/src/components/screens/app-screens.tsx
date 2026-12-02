@@ -564,9 +564,14 @@ export function DiagnosisReportScreen() {
     <PageShell>
       {report && (
         <DiagnosisReportView
-          neighborhood={s.neighborhood}
-          category={s.category}
-          radiusM={s.radiusM}
+          // 제목은 진단 때 위치·업종이다. 지도에서 바꿨으면 지금 고른 값과 다시 진단하기를 안내한다 (SCRUM-242)
+          neighborhood={s.reportPlace.neighborhood}
+          category={s.reportPlace.category}
+          changedSelection={
+            s.reportPlace.changed
+              ? { neighborhood: s.neighborhood, category: s.category, onRediagnose: () => go("diagnose") }
+              : null
+          }
           report={{ ...report, loss }}
           areaProvided={Number(s.formState.areaM2) > 0}
           formState={s.formState}
@@ -677,7 +682,6 @@ export function DiagnosisPreviewScreen() {
           preview
           neighborhood={preview.neighborhood}
           category={preview.category}
-          radiusM={preview.radiusM}
           report={preview.report}
           areaProvided
           formState={form}
