@@ -49,7 +49,7 @@ import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
-import type { Neighborhood, Point } from "@/lib/mock/startup/types";
+import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
 import {
   accountSyncEnabled,
   checklistSync,
@@ -587,42 +587,65 @@ export function DiagnosisReportScreen() {
           onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
       )}
-      <AlertDialog open={inputsOpen && s.diagnosedForm !== null} onOpenChange={setInputsOpen}>
-        <AlertDialogContent className="sm:max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogIcon>
-              <ClipboardList />
-            </AlertDialogIcon>
-            <AlertDialogTitle>진단에 쓴 입력값</AlertDialogTitle>
-            <AlertDialogDescription>
-              진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {s.diagnosedForm && (
-            <DiagnosisInputSummary
-              className="min-h-0 overflow-y-auto"
-              groups={diagnosisInputSummary({
-                address: s.neighborhood.pinAddress ?? s.neighborhood.addr,
-                categoryName: s.category.label,
-                form: s.diagnosedForm,
-              })}
-            />
-          )}
-          {/* 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253) */}
-          <AlertDialogFooter>
-            <AlertDialogAction
-              onClick={() => {
-                s.startNewDiagnosis();
-                go("diagnose");
-              }}
-            >
-              새로 진단하기
-            </AlertDialogAction>
-            <AlertDialogCancel>닫기</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {s.diagnosedForm && (
+        <DiagnosisInputsDialog
+          open={inputsOpen}
+          onOpenChange={setInputsOpen}
+          description="진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요."
+          address={s.neighborhood.pinAddress ?? s.neighborhood.addr}
+          categoryName={s.category.label}
+          form={s.diagnosedForm}
+          onNewDiagnosis={() => {
+            s.startNewDiagnosis();
+            go("diagnose");
+          }}
+        />
+      )}
     </PageShell>
+  );
+}
+
+/**
+ * 진단에 쓴 입력값을 읽기 전용으로 보여 주는 팝업. 결과 화면과 결과 미리보기가 함께 쓴다.
+ * `onNewDiagnosis`가 있으면 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253)
+ */
+function DiagnosisInputsDialog({
+  open,
+  onOpenChange,
+  description,
+  address,
+  categoryName,
+  form,
+  onNewDiagnosis,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  description: string;
+  address: string;
+  categoryName: string;
+  form: FormState;
+  onNewDiagnosis?: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogIcon>
+            <ClipboardList />
+          </AlertDialogIcon>
+          <AlertDialogTitle>진단에 쓴 입력값</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <DiagnosisInputSummary
+          className="min-h-0 overflow-y-auto"
+          groups={diagnosisInputSummary({ address, categoryName, form })}
+        />
+        <AlertDialogFooter>
+          {onNewDiagnosis && <AlertDialogAction onClick={onNewDiagnosis}>새로 진단하기</AlertDialogAction>}
+          <AlertDialogCancel>닫기</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -640,6 +663,7 @@ export function DiagnosisPreviewScreen() {
   const [rentMan, setRentMan] = useState(initialRentMan);
   const [form, setForm] = useState(initial.form);
   const preview = useMemo(() => buildDiagnosisPreview(form, rentMan), [form, rentMan]);
+  const [inputsOpen, setInputsOpen] = useState(false);
   return (
     <PageShell>
       <div className="mx-auto max-w-xl space-y-4">
@@ -665,8 +689,8 @@ export function DiagnosisPreviewScreen() {
           initialRentMan={initialRentMan}
           onSliderRentChange={setRentMan}
           isSliderSyncing={false}
-          onViewInputs={() => {}}
-          canViewInputs={false}
+          onViewInputs={() => setInputsOpen(true)}
+          canViewInputs
           onGoContract={() => {}}
           onGoGuide={() => {}}
         />
@@ -679,6 +703,16 @@ export function DiagnosisPreviewScreen() {
           진단 입력으로 돌아가기
         </button>
       </div>
+      {/* 예시 결과에 쓴 값이다. 결과 화면에서 바꿔 본 중도 종료 조건이 아니라 처음 예시 값을 보여 준다.
+          실제 진단 상태를 바꾸지 않도록 새로 진단하기는 두지 않는다 */}
+      <DiagnosisInputsDialog
+        open={inputsOpen}
+        onOpenChange={setInputsOpen}
+        description="미리보기 예시에 쓴 값이에요. 진단하면 직접 입력한 값으로 계산해요."
+        address={initial.neighborhood.pinAddress ?? initial.neighborhood.addr}
+        categoryName={initial.category.label}
+        form={initial.form}
+      />
     </PageShell>
   );
 }

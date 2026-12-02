@@ -108,7 +108,8 @@ export function NumberField({
     </button>
   );
   return (
-    <div data-field={name ?? ""} className="rounded-2xl">
+    // min-w-0: 그리드·플렉스 안에서 칸이 부모보다 넓어지지 않게 한다 (좁은 폰에서 카드 밖으로 넘쳤다)
+    <div data-field={name ?? ""} className="min-w-0 rounded-2xl">
       <div className="mb-1.5 flex min-h-8 items-center gap-3">
         <label
           htmlFor={id}
@@ -196,7 +197,8 @@ export function NumberField({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           aria-required={required || undefined}
-          className="h-full min-w-0 flex-1 bg-transparent text-right text-base font-bold text-foreground tabular-nums placeholder:font-medium placeholder:text-ink-300 focus:outline-none"
+          // w-0: input 기본 폭(약 20글자)이 칸의 최소 폭이 되지 않게 한다. 실제 폭은 flex-1이 채운다
+          className="h-full w-0 min-w-0 flex-1 bg-transparent text-right text-base font-bold text-foreground tabular-nums placeholder:font-medium placeholder:text-ink-300 focus:outline-none"
         />
         <span className="pointer-events-none ml-1 shrink-0 text-sm text-ink-400">{display.unit}</span>
       </div>
