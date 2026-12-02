@@ -37,6 +37,8 @@ export type ChecklistSummary = {
   percent: number;
   /** 할 일이 있는 시기만, 시기 순서대로 (계약 전 → 영업신고 전 → 개업 전후) */
   phases: ChecklistPhaseProgress[];
+  /** 체크리스트 화면 순서로 아직 안 한 첫 항목. 모두 했거나 항목이 없으면 null */
+  next: { phase: ChecklistPhase; title: string } | null;
 };
 
 /**
@@ -56,6 +58,7 @@ export function summarizeChecklist(
     done: group.items.filter(({ entry }) => doneIds.has(entry.id)).length,
     total: group.items.length,
   }));
+  const nextItem = groups.flatMap((group) => group.items).find(({ entry }) => !doneIds.has(entry.id));
   const done = phases.reduce((sum, phase) => sum + phase.done, 0);
   const total = phases.reduce((sum, phase) => sum + phase.total, 0);
   return {
@@ -65,5 +68,6 @@ export function summarizeChecklist(
     total,
     percent: total ? Math.round((done / total) * 100) : 0,
     phases,
+    next: nextItem ? { phase: nextItem.entry.phase, title: nextItem.entry.title } : null,
   };
 }

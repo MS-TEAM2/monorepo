@@ -2,9 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ChecklistCardView, phaseStates } from "@/components/screens/my-checklist-card";
+import { ChecklistCardView, phaseStates, savedLabel } from "@/components/screens/my-checklist-card";
 import { buildChecklistGroups, effectiveConditions, reportTypeFor } from "@/lib/checklist/filter";
-import { conditionsFromKeys, summarizeChecklist, VISIBLE_CHECKLIST } from "@/lib/checklist/summary";
+import {
+  conditionsFromKeys,
+  summarizeChecklist,
+  VISIBLE_CHECKLIST,
+  type ChecklistSummary,
+} from "@/lib/checklist/summary";
 import type { ChecklistEntry } from "@/lib/checklist/types";
 
 const BASE = VISIBLE_CHECKLIST.entries[0];
@@ -29,6 +34,7 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
       total: 2,
       percent: 50,
       phases: [{ phase: BASE.phase, done: 1, total: 2 }],
+      next: { phase: BASE.phase, title: BASE.title },
     });
     expect(
       summarizeChecklist(
@@ -55,6 +61,7 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
       total: 0,
       percent: 0,
       phases: [],
+      next: null,
     });
   });
 
@@ -72,21 +79,22 @@ describe("체크리스트 진행률 (SCRUM-282)", () => {
   });
 });
 
-describe("마이페이지 체크리스트 로드맵 카드", () => {
+describe("마이페이지 체크리스트 카드", () => {
   const noop = () => {};
   const render = (props: Partial<Parameters<typeof ChecklistCardView>[0]>) =>
     renderToStaticMarkup(createElement(ChecklistCardView, { summary: null, updatedAt: null, onOpen: noop, ...props }));
-  const SUMMARY = {
-    category: "cafe" as const,
-    reportType: "휴게음식점" as const,
+  const SUMMARY: ChecklistSummary = {
+    category: "cafe",
+    reportType: "휴게음식점",
     done: 5,
     total: 9,
     percent: 56,
     phases: [
-      { phase: "계약 전" as const, done: 3, total: 3 },
-      { phase: "영업신고 전" as const, done: 2, total: 4 },
-      { phase: "개업 전후" as const, done: 0, total: 2 },
+      { phase: "계약 전", done: 3, total: 3 },
+      { phase: "영업신고 전", done: 2, total: 4 },
+      { phase: "개업 전후", done: 0, total: 2 },
     ],
+    next: { phase: "영업신고 전", title: "위생교육 받기" },
   };
 
   it("다 끝낸 시기는 done, 남은 첫 시기는 current, 그 뒤는 upcoming 이다", () => {
@@ -100,27 +108,50 @@ describe("마이페이지 체크리스트 로드맵 카드", () => {
     ).toEqual(["current", "upcoming"]);
   });
 
-  it("기록이 없으면 큰 빈 상자 없이 한 줄로 시작을 안내한다", () => {
+  it("저장 시각은 `12월 2일 저장` 꼴이고 읽을 수 없으면 빈 문자열이다", () => {
+    expect(savedLabel("2026-12-02T03:04:00Z")).toMatch(/^12월 [23]일 저장$/);
+    expect(savedLabel(null)).toBe("");
+    expect(savedLabel("x")).toBe("");
+  });
+
+  it("기록이 없으면 한 줄 안내와 시작하기 버튼만 보여 준다", () => {
     const markup = render({});
-    expect(markup).toContain('aria-label="체크리스트 시작하기"');
-    expect(markup).toContain("시작하기");
-    expect(markup).not.toContain('role="list"');
-    expect(markup).not.toContain("border-dashed");
+    expect(markup).toContain("업종에 맞는 준비를 시기별로 챙겨 드려요.");
+    expect(markup).toContain(">시작하기</button>");
+    expect(markup).not.toContain("시기별 진행");
   });
 
-  it("기록이 있으면 업종·신고 종류·저장 시각·전체 %와 시기별 로드맵을 보여 준다", () => {
+  it("기록이 있으면 링·제목·시기별 막대·다음 할 일을 보여 준다", () => {
     const markup = render({ summary: SUMMARY, updatedAt: "2026-12-02T03:04:00Z" });
-    expect(markup).toMatch(/카페 · 휴게음식점 · 2026\.12\.0\d \d\d:\d\d 저장/);
-    expect(markup).toContain("56%");
-    expect(markup.match(/role="listitem"/g)).toHaveLength(3);
-    expect(markup).toContain("영업신고 전");
-    expect(markup).toContain("2/4");
-    expect(markup).toMatch(/aria-current="step"[^>]*>(?:(?!role="listitem")[\s\S])*영업신고 전/);
+    expect(markup).toContain("카페 창업 준비");
+    expect(markup).toMatch(/5\/9개 완료 · 휴게음식점 · 12월 [23]일 저장/);
+    expect(markup).toContain('aria-label="시기별 진행"');
+    expect(markup.match(/<li/g)).toHaveLength(3);
+    expect(markup).toMatch(/aria-current="step"(?:(?!<\/li>)[\s\S])*영업신고 전/);
+    expect(markup).toContain("다음 할 일");
+    expect(markup).toContain("위생교육 받기");
   });
 
-  it("셀 항목이 없으면 로드맵 대신 신고 종류 안내를 보여 준다", () => {
-    const markup = render({ summary: { ...SUMMARY, done: 0, total: 0, percent: 0, reportType: null, phases: [] } });
-    expect(markup).toContain("신고 종류를 고르면 할 일이 보여요.");
-    expect(markup).not.toContain('role="list"');
+  it("모두 끝냈으면 완료 안내(영업 가능 보장 아님)를 보여 준다", () => {
+    const markup = render({
+      summary: {
+        ...SUMMARY,
+        done: 9,
+        percent: 100,
+        phases: SUMMARY.phases.map((p) => ({ ...p, done: p.total })),
+        next: null,
+      },
+    });
+    expect(markup).toContain("모두 챙겼어요");
+    expect(markup).toContain("관할 구청");
+    expect(markup).not.toContain("다음 할 일");
+  });
+
+  it("신고 종류를 아직 안 골랐으면 막대 대신 고르라고 안내한다", () => {
+    const markup = render({
+      summary: { ...SUMMARY, reportType: null, done: 0, total: 0, percent: 0, phases: [], next: null },
+    });
+    expect(markup).toContain("신고 종류를 골라 주세요");
+    expect(markup).not.toContain("시기별 진행");
   });
 });
