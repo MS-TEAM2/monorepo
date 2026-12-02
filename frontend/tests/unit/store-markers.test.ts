@@ -8,6 +8,7 @@ import {
   LABEL_ZOOM,
   myLocationHtml,
   planStoreMarkers,
+  shouldListCluster,
   singleStoreMode,
   storeIconHtml,
   storeLabelHtml,
@@ -20,8 +21,8 @@ describe("확대 단계별 매장 마커 (SCRUM-106)", () => {
     expect(clusterCellForZoom(15)).toBeGreaterThan(clusterCellForZoom(18));
   });
 
-  it(`확대 ${LABEL_ZOOM} 부터 혼자 있는 매장에 상호명을 보여 준다`, () => {
-    expect(singleStoreMode(LABEL_ZOOM - 1)).toBe("icon");
+  it("웹도 배율과 상관없이 혼자 있는 매장에 상호명을 보여 준다", () => {
+    expect(singleStoreMode(LABEL_ZOOM - 1)).toBe("label");
     expect(singleStoreMode(LABEL_ZOOM)).toBe("label");
     expect(singleStoreMode(19)).toBe("label");
   });
@@ -36,13 +37,13 @@ describe("확대 단계별 매장 마커 (SCRUM-106)", () => {
   const name = (s: S) => s.name;
 
   it("상호명 단계에서는 묶이지 않은 영업 매장을 겹쳐도 모두 상호명으로 한꺼번에 보여 준다", () => {
-    // 같은 줄에 60px 간격: 칸은 다르고 말풍선(약 150px)은 겹치지만 아이콘으로 줄이지 않는다
-    const plans = planStoreMarkers([at("a", 10, 10), at("b", 70, 10), at("c", 400, 10)], LABEL_ZOOM, name);
+    // 칸 너비(말풍선 폭 이상) 밖으로 떨어진 매장은 모두 상호명이다
+    const plans = planStoreMarkers([at("a", 10, 10), at("b", 200, 10), at("c", 400, 10)], LABEL_ZOOM, name);
     expect(plans.map((p) => p.kind)).toEqual(["label", "label", "label"]);
   });
 
   it("고른 매장은 맨 뒤에 둬 다른 마커 위에 그린다", () => {
-    const plans = planStoreMarkers([at("a", 10, 10), at("b", 70, 10)], LABEL_ZOOM, name, (s) => s.id === "a");
+    const plans = planStoreMarkers([at("a", 10, 10), at("b", 200, 10)], LABEL_ZOOM, name, (s) => s.id === "a");
     const last = plans.at(-1);
     expect(last && "item" in last ? last.item.id : null).toBe("a");
   });
@@ -52,13 +53,13 @@ describe("확대 단계별 매장 마커 (SCRUM-106)", () => {
     expect(plans).toMatchObject([{ kind: "label", group: "outside" }]);
   });
 
-  it("상호명 단계 전에도 묶이지 않은 매장은 모두 아이콘으로 보인다", () => {
+  it("낮은 배율에서도 묶이지 않은 영업 매장은 상호명, 폐업은 아이콘이다", () => {
     const plans = planStoreMarkers(
       [at("a", 10, 10), at("b", 300, 10, "outside"), at("c", 600, 10, "closed")],
       13,
       name,
     );
-    expect(plans.map((p) => p.kind)).toEqual(["icon", "icon", "icon"]);
+    expect(plans.map((p) => p.kind)).toEqual(["label", "label", "icon"]);
   });
 
   it("폐업 매장도 영업 매장과 따로 묶고, 상호명을 달지 않는다", () => {
@@ -152,21 +153,35 @@ describe("앱(웹뷰) 매장 표시", () => {
     group: "inside" as const,
   });
 
-  it(`앱은 ${APP_LABEL_ZOOM} 부터 상호명을 보여 주고, 웹은 그대로다`, () => {
+  it("앱은 배율과 상관없이 혼자 있는 매장에 상호명을 보여 주고, 웹은 그대로다", () => {
     expect(singleStoreMode(APP_LABEL_ZOOM, true)).toBe("label");
-    expect(singleStoreMode(APP_LABEL_ZOOM - 1, true)).toBe("icon");
-    expect(singleStoreMode(APP_LABEL_ZOOM)).toBe("icon");
+    expect(singleStoreMode(10, true)).toBe("label");
+    expect(singleStoreMode(APP_LABEL_ZOOM)).toBe("label");
   });
 
-  it("앱: 상호명 배율이면 겹쳐도 모두 상호명이다", () => {
+  it("앱: 낮은 배율에서도 혼자 있는 매장은 상호명, 겹친 매장은 묶음이다", () => {
     const plans = planStoreMarkers(
       [at("a", 0, 0), at("b", 100, 0), at("c", 500, 0)],
-      APP_LABEL_ZOOM,
+      12,
       (s) => s.name,
       () => false,
       true,
     );
-    expect(plans.map((p) => p.kind)).toEqual(["label", "label", "label"]);
+    expect(plans.map((p) => p.kind).sort()).toEqual(["cluster", "label"]);
+  });
+
+  it("앱: 마커만 남는 일이 없다(폐업 제외)", () => {
+    const pts = Array.from({ length: 12 }, (_, i) => at(`s${i}`, (i % 4) * 130, Math.floor(i / 4) * 90));
+    for (const zoom of [11, 14, 17, 20]) {
+      const plans = planStoreMarkers(
+        pts,
+        zoom,
+        (s) => s.name,
+        () => false,
+        true,
+      );
+      expect(plans.some((p) => p.kind === "icon")).toBe(false);
+    }
   });
 
   it("웹·앱 모두 상가 아이콘을 그린다", () => {
@@ -189,5 +204,17 @@ describe("앱(웹뷰) 매장 표시", () => {
     for (const html of htmls) {
       expect(html).not.toMatch(/\bopacity-|shadow-|ring-/);
     }
+  });
+});
+
+describe("풀리지 않는 묶음", () => {
+  const far = [
+    { lat: 37.5, lng: 127 },
+    { lat: 37.501, lng: 127.001 },
+  ];
+  it("최대 확대이거나 같은 자리면 목록 창, 아니면 확대", () => {
+    expect(shouldListCluster(21, far)).toBe(true);
+    expect(shouldListCluster(18, [far[0]!, { lat: 37.500001, lng: 127.000001 }])).toBe(true);
+    expect(shouldListCluster(18, far)).toBe(false);
   });
 });

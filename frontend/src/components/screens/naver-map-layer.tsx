@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PressRing } from "@/components/screens/press-ring";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -38,6 +39,7 @@ import {
   clusterBubbleHtml,
   myLocationHtml,
   planStoreMarkers,
+  shouldListCluster,
   storeIconHtml,
   storeLabelHtml,
   zoomAfterClusterClick,
@@ -181,6 +183,8 @@ export function NaverMapLayer({
   const markerDownAt = useRef(0);
   /** 길게 누르는 중인 지점(지도 영역 안 좌표). 진행 링을 그린다 */
   const [press, setPress] = useState<{ x: number; y: number; id: number } | null>(null);
+  /** 최대 확대에도 풀리지 않는 묶음(같은 건물 등)의 매장 목록 창 */
+  const [groupList, setGroupList] = useState<MapLayerStore[] | null>(null);
   /** 길게 누르기가 끝난 자리. 링이 퍼지며 사라지는 마무리 효과를 잠깐 그린다 */
   const [burst, setBurst] = useState<{ x: number; y: number } | null>(null);
   /** 지도에서 마커를 눌러 고른 매장. 이미 보이는 곳이라 목록에서 고를 때처럼 지도를 옮기지 않는다 */
@@ -418,7 +422,10 @@ export function NaverMapLayer({
                   : `매장 ${items.length}곳. 눌러서 확대`,
               lat,
               lng,
-              onClick: zoomTo(lat, lng, zoomAfterClusterClick),
+              // 더 확대해도 풀리지 않는 묶음(같은 건물 등)은 확대 대신 목록 창으로 보여 준다
+              onClick: shouldListCluster(zoom, items)
+                ? () => setGroupList(items.map((p) => p.store))
+                : zoomTo(lat, lng, zoomAfterClusterClick),
             });
             continue;
           }
@@ -909,6 +916,38 @@ export function NaverMapLayer({
         role="application"
         aria-label="네이버지도. 지도를 길게 누르면 그 위치로 중심 핀을 옮깁니다"
       />
+      <Dialog open={groupList !== null} onOpenChange={(open) => !open && setGroupList(null)}>
+        <DialogContent className="max-h-[70dvh] gap-3 overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>같은 자리 매장 {groupList?.length ?? 0}곳</DialogTitle>
+            <DialogDescription>매장을 누르면 정보를 볼 수 있어요.</DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-1.5">
+            {groupList?.map((store) => (
+              <li key={store.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3 py-2.5 text-left text-sm font-bold"
+                  onClick={() => {
+                    setGroupList(null);
+                    pickedOnMap.current = store.id;
+                    latest.current.onSelectStore(store.id);
+                  }}
+                >
+                  {store.status === "active" ? (
+                    <>
+                      <span className="truncate">{store.name}</span>
+                      <span className="shrink-0 text-xs font-medium text-ink-500">{store.categoryLabel}</span>
+                    </>
+                  ) : (
+                    <span className="text-ink-500">1년 내 폐업한 자리</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <AnimatePresence>
         {press && (
           <PressRing key={press.id} x={press.x} y={press.y} duration={(LONG_PRESS_MS - PRESS_RING_DELAY_MS) / 1000} />

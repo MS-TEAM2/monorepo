@@ -8,10 +8,14 @@ export type Cluster<T> = { x: number; y: number; items: T[] };
 
 export const CLUSTER_CELL_PX = 56;
 
-export function clusterPoints<T>(points: readonly ScreenPoint<T>[], cellPx = CLUSTER_CELL_PX): Cluster<T>[] {
+export function clusterPoints<T>(
+  points: readonly ScreenPoint<T>[],
+  cellPx = CLUSTER_CELL_PX,
+  cellHeightPx = cellPx,
+): Cluster<T>[] {
   const cells = new Map<string, { sumX: number; sumY: number; items: T[] }>();
   for (const point of points) {
-    const key = `${Math.floor(point.x / cellPx)}:${Math.floor(point.y / cellPx)}`;
+    const key = `${Math.floor(point.x / cellPx)}:${Math.floor(point.y / cellHeightPx)}`;
     const cell = cells.get(key) ?? { sumX: 0, sumY: 0, items: [] };
     cell.sumX += point.x;
     cell.sumY += point.y;

@@ -38,11 +38,18 @@ export function clusterCellForZoom(zoom: number, app = false): number {
   return 56;
 }
 
+/** 상호명 말풍선(아이콘+이름 최대 8rem·9rem)이 차지하는 가로 폭(px) 안팎 */
+const APP_LABEL_CELL_WIDTH = 112;
+const WEB_LABEL_CELL_WIDTH = 128;
+
 export type StoreMarkerMode = "icon" | "label";
 
 /** 묶이지 않은 반경 안 영업 매장을 아이콘으로 그릴지 상호명 말풍선으로 그릴지 */
 export function singleStoreMode(zoom: number, app = false): StoreMarkerMode {
-  return zoom >= labelZoom(app) ? "label" : "icon";
+  // 웹·앱 모두 배율과 상관없이 혼자 있는 매장은 바로 상호명을 보여 준다. 겹치는 매장은 묶음 원으로 합친다
+  void zoom;
+  void app;
+  return "label";
 }
 
 /** 묶음 단위. 반경 안 영업·반경 밖 영업·폐업(반경 안팎 함께)은 따로 묶어 숫자가 섞이지 않게 한다 */
@@ -66,12 +73,15 @@ export function planStoreMarkers<T>(
   app = false,
 ): MarkerPlan<T>[] {
   const cell = clusterCellForZoom(zoom, app);
+  // 상호명 말풍선이 가로로 길어 칸 너비를 말풍선 폭 이상으로 잡아 옆 매장과 겹치지 않게 한다
+  const cellWidth = Math.max(cell, app ? APP_LABEL_CELL_WIDTH : WEB_LABEL_CELL_WIDTH);
   const plans: MarkerPlan<T>[] = [];
   const singles: { group: MarkerGroup; x: number; y: number; item: T }[] = [];
 
   for (const group of ["inside", "outside", "closed"] as const) {
     for (const cluster of clusterPoints(
       points.filter((p) => p.group === group),
+      cellWidth,
       cell,
     )) {
       const [only] = cluster.items;
@@ -91,9 +101,21 @@ export function planStoreMarkers<T>(
   return plans;
 }
 
+/** 네이버지도 최대 확대 수준 */
+export const MAX_MAP_ZOOM = 21;
+
+/** 더 확대해도 풀리지 않는 묶음(최대 확대이거나 같은 자리)이면 확대 대신 목록 창으로 보여 준다 */
+export function shouldListCluster(zoom: number, points: readonly { lat: number; lng: number }[]): boolean {
+  if (zoom >= MAX_MAP_ZOOM) return true;
+  const lats = points.map((p) => p.lat);
+  const lngs = points.map((p) => p.lng);
+  // 위경도 0.00002도(약 2m) 안에 모여 있으면 같은 건물·같은 자리로 본다
+  return Math.max(...lats) - Math.min(...lats) < 0.00002 && Math.max(...lngs) - Math.min(...lngs) < 0.00002;
+}
+
 /** 묶음 원을 누르면 그 자리로 두 단계 확대한다. 네이버지도 최대 확대(21)는 넘기지 않는다 */
 export function zoomAfterClusterClick(zoom: number): number {
-  return Math.min(zoom + 2, 21);
+  return Math.min(zoom + 2, MAX_MAP_ZOOM);
 }
 
 export function escapeHtml(text: string): string {
