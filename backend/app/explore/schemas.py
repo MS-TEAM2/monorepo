@@ -2,7 +2,7 @@ from datetime import date
 from enum import IntEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Radius(IntEnum):
@@ -30,6 +30,47 @@ class RegionResolveResponse(BaseModel):
     dong_name: str | None = Field(examples=["청운효자동"])
     gu_name: str | None = Field(examples=["종로구"])
     supported: bool
+
+
+# API 명세서 A38 응답 예시. 좌표는 [경도, 위도]이고 수치는 예시다.
+REGION_BOUNDARY_EXAMPLE: dict[str, Any] = {
+    "dong_code": "11110515",
+    "dong_name": "청운효자동",
+    "gu_name": "종로구",
+    "boundary_version": "2026-10-01",
+    "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)",
+    "boundary": {
+        "type": "MultiPolygon",
+        "coordinates": [
+            [[[126.969, 37.584], [126.975, 37.584], [126.975, 37.589], [126.969, 37.584]]]
+        ],
+    },
+}
+
+
+class BoundaryGeometry(BaseModel):
+    """GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다."""
+
+    type: Literal["MultiPolygon"]
+    coordinates: list[list[list[list[float]]]] = Field(
+        description="다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. "
+        "각 고리는 첫 점으로 닫힌다"
+    )
+
+
+class RegionBoundaryResponse(BaseModel):
+    """화면에 그릴 수 있게 꼭짓점을 줄인 현재 행정동 경계."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [REGION_BOUNDARY_EXAMPLE]})
+
+    dong_code: str = Field(examples=["11110515"])
+    dong_name: str = Field(examples=["청운효자동"])
+    gu_name: str = Field(examples=["종로구"])
+    boundary_version: date = Field(description="경계 기준일", examples=["2026-10-01"])
+    source: str = Field(
+        description="출처 표시 문구(CC BY 4.0). 경계를 화면에 보일 때 함께 표시한다"
+    )
+    boundary: BoundaryGeometry
 
 
 class CategoryCount(BaseModel):

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query, Response
 
 from app.deps import DbSession, OptionalConsentedUser
 from app.errors import error_responses
@@ -10,6 +10,7 @@ from app.explore.schemas import (
     AreaSummaryResponse,
     CategoryListResponse,
     Radius,
+    RegionBoundaryResponse,
     RegionResolveResponse,
     StoreListResponse,
 )
@@ -40,6 +41,44 @@ async def list_categories(db: DbSession) -> CategoryListResponse:
 )
 async def resolve_region(lat: Latitude, lng: Longitude, db: DbSession) -> RegionResolveResponse:
     return await service.resolve_region(db, lat, lng)
+
+
+# 인증 없는 공개 자료라 캐시를 허용한다. 경계 기준일이 바뀌는 날 최대 하루는 이전 경계가 보인다.
+REGION_BOUNDARY_CACHE_CONTROL = "public, max-age=86400"
+
+
+@router.get(
+    "/regions/{dong_code}/boundary",
+    response_model=RegionBoundaryResponse,
+    responses={
+        200: {
+            "headers": {
+                "Cache-Control": {
+                    "description": f"`{REGION_BOUNDARY_CACHE_CONTROL}`. 하루 동안 캐시할 수 있다",
+                    "schema": {"type": "string", "example": REGION_BOUNDARY_CACHE_CONTROL},
+                }
+            }
+        },
+        **error_responses(404, 422, 429, 503),
+    },
+    summary="행정동 경계 (A38)",
+    description=(
+        "로그인 없이 부른다. 현재 경계(`is_active`)의 행정동만 준다. 없거나 현재 경계가 아닌 "
+        "`dong_code`는 404 `not_found`, 8자리 숫자가 아니면 422다. 경계는 화면에 그릴 수 있게 "
+        "꼭짓점을 줄인 GeoJSON MultiPolygon이며 좌표는 `[경도, 위도]`다. `source`(CC BY 4.0 출처 "
+        "표시 문구)와 `boundary_version`(경계 기준일)을 함께 준다. 응답은 하루 동안 캐시할 수 "
+        "있어, 경계 기준일이 바뀌는 날 최대 하루는 이전 경계가 보일 수 있다."
+    ),
+)
+async def get_region_boundary(
+    dong_code: Annotated[str, Path(pattern=r"^\d{8}$", description="행정동 코드 8자리")],
+    db: DbSession,
+    response: Response,
+) -> RegionBoundaryResponse:
+    boundary = await service.get_region_boundary(db, dong_code)
+    # 오류 응답에는 붙지 않도록 성공했을 때만 설정한다.
+    response.headers["Cache-Control"] = REGION_BOUNDARY_CACHE_CONTROL
+    return boundary
 
 
 @router.get(

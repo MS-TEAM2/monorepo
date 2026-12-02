@@ -3,6 +3,7 @@ A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 �
 
 from dataclasses import dataclass
 from datetime import date
+from typing import NoReturn
 
 from sqlalchemy import Integer, Numeric, cast, extract, func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -99,6 +100,11 @@ async def resolve_region(db: AsyncSession, lat: float, lng: float) -> RegionReso
         gu_name=region.gu_name,
         supported=True,
     )
+
+
+async def get_region_boundary(db: AsyncSession, dong_code: str) -> NoReturn:
+    """A38. 구현은 SCRUM-303에서 채운다."""
+    raise AppError(503, "service_unavailable", "행정동 경계를 아직 사용할 수 없습니다")
 
 
 def _point(lat: float, lng: float):

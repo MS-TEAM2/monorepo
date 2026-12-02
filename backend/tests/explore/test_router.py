@@ -1,4 +1,4 @@
-"""상권 탐색 API 명세(A03–A05, A07)와 라우트의 동작. 실제 쿼리는 test_service_db.py에서 확인한다."""
+"""상권 탐색 API 명세(A03–A05, A07, A38)와 라우트의 동작. 쿼리는 test_service_db.py에서 확인한다."""
 
 import uuid
 from datetime import date
@@ -619,3 +619,139 @@ def test_stores_response_has_closed_fields(db_client, monkeypatch):
     assert data["closed_1y"] == {"status": "exact", "count": 6, "display": "6"}
     assert data["items"][0]["status"] == "closed"
     assert data["items"][0]["closed_on"] == "2026-08-20"
+
+
+# A38 행정동 경계 (명세와 빈 라우트: SCRUM-302, 구현: SCRUM-303)
+
+BOUNDARY_PATH = "/api/v1/regions/{dong_code}/boundary"
+BOUNDARY = BOUNDARY_PATH.format(dong_code="11110515")
+CACHE_CONTROL = "public, max-age=86400"
+
+# API 명세서 A38 응답 예시. 좌표는 [경도, 위도]이고 수치는 예시다.
+BOUNDARY_EXAMPLE = {
+    "dong_code": "11110515",
+    "dong_name": "청운효자동",
+    "gu_name": "종로구",
+    "boundary_version": "2026-10-01",
+    "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)",
+    "boundary": {
+        "type": "MultiPolygon",
+        "coordinates": [
+            [[[126.969, 37.584], [126.975, 37.584], [126.975, 37.589], [126.969, 37.584]]]
+        ],
+    },
+}
+
+
+def test_boundary_spec_lists_status_codes_without_login():
+    assert set(operation(BOUNDARY_PATH)["responses"]) == {"200", "404", "422", "429", "503"}
+    assert "security" not in operation(BOUNDARY_PATH)
+
+
+def test_boundary_success_response_model():
+    schema = operation(BOUNDARY_PATH)["responses"]["200"]["content"]["application/json"]["schema"]
+
+    assert schema == {"$ref": "#/components/schemas/RegionBoundaryResponse"}
+
+
+def test_boundary_path_parameter_is_eight_digits():
+    found = parameters(BOUNDARY_PATH)
+
+    assert set(found) == {"dong_code"}
+    assert found["dong_code"]["in"] == "path"
+    assert found["dong_code"]["required"] is True
+    assert found["dong_code"]["schema"]["pattern"] == r"^\d{8}$"
+
+
+def test_boundary_fields_are_always_present():
+    response = component("RegionBoundaryResponse")
+    fields = {"dong_code", "dong_name", "gu_name", "boundary_version", "source", "boundary"}
+
+    assert set(response["properties"]) == fields
+    assert set(response["required"]) == fields
+    assert not any(is_nullable(prop) for prop in response["properties"].values())
+    geometry = component("BoundaryGeometry")
+    assert set(geometry["required"]) == {"type", "coordinates"}
+    assert geometry["properties"]["type"]["const"] == "MultiPolygon"
+
+
+def test_boundary_documents_the_cache_header():
+    header = operation(BOUNDARY_PATH)["responses"]["200"]["headers"]["Cache-Control"]
+
+    assert CACHE_CONTROL in header["description"]
+    assert header["schema"]["example"] == CACHE_CONTROL
+    # 하루 동안 이전 경계가 보일 수 있다는 점을 명세에 적는다.
+    assert "하루" in operation(BOUNDARY_PATH)["description"]
+
+
+def test_boundary_example_fits_the_response_model_and_is_shown_in_the_spec():
+    from app.explore.schemas import RegionBoundaryResponse
+
+    model = RegionBoundaryResponse.model_validate(BOUNDARY_EXAMPLE)
+
+    assert model.model_dump(mode="json") == BOUNDARY_EXAMPLE
+    assert component("RegionBoundaryResponse")["examples"] == [BOUNDARY_EXAMPLE]
+
+
+def test_boundary_without_login_reaches_the_empty_service(db_client):
+    # 로그인 토큰 없이 부르며, 구현 전(SCRUM-303)에는 service가 503을 준다.
+    response = db_client.get(BOUNDARY)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+
+
+def test_boundary_without_database_is_503(client):
+    response = client.get(BOUNDARY)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize("dong_code", ["1111051", "111105150", "abcdefgh", "1111051a", "1111 515"])
+def test_boundary_rejects_malformed_dong_code_without_querying(db_client, dong_code, monkeypatch):
+    calls = []
+
+    async def fake(db, code):
+        calls.append(code)
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY_PATH.format(dong_code=dong_code))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert calls == []
+    assert dong_code not in response.text
+
+
+def test_boundary_returns_service_result_with_cache_header(db_client, monkeypatch):
+    from app.explore.schemas import RegionBoundaryResponse
+
+    calls = []
+
+    async def fake(db, dong_code):
+        calls.append(dong_code)
+        return RegionBoundaryResponse.model_validate(BOUNDARY_EXAMPLE)
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY)
+
+    assert response.status_code == 200
+    assert response.json() == BOUNDARY_EXAMPLE
+    assert response.headers["Cache-Control"] == CACHE_CONTROL
+    assert calls == ["11110515"]
+
+
+def test_boundary_not_found_follows_spec_and_is_not_cached(db_client, monkeypatch):
+    async def fake(db, dong_code):
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "행정동을 찾을 수 없습니다", "code": "not_found"}
+    assert response.headers.get("Cache-Control") != CACHE_CONTROL
