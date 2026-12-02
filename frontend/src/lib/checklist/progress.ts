@@ -8,8 +8,8 @@ import { CATEGORY_IDS, type CategoryId } from "@/lib/routes";
 import type { SessionStorageLike } from "@/lib/session";
 
 /**
- * 체크리스트 기록 저장 (스펙 specs/opening-checklist R5, SCRUM-166).
- * 이 브라우저의 localStorage 에만 두고 서버로 보내지 않는다.
+ * 체크리스트 기록의 이 브라우저 저장 (스펙 specs/opening-checklist R5, SCRUM-166).
+ * 로그인 전에는 여기에만 둔다. 로그인하면 계정에도 저장한다(lib/checklist/account.ts, SCRUM-277).
  *
  * 팀 합의(2026-11-30): 사용자가 창업 업종을 정하고 쓴다고 보고 **1업종만** 기록한다.
  * 처음 고른 업종·신고 종류·조건과 완료 표시를 남겨, 화면을 나갔다 와도 그 체크리스트로 바로 돌아온다.
@@ -53,22 +53,29 @@ const isConditionKey = (value: unknown): value is ChecklistConditionKey =>
   typeof value === "string" && (CHECKLIST_CONDITION_KEYS as readonly string[]).includes(value);
 const isItemId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
-/** 저장값을 기록으로 바꾼다. 업종이 없거나 형식이 틀리면 null, 모르는 조건·잘못된 id 는 버린다 */
+/**
+ * 값을 기록으로 바꾼다. 업종이 없거나 형식이 틀리면 null, 모르는 조건·잘못된 id 는 버린다.
+ * 이 브라우저의 저장값과 계정 기록(A35) 모두 이 함수를 거친다
+ */
+export function toChecklistRecord(value: unknown): ChecklistRecord | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { category, reportType, conditions, done, celebrated } = value as Record<string, unknown>;
+  if (!isCategoryId(category)) return null;
+  return {
+    category,
+    reportType: isReportType(reportType) ? reportType : null,
+    conditions: Array.isArray(conditions) ? conditions.filter(isConditionKey) : [],
+    done: Array.isArray(done) ? done.filter(isItemId) : [],
+    // 보여 준 적이 있을 때만 남긴다
+    ...(celebrated === true && { celebrated: true }),
+  };
+}
+
+/** 저장 문자열을 기록으로 바꾼다. 비었거나 JSON 이 아니면 null */
 export function parseChecklistRecord(raw: string | null): ChecklistRecord | null {
   if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    const { category, reportType, conditions, done, celebrated } = parsed as Record<string, unknown>;
-    if (!isCategoryId(category)) return null;
-    return {
-      category,
-      reportType: isReportType(reportType) ? reportType : null,
-      conditions: Array.isArray(conditions) ? conditions.filter(isConditionKey) : [],
-      done: Array.isArray(done) ? done.filter(isItemId) : [],
-      // 보여 준 적이 있을 때만 남긴다
-      ...(celebrated === true && { celebrated: true }),
-    };
+    return toChecklistRecord(JSON.parse(raw));
   } catch {
     return null;
   }

@@ -50,7 +50,13 @@ import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
-import { loadChecklistRecord } from "@/lib/checklist/progress";
+import {
+  accountSyncEnabled,
+  checklistSync,
+  loadAccountChecklistRecord,
+  sameChecklistRecord,
+} from "@/lib/checklist/account";
+import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -709,7 +715,8 @@ export function ContractScreen() {
 
 /**
  * S12 체크리스트. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다.
- * 이 브라우저에 남은 기록(1업종)이 있으면 그 체크리스트부터 보여 준다 (SCRUM-166).
+ * 남은 기록(1업종)이 있으면 그 체크리스트부터 보여 준다 (SCRUM-166).
+ * 로그인했으면 계정 기록을 불러온다(A35, SCRUM-277). 불러오는 동안과 실패했을 때는 이 브라우저 기록으로 보여 준다.
  */
 export function GuideScreen() {
   const go = useGoScreen();
@@ -724,13 +731,40 @@ export function GuideScreen() {
     () => true,
     () => false,
   );
-  const savedRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated]);
+  const loggedIn = useSessionStatus() === "logged_in";
+  // 로그인·로그아웃하면 그때의 이 브라우저 기록을 다시 읽는다
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loggedIn 은 다시 읽을 때를 알리려고 넣는다
+  const localRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated, loggedIn]);
+  // 계정에서 불러온 기록. 이 브라우저 기록과 같으면 두지 않는다(화면을 다시 그리지 않는다)
+  const [account, setAccount] = useState<{ record: ChecklistRecord | null } | null>(null);
+  useEffect(() => {
+    if (!hydrated || !loggedIn || !accountSyncEnabled()) return;
+    const controller = new AbortController();
+    const startRevision = checklistSync.revision();
+    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal }).then((result) => {
+      // 불러오는 동안 사용자가 체크했으면 지금 화면의 값이 더 새롭다
+      if (controller.signal.aborted || checklistSync.revision() !== startRevision) return;
+      if (result.status === "failed") {
+        // 로그인이 끝나 실패한 것이면(401) 로그인 전처럼 이 브라우저 기록만 쓰면 되므로 알리지 않는다
+        if (accountSyncEnabled()) {
+          notify.info("계정에 저장한 체크리스트를 불러오지 못했어요", {
+            description: "이 기기에 남은 기록으로 보여 줘요.",
+          });
+        }
+        return;
+      }
+      if (!sameChecklistRecord(result.record, localRecord)) setAccount({ record: result.record });
+    });
+    return () => controller.abort();
+  }, [hydrated, loggedIn, localRecord]);
+  const fromAccount = loggedIn && account !== null;
+  const savedRecord = fromAccount ? account.record : localRecord;
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
       <CoachMarks page="guide" />
       <GuideView
-        key={`${search}|${hydrated}`}
+        key={`${search}|${hydrated}|${loggedIn}|${fromAccount}`}
         initialCategory={category}
         savedRecord={savedRecord}
         onGoMap={() => go("map")}

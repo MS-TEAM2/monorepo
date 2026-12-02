@@ -10,9 +10,10 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Celebration } from "@/components/feedback/celebration";
+import { notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import {
@@ -44,13 +45,9 @@ import {
   type ChecklistConditions,
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
+import { checklistSync } from "@/lib/checklist/account";
 import items from "@/lib/checklist/items.json";
-import {
-  clearChecklistRecord,
-  resolveChecklistEntry,
-  saveChecklistRecord,
-  type ChecklistRecord,
-} from "@/lib/checklist/progress";
+import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
 import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
@@ -65,7 +62,7 @@ const CHECKLIST = entriesToShow(validateChecklist(items).items, { sampleMode: is
 type GuideViewProps = {
   /** /guide?category= 로 들어오면 그 업종을 미리 고른다. 저장된 기록이 있으면 기록이 먼저다 */
   initialCategory?: CategoryId | null;
-  /** 이 브라우저에 남은 체크리스트 기록. 있으면 그 업종·조건의 체크리스트부터 보여 준다 */
+  /** 체크리스트 기록(로그인하면 계정 기록, 아니면 이 브라우저 기록). 있으면 그 업종·조건의 체크리스트부터 보여 준다 */
   savedRecord?: ChecklistRecord | null;
   onGoMap: () => void;
   onGoContract: () => void;
@@ -91,7 +88,8 @@ function toConditions(keys: readonly ChecklistConditionKey[] = []): ChecklistCon
 
 /**
  * S12 체크리스트(메뉴 이름은 팀 합의로 `창업 가이드` → `체크리스트`). 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다.
- * 처음 고른 업종·조건과 완료 표시는 이 브라우저에 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
+ * 처음 고른 업종·조건과 완료 표시는 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
+ * 로그인 전에는 이 브라우저에, 로그인하면 계정에도 저장한다 (SCRUM-277, lib/checklist/account.ts).
  */
 export function GuideView({
   initialCategory = null,
@@ -142,8 +140,21 @@ export function GuideView({
   const isLastGroup = safeGroupIndex >= groups.length - 1;
   const canGoNext = step !== 0 || reportType !== null;
 
+  // 계정 저장이 실패하면 한 번 알린다. 화면을 떠날 때 모아 둔 저장을 바로 보낸다 (SCRUM-277)
+  useEffect(() => {
+    const off = checklistSync.onError(() =>
+      notify.error("체크리스트를 계정에 저장하지 못했어요", {
+        description: "이 기기에는 저장됐어요. 다음에 체크하면 다시 저장해요.",
+      }),
+    );
+    return () => {
+      off();
+      void checklistSync.flush();
+    };
+  }, []);
+
   const persist = (nextDone: readonly string[], nextCelebrated = celebrated) => {
-    saveChecklistRecord({
+    checklistSync.save({
       category,
       reportType: fixedReportType ? null : chosenReportType,
       conditions: CHECKLIST_CONDITIONS.map((c) => c.key).filter((key) => conditions[key]),
@@ -204,7 +215,7 @@ export function GuideView({
   };
   const confirmCategoryChange = () => {
     if (!pendingCategory) return;
-    clearChecklistRecord();
+    checklistSync.clear();
     setRecordCategory(null);
     setDoneIds([]);
     setCelebrated(false);
