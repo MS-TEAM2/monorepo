@@ -45,26 +45,12 @@ class StoreItem(BaseModel):
     lat: float = Field(examples=[37.5665])
     lng: float = Field(examples=[126.978])
     distance_m: int = Field(examples=[120])
-
-
-class StoreListResponse(BaseModel):
-    total: int = Field(description="잘리기 전 전체 건수", examples=[1280])
-    returned: int = Field(examples=[1000])
-    truncated: bool
-    category_counts: list[CategoryCount] = Field(
-        description="잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다"
+    status: Literal["open", "closed"] = Field(
+        description="영업 중이면 open, 최근 1년 안에 폐업했으면 closed"
     )
-    base_date: date | None = Field(
-        description="조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null",
-        examples=["2026-11-22"],
+    closed_on: date | None = Field(
+        description="폐업일. 영업 중이면 null", examples=[None, "2026-08-20"]
     )
-    items: list[StoreItem] = Field(description="가까운 순, 같으면 ID 순")
-
-
-class AreaRegion(BaseModel):
-    dong_code: str = Field(examples=["11110515"])
-    dong_name: str = Field(examples=["청운효자동"])
-    gu_name: str = Field(examples=["종로구"])
 
 
 class CountValue(BaseModel):
@@ -79,6 +65,32 @@ class CountValue(BaseModel):
         description="화면 표시 문구. masked는 `5건 미만`, unavailable은 `자료 없음`",
         examples=["6"],
     )
+
+
+class StoreListResponse(BaseModel):
+    total: int = Field(description="영업 중 매장의 잘리기 전 전체 건수", examples=[1280])
+    returned: int = Field(examples=[1000])
+    truncated: bool
+    category_counts: list[CategoryCount] = Field(
+        description="영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다"
+    )
+    closed_1y: CountValue = Field(
+        description="조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). "
+        "5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다"
+    )
+    base_date: date | None = Field(
+        description="조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null",
+        examples=["2026-11-22"],
+    )
+    items: list[StoreItem] = Field(
+        description="영업 중 매장을 가까운 순(같으면 ID 순)으로, 뒤이어 폐업 매장을 같은 순으로"
+    )
+
+
+class AreaRegion(BaseModel):
+    dong_code: str = Field(examples=["11110515"])
+    dong_name: str = Field(examples=["청운효자동"])
+    gu_name: str = Field(examples=["종로구"])
 
 
 class RadiusStats(BaseModel):

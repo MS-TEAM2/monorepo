@@ -239,7 +239,7 @@ export interface paths {
         };
         /**
          * 주변 매장 조회 (A05)
-         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장만 가까운 순(같으면 ID 순)으로 준다. 중심이 서울 밖이면 400 `out_of_service_area`, 결과가 없으면 200과 빈 배열이다.
+         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장과, 최근 1년 안에 폐업한 같은 조건의 매장을 가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 `closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `dong_code`가 있으면 `radius`를 무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다.
          */
         get: operations["list_stores_api_v1_stores_get"];
         put?: never;
@@ -1850,12 +1850,25 @@ export interface components {
              * @example 120
              */
             distance_m: number;
+            /**
+             * Status
+             * @description 영업 중이면 open, 최근 1년 안에 폐업했으면 closed
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /**
+             * Closed On
+             * @description 폐업일. 영업 중이면 null
+             * @example null
+             * @example 2026-08-20
+             */
+            closed_on: string | null;
         };
         /** StoreListResponse */
         StoreListResponse: {
             /**
              * Total
-             * @description 잘리기 전 전체 건수
+             * @description 영업 중 매장의 잘리기 전 전체 건수
              * @example 1280
              */
             total: number;
@@ -1868,9 +1881,11 @@ export interface components {
             truncated: boolean;
             /**
              * Category Counts
-             * @description 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다
+             * @description 영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다
              */
             category_counts: components["schemas"]["CategoryCount"][];
+            /** @description 조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). 5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다 */
+            closed_1y: components["schemas"]["CountValue"];
             /**
              * Base Date
              * @description 조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null
@@ -1879,7 +1894,7 @@ export interface components {
             base_date: string | null;
             /**
              * Items
-             * @description 가까운 순, 같으면 ID 순
+             * @description 영업 중 매장을 가까운 순(같으면 ID 순)으로, 뒤이어 폐업 매장을 같은 순으로
              */
             items: components["schemas"]["StoreItem"][];
         };
@@ -2623,8 +2638,10 @@ export interface operations {
                 radius?: components["schemas"]["Radius"];
                 /** @description 업종 ID. 여러 번 보낸다. 없으면 외식 9종 전체 */
                 category?: string[] | null;
-                /** @description 이 API만 기본·최대 1000 */
+                /** @description 이 API만 기본·최대 1000. 영업 중 매장에만 적용 */
                 limit?: number;
+                /** @description 행정동 코드. 있으면 radius 대신 그 행정동 경계 안을 조회한다 */
+                dong_code?: string | null;
             };
             header?: never;
             path?: never;
@@ -2643,6 +2660,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

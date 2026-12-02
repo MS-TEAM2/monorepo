@@ -103,6 +103,36 @@ FAR_STORES = [
 ]
 
 
+# A05 폐업 매장용 자리. 사직동 안이며 A05 중심(청운효자동)에서 1.1km 넘게 떨어져 있어
+# 반경 1km까지의 다른 시험에 섞이지 않는다. 경도 0.0001도는 약 9m다.
+CLOSED_CENTER = (37.585, 126.9785)
+# 중식(휴게음식점, 기준일 11-23)의 최근 1년은 2025-11-24 ~ 2026-11-23이다.
+# 한식(일반음식점, 기준일 11-05)의 최근 1년은 2025-11-06 ~ 2026-11-05이다.
+# (원천, 관리번호, 상호, 업종, 상태, 폐업일, 경도 차이, 좌표 있음, 수집)
+CLOSED_STORES = [
+    ("rest", "C1", "폐업1", "chinese", "closed", "2026-02-01", -0.0004, True, "rest"),
+    ("rest", "C2", "폐업2", "chinese", "closed", "2026-03-01", -0.0003, True, "rest"),
+    ("rest", "C3", "폐업3", "chinese", "closed", "2026-06-01", -0.0002, True, "rest"),
+    ("rest", "C4", "폐업4", "chinese", "closed", "2026-10-01", -0.0001, True, "rest"),
+    ("rest", "C5", "폐업5 기준일", "chinese", "closed", "2026-11-23", 0.0001, True, "rest"),
+    ("rest", "C6", "폐업6 1년 시작", "chinese", "closed", "2025-11-24", 0.0002, True, "rest"),
+    # 아래는 모두 빠져야 한다: 1년 전 같은 날, 기준일 뒤, 폐업일 없음, 좌표 없음, 미분류
+    ("rest", "N1", "1년 전", "chinese", "closed", "2025-11-23", 0.0003, True, "rest"),
+    ("rest", "N2", "기준일 뒤", "chinese", "closed", "2026-11-24", 0.0003, True, "rest"),
+    ("rest", "N3", "폐업일 없음", "chinese", "closed", None, 0.0003, True, "rest"),
+    ("rest", "N4", "좌표 없음", "chinese", "closed", "2026-04-01", 0.0003, False, "rest"),
+    ("rest", "N5", "미분류", None, "closed", "2026-04-01", 0.0003, True, "rest"),
+    # 영업 중. 폐업 매장 앞에 와야 한다.
+    ("rest", "P1", "영업1", "chinese", "open", None, 0.0004, True, "rest"),
+    ("rest", "P2", "영업2", "chinese", "open", None, 0.0005, True, "rest"),
+    # 한식 폐업은 3건이라 5건 미만이다. 마지막 건은 한식 기준일(11-05) 뒤라 세지 않는다.
+    ("general", "G1", "한식 폐업1", "korean", "closed", "2026-01-01", 0.0004, True, "general"),
+    ("general", "G2", "한식 폐업2", "korean", "closed", "2026-05-01", 0.0004, True, "general"),
+    ("general", "G3", "한식 폐업3", "korean", "closed", "2026-09-01", 0.0004, True, "general"),
+    ("general", "G4", "한식 기준일 뒤", "korean", "closed", "2026-11-20", 0.0004, True, "general"),
+]
+
+
 def alembic(url: str, *args: str) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "alembic", "-c", "backend/alembic.ini", *args],
@@ -211,6 +241,28 @@ def seed(url: str) -> None:
                     "closed": closed,
                     "lng": far_lng + dx,
                     "lat": far_lat,
+                    "run": run_ids[run_key],
+                },
+            )
+        closed_lat, closed_lng = CLOSED_CENTER
+        for source, no, name, category, status, closed, dx, located, run_key in CLOSED_STORES:
+            connection.execute(
+                text(
+                    "INSERT INTO stores (source, management_no, name, category_id, status, "
+                    "licensed_on, closed_on, location, ingest_run_id) VALUES (:source, :no, "
+                    ":name, :category, :status, '2019-01-01', :closed, CASE WHEN :located THEN "
+                    "ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) END, :run)"
+                ),
+                {
+                    "source": source,
+                    "no": no,
+                    "name": name,
+                    "category": category,
+                    "status": status,
+                    "closed": closed,
+                    "located": located,
+                    "lng": closed_lng + dx,
+                    "lat": closed_lat,
                     "run": run_ids[run_key],
                 },
             )
@@ -444,9 +496,12 @@ def test_database_error_is_503_without_details():
 # --- A05 주변 매장 ---
 
 
-def stores(url, radius=500, categories=None, limit=1000, center=CENTER):
+def stores(url, radius=500, categories=None, limit=1000, center=CENTER, dong_code=None):
     lat, lng = center
-    return run(url, lambda db: service.list_stores(db, lat, lng, radius, categories, limit))
+    return run(
+        url,
+        lambda db: service.list_stores(db, lat, lng, radius, categories, limit, dong_code),
+    )
 
 
 def test_stores_are_open_mapped_located_and_nearest_first(database_url):
@@ -547,6 +602,142 @@ def test_unknown_or_inactive_category_is_422(database_url, categories):
         stores(database_url, categories=categories)
 
     assert (raised.value.status, raised.value.code) == (422, "validation_error")
+
+
+# --- A05 최근 1년 폐업 매장과 행정동 조회 (SCRUM-299) ---
+
+SAJIK = "11110530"
+CLOSED_IN_WINDOW = ["rest:C1", "rest:C2", "rest:C3", "rest:C4", "rest:C5", "rest:C6"]
+
+
+def test_default_query_has_only_open_items_and_masked_zero_closed(database_url):
+    result = stores(database_url)
+
+    assert {item.status for item in result.items} == {"open"}
+    assert {item.closed_on for item in result.items} == {None}
+    # 중심 근처에는 폐업일이 최근 1년 안인 매장이 없다.
+    assert result.closed_1y.model_dump() == {
+        "status": "masked",
+        "count": None,
+        "display": "5건 미만",
+    }
+
+
+def test_closed_stores_follow_open_stores_when_five_or_more(database_url):
+    result = stores(database_url, categories=["chinese"], center=CLOSED_CENTER, radius=150)
+
+    # 영업 중이 먼저 오고, 폐업은 가까운 순이다. 1년 전 같은 날·기준일 뒤·폐업일 없음·좌표 없음·
+    # 미분류는 세지도 주지도 않는다. 기준일 당일(C5)과 1년 시작일(C6)은 포함한다.
+    assert [item.id for item in result.items[:2]] == ["rest:P1", "rest:P2"]
+    assert [item.status for item in result.items] == ["open"] * 2 + ["closed"] * 6
+    assert result.closed_1y.model_dump() == {"status": "exact", "count": 6, "display": "6"}
+    closed = [item for item in result.items if item.status == "closed"]
+    assert {item.id for item in closed} == set(CLOSED_IN_WINDOW)
+    assert {item.closed_on.isoformat() for item in closed} == {
+        "2026-02-01",
+        "2026-03-01",
+        "2026-06-01",
+        "2026-10-01",
+        "2026-11-23",
+        "2025-11-24",
+    }
+    distances = [item.distance_m for item in closed]
+    assert distances == sorted(distances)
+    # 개수와 제한은 영업 중 매장만 본다.
+    assert (result.total, result.returned, result.truncated) == (2, 2, False)
+
+
+def test_fewer_than_five_closed_are_masked_and_not_listed(database_url):
+    result = stores(database_url, categories=["korean"], center=CLOSED_CENTER, radius=150)
+
+    assert result.closed_1y.model_dump() == {
+        "status": "masked",
+        "count": None,
+        "display": "5건 미만",
+    }
+    assert [item.status for item in result.items] == []
+    assert result.total == 0
+
+
+def test_closed_count_is_unavailable_without_base_date(database_url):
+    result = stores(database_url, categories=["bakery"], center=CLOSED_CENTER, radius=150)
+
+    assert result.base_date is None
+    assert result.closed_1y.model_dump() == {
+        "status": "unavailable",
+        "count": None,
+        "display": "자료 없음",
+    }
+    assert result.items == []
+
+
+def test_limit_applies_to_open_stores_only(database_url):
+    result = stores(database_url, categories=["chinese"], center=CLOSED_CENTER, radius=150, limit=1)
+
+    assert [item.status for item in result.items] == ["open"] + ["closed"] * 6
+    assert (result.total, result.returned, result.truncated) == (2, 1, True)
+    assert result.closed_1y.count == 6
+
+
+def test_closed_items_are_capped_but_count_is_not(database_url, monkeypatch):
+    monkeypatch.setattr(service, "MAX_CLOSED_ITEMS", 2)
+
+    # 중심(청운효자동)에서 가까운 순이라 서쪽 C1, C2가 먼저다.
+    result = stores(database_url, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in result.items if item.status == "closed"] == [
+        "rest:C1",
+        "rest:C2",
+    ]
+    assert result.closed_1y.count == 6
+
+
+def test_dong_code_uses_boundary_instead_of_radius(database_url):
+    # 중심은 청운효자동이지만 사직동 경계 안을 조회한다. 반경 150m로는 닿지 않는 거리다.
+    result = stores(database_url, radius=150, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in result.items if item.status == "open"] == ["rest:P1", "rest:P2"]
+    assert {item.id for item in result.items if item.status == "closed"} == set(CLOSED_IN_WINDOW)
+    assert (result.total, result.closed_1y.count) == (2, 6)
+
+
+def test_dong_code_ignores_radius(database_url):
+    small = stores(database_url, radius=150, categories=["chinese"], dong_code=SAJIK)
+    large = stores(database_url, radius=1000, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in small.items] == [item.id for item in large.items]
+
+
+def test_dong_code_counts_only_inside_boundary(database_url):
+    # 청운효자동 경계 안에는 중식 매장이 없다. 반경 1km 안에 사직동 매장이 있어도 세지 않는다.
+    result = stores(database_url, radius=1000, categories=["chinese"], dong_code="11110515")
+
+    assert result.items == []
+    assert result.total == 0
+    assert result.closed_1y.status == "masked"
+
+
+def test_dong_code_masks_small_closed_counts(database_url):
+    result = stores(database_url, categories=["korean"], dong_code=SAJIK)
+
+    assert result.closed_1y.status == "masked"
+    # 영업 중 매장은 그대로 오고 폐업 매장만 숨긴다.
+    assert {item.status for item in result.items} == {"open"}
+
+
+@pytest.mark.parametrize("dong_code", ["11119999", "11110999"])
+def test_unknown_or_inactive_dong_code_is_404(database_url, dong_code):
+    with pytest.raises(AppError) as raised:
+        stores(database_url, dong_code=dong_code)
+
+    assert (raised.value.status, raised.value.code) == (404, "not_found")
+
+
+def test_dong_code_with_center_outside_seoul_is_400(database_url):
+    with pytest.raises(AppError) as raised:
+        stores(database_url, center=(37.70, 127.20), dong_code=SAJIK)
+
+    assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
 
 
 # --- A07 반경 지표 ---
