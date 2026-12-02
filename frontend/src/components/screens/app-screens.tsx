@@ -800,9 +800,11 @@ export function GuideScreen() {
     if (!hydrated || !loggedIn || !accountSyncEnabled()) return;
     const controller = new AbortController();
     const startRevision = checklistSync.revision();
-    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal }).then((result) => {
+    // 불러오는 동안 체크하면 예전 기록으로 이 브라우저 기록을 덮지 않는다 (SCRUM-287)
+    const isStale = () => controller.signal.aborted || checklistSync.revision() !== startRevision;
+    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal, isStale }).then((result) => {
       // 불러오는 동안 사용자가 체크했으면 지금 화면의 값이 더 새롭다
-      if (controller.signal.aborted || checklistSync.revision() !== startRevision) return;
+      if (isStale()) return;
       if (result.status === "failed") {
         // 로그인이 끝나 실패한 것이면(401) 로그인 전처럼 이 브라우저 기록만 쓰면 되므로 알리지 않는다
         if (accountSyncEnabled()) {

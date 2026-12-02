@@ -33,6 +33,11 @@ export type ChecklistRecord = {
    * 초기화하거나 업종을 바꿔 기록을 지우면 다시 보여 준다. 예전 기록에는 없어서 선택 값이다
    */
   celebrated?: boolean;
+  /**
+   * 로그인한 채 바꿨는데 아직 계정에 저장되지 않았는지(SCRUM-287). 계정 형식에 없고 이 브라우저에만 둔다.
+   * 있으면 다음에 열 때 계정 기록 대신 이 기록을 계정에 올린다(lib/checklist/account.ts)
+   */
+  unsynced?: boolean;
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -59,7 +64,7 @@ const isItemId = (value: unknown): value is string => typeof value === "string" 
  */
 export function toChecklistRecord(value: unknown): ChecklistRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const { category, reportType, conditions, done, celebrated } = value as Record<string, unknown>;
+  const { category, reportType, conditions, done, celebrated, unsynced } = value as Record<string, unknown>;
   if (!isCategoryId(category)) return null;
   return {
     category,
@@ -68,6 +73,7 @@ export function toChecklistRecord(value: unknown): ChecklistRecord | null {
     done: Array.isArray(done) ? done.filter(isItemId) : [],
     // 보여 준 적이 있을 때만 남긴다
     ...(celebrated === true && { celebrated: true }),
+    ...(unsynced === true && { unsynced: true }),
   };
 }
 

@@ -44,6 +44,7 @@ import {
   type ChecklistConditions,
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
+import { ApiError } from "@/lib/api/errors";
 import { checklistSync } from "@/lib/checklist/account";
 import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
 import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
@@ -134,14 +135,30 @@ export function GuideView({
   const canGoNext = step !== 0 || reportType !== null;
 
   // 계정 저장이 실패하면 한 번 알린다. 화면을 떠날 때 모아 둔 저장을 바로 보낸다 (SCRUM-277)
+  // 탭을 닫거나 새로고침·앱 전환으로 숨겨질 때는 화면이 내려가는 처리가 돌지 않을 수 있어 keepalive 로 보낸다 (SCRUM-287)
   useEffect(() => {
-    const off = checklistSync.onError(() =>
+    const off = checklistSync.onError((error) => {
+      // 로그인이 끝나 저장하지 못한 경우. 로그인이 끝나면 이 기기 기록도 지우므로(SCRUM-288) 다시 저장된다고 하지 않는다
+      if (error instanceof ApiError && error.kind === "unauthorized") {
+        notify.error("로그인이 끝나 마지막 체크를 계정에 저장하지 못했어요", {
+          description: "다시 로그인하면 계정에 저장된 체크리스트를 보여 줘요.",
+        });
+        return;
+      }
       notify.error("체크리스트를 계정에 저장하지 못했어요", {
-        description: "이 기기에는 저장됐어요. 다음에 체크하면 다시 저장해요.",
-      }),
-    );
+        description: "이 기기에는 저장됐어요. 다음에 체크하거나 다시 열면 계정에 저장해요.",
+      });
+    });
+    const sendNow = () => void checklistSync.flush({ keepalive: true });
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") sendNow();
+    };
+    window.addEventListener("pagehide", sendNow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       off();
+      window.removeEventListener("pagehide", sendNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       void checklistSync.flush();
     };
   }, []);
