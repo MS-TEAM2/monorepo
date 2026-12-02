@@ -383,7 +383,7 @@ export function ContractResultContent({
             </button>
           </UnlinkedNotice>
           <ConfirmedTerms terms={detail.terms} />
-          <ContractFindings findings={detail.findings} />
+          <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
           {reviewLink("확인한 조건 보기")}
         </>
       )}
@@ -451,7 +451,7 @@ export function ContractResultContent({
             }}
             onSubmit={submit}
           />
-          <ContractFindings findings={detail.findings} />
+          <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
           {reviewLink("조건 다시 확인")}
         </>
       )}

@@ -5,13 +5,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ContractFindingList, ContractFindings } from "@/components/screens/contract-findings";
+import { brokerQuestions } from "@/lib/contract-questions";
 import {
+  additionalCheckCards,
+  articleLabel,
   exampleFindingCard,
   findingCards,
   koreanDate,
   lawSourceHref,
   RULE_TITLES,
+  type AdditionalCheck,
   type ContractFinding,
+  type ContractLawCheck,
+  type LawCitation,
 } from "@/lib/contract-findings";
 import { sampleContractDetail } from "@/lib/mock/contracts";
 import { RISK_CLAUSES } from "@/lib/mock/startup/data";
@@ -40,8 +46,31 @@ const LAW: NonNullable<ContractFinding["law"]> = {
   checked_at: "2026-11-26T15:30:00Z",
 };
 
-const render = (findings: ContractFinding[]) =>
-  renderToStaticMarkup(createElement(ContractFindings, { findings })).replaceAll("<!-- -->", "");
+const render = (findings: ContractFinding[], lawCheck: ContractLawCheck | null = null) =>
+  renderToStaticMarkup(createElement(ContractFindings, { findings, lawCheck })).replaceAll("<!-- -->", "");
+
+/** 추가 확인 항목의 시험용 값. 실제 조항이나 조문이 아니다 */
+const citation = (patch: Partial<LawCitation> = {}): LawCitation => ({
+  law_name: "시험법",
+  article_no: "19의2",
+  title: "시험 제목",
+  effective_on: "2026-01-02",
+  source_url: "https://example.com/law",
+  ...patch,
+});
+
+const check = (patch: Partial<AdditionalCheck> = {}): AdditionalCheck => ({
+  id: "c1",
+  page_no: 3,
+  evidence_text: "시험 추가 원문",
+  reason: "시험 추가 이유",
+  check_points: ["시험 추가 확인"],
+  question: "시험 추가 질문",
+  laws: [citation()],
+  ...patch,
+});
+
+const ok = (...items: AdditionalCheck[]): ContractLawCheck => ({ status: "ok", items });
 
 describe("위험 특약 정리", () => {
   it("중요도가 높은 순서이고 같은 중요도는 서버 순서를 둔다", () => {
@@ -174,7 +203,133 @@ describe("위험 특약 카드", () => {
   });
 });
 
+describe("추가 확인 항목", () => {
+  it.each([
+    ["10", "제10조"],
+    ["19의2", "제19조의2"],
+    [" 10의8 ", "제10조의8"],
+    ["제3조", "제3조"],
+    ["부칙", "부칙"],
+  ])("조문 번호 %s 는 %s 로 쓴다", (articleNo, label) => {
+    expect(articleLabel(articleNo)).toBe(label);
+  });
+
+  it("서버가 준 순서를 그대로 둔다", () => {
+    const cards = additionalCheckCards([check({ id: "b", page_no: 1 }), check({ id: "a", page_no: 2 })]);
+
+    expect(cards.map((card) => card.id)).toEqual(["b", "a"]);
+  });
+
+  it("항목이 있으면 위험 특약과 나눠 원문·쪽·이유·확인할 내용·질문·조문을 보여 준다", () => {
+    const html = render([finding()], ok(check()));
+
+    expect(html).toContain("꼭 확인할 특약 1건");
+    expect(html).toContain("추가 확인 항목 1건");
+    expect(html.indexOf("꼭 확인할 특약")).toBeLessThan(html.indexOf("추가 확인 항목 1건"));
+    for (const text of [
+      "계약서 3쪽",
+      "시험 추가 원문",
+      "시험 추가 이유",
+      "시험 추가 확인",
+      "시험 추가 질문",
+      "함께 검색된 법령",
+      "시험법 제19조의2",
+      "(시험 제목)",
+      "시행일 2026-01-02",
+      "적용되거나 위법이라는 뜻은 아니에요",
+    ]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('href="https://example.com/law"');
+  });
+
+  it("중요도는 붙이지 않는다", () => {
+    const html = render([], ok(check()));
+
+    expect(html).not.toMatch(/주의 (높음|보통|낮음)/);
+  });
+
+  it("조문이 여러 개면 모두 보여 주고 웹 주소가 아니면 링크를 만들지 않는다", () => {
+    const html = render(
+      [],
+      ok(
+        check({
+          laws: [
+            citation(),
+            citation({
+              law_name: "다른 시험법",
+              article_no: "10",
+              title: "둘째 제목",
+              source_url: "javascript:alert(1)",
+            }),
+            citation({ law_name: "셋째 시험법", article_no: "7의3", title: "셋째 제목" }),
+          ],
+        }),
+      ),
+    );
+
+    for (const text of ["시험법 제19조의2", "다른 시험법 제10조", "(둘째 제목)", "셋째 시험법 제7조의3"]) {
+      expect(html).toContain(text);
+    }
+    expect(html.match(/<a /g)).toHaveLength(2);
+  });
+
+  it("R01–R08 없이 추가 확인 항목만 있으면 '찾은 항목이 없어요' 대신 아래를 보라고 한다", () => {
+    const html = render([], ok(check()));
+
+    expect(html).toContain("8가지 위험 특약 규칙에 해당하는 특약은 찾지 못했어요");
+    expect(html).toContain("추가 확인 항목 1건");
+    expect(html).not.toContain("자동 검토에서 찾은 항목이 없어요");
+  });
+
+  it("ok 인데 항목이 없으면 찾지 못했다고만 하고 안전하다고 하지 않는다", () => {
+    const html = render([], ok());
+
+    expect(html).toContain("자동 검토에서 찾은 항목이 없어요");
+    expect(html).toContain("추가로 확인할 조항은 찾지 못했어요");
+    expect(html).toContain("계약서 전체는 직접 확인해 주세요");
+    expect(html).not.toContain("0건");
+    expect(html).not.toContain("확인하지 못했어요");
+  });
+
+  it("failed 는 항목 없음과 다르게 확인하지 못했다고 알린다", () => {
+    const html = render([finding()], { status: "failed", items: [] });
+
+    expect(html).toContain("추가 확인 항목은 이번에 확인하지 못했어요");
+    expect(html).toContain("꼭 확인할 특약 1건");
+    expect(html).not.toContain("추가로 확인할 조항은 찾지 못했어요");
+  });
+
+  it("null 이면 영역이 없다", () => {
+    const html = render([finding()], null);
+
+    expect(html).not.toContain("추가 확인 항목");
+    expect(html).not.toContain("함께 검색된 법령");
+  });
+
+  it("질문 복사·공유 글에는 추가 확인 항목의 질문을 넣지 않는다", () => {
+    const html = render([finding()], ok(check()));
+    const { text } = brokerQuestions(findingCards([finding()]));
+
+    expect(html).toContain("시험 추가 질문");
+    expect(text).toContain("시험 질문");
+    expect(text).not.toContain("시험 추가 질문");
+  });
+});
+
 describe("예시 데이터", () => {
+  it("올린 계약서 예시에 추가 확인 항목이 있고 조문 여러 개와 '의' 조문을 담는다", () => {
+    const { law_check } = sampleContractDetail();
+
+    expect(law_check?.status).toBe("ok");
+    const items = law_check?.items ?? [];
+    expect(items.length).toBeGreaterThan(0);
+    expect(new Set(items.map((item) => item.id)).size).toBe(items.length);
+    expect(items.some((item) => item.laws.length > 1)).toBe(true);
+    expect(items.flatMap((item) => item.laws).some((law) => law.article_no.includes("의"))).toBe(true);
+    expect(items.every((item) => item.laws.length >= 1 && item.laws.length <= 3)).toBe(true);
+  });
+
   it("올린 계약서 예시는 서버처럼 법령과 수정 제안을 비운다", () => {
     const { findings } = sampleContractDetail();
 
