@@ -315,7 +315,15 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 
 `deploy.yml`은 GitHub Variables에 지정한 생존 모델 파일을 이미지에 넣고, 새 리비전이 그 파일을 로드한 것을 확인한 뒤에만 `model_versions`의 사용 모델(`is_active`)을 옮긴다. 판정은 `backend/deploy/survival_model.py`다.
 
-**좌표 일치 확인(SCRUM-254)의 팀 결정 전에는 아래 생존 모델 변수를 넣지 않는다.** 변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
+변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
+
+**자리 이력은 끈 채로 배포한다(SCRUM-272).** API의 환경 변수 `SURVIVAL_LOCATION_HISTORY`는 기본값이 꺼짐이라 넣지 않으면 된다. 끄면 12·24·36개월이 모두 서울 업종별 Kaplan-Meier 기준선이고, 좌표 주변 매장을 읽지 않으며, A24의 `model`은 사용 모델을 지정해도 null이다. 이 상태의 배포는 좌표 확인(SCRUM-254)을 기다리지 않는다.
+
+**자리 이력은 아래를 모두 끝낸 뒤에 켠다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다.
+
+1. 화면이 진단에 선택한 위치의 좌표를 보내도록 고친다.
+2. 화면 좌표와 인허가 좌표의 일치를 확인하고 팀이 켜기로 결정해 근거를 기록한다(SCRUM-254).
+3. `az containerapp update -n ca-jjcs-api -g $RG --set-env-vars SURVIVAL_LOCATION_HISTORY=true`로 켠다. 끌 때는 값을 `false`로 넣는다. 이미지 배포로는 이 값이 바뀌지 않는다.
 
 ### 순서
 

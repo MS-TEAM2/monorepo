@@ -311,6 +311,7 @@ def test_registered_model_links_diagnosis_and_data_status(
     database_url, inputs, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setattr(service.settings, "survival_location_history", True)
     assert train(tmp_path, inputs) == 0
     model_file = tmp_path / "out" / MODEL_FILENAME
     model = load_survival_model(model_file)

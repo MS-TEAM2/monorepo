@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.data_status.calculations import is_license_stale, is_quarter_stale
 from app.data_status.constants import DATASETS, SOURCE_URLS, STORE_SOURCES
 from app.data_status.models import IngestRun
@@ -106,6 +107,9 @@ async def _active_model(db: AsyncSession) -> DataStatusModel | None:
         )
     ).one_or_none()
     if row is None:
+        return None
+    # 자리 이력을 끄면 1년도 업종 기준선이다. 쓰지 않는 모델의 지표는 내보내지 않는다.
+    if row.method != "km_baseline" and not settings.survival_location_history:
         return None
     return DataStatusModel(
         version=row.name, method=row.method, data_until=row.data_until, metrics=row.metrics
