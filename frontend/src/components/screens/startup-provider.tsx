@@ -22,7 +22,7 @@ import { clearLegacyRecords } from "@/lib/legacy-records";
 import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import { contractStageAfterNavigation } from "@/lib/contract-records";
 import type { ContractDraft } from "@/lib/contract-upload";
-import { withRegion } from "@/lib/map-region";
+import { pinLatLng, withRegion } from "@/lib/map-region";
 import { locateInSample } from "@/lib/sample-location";
 import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
@@ -167,6 +167,7 @@ function toSaved(selection: Selection): StartupSelection {
     guName: selection.neighborhood.gu,
     ...(selection.neighborhood.pinAddress ? { address: selection.neighborhood.pinAddress } : {}),
     ...(selection.neighborhood.pinLabel ? { label: selection.neighborhood.pinLabel } : {}),
+    ...(selection.neighborhood.pinCoords ? { coords: selection.neighborhood.pinCoords } : {}),
   };
 }
 
@@ -239,6 +240,7 @@ function selectionFrom(parsed: StartupSelection): Selection | null {
         ...named,
         ...(parsed.address ? { pinAddress: parsed.address } : {}),
         ...(parsed.label ? { pinLabel: parsed.label } : {}),
+        ...(parsed.coords ? { pinCoords: parsed.coords } : {}),
       }
     : named;
   const category = CATEGORIES.find((c) => c.id === parsed.categoryId);
@@ -273,11 +275,16 @@ export function reportPlace(held: HeldDiagnosis | null, selection: Selection): D
   return { ...held.place, changed: matchingDiagnosisId(held, selection) === null };
 }
 
-/** 선택값과 입력값으로 만든 진단 생성(A09) 요청 */
-function diagnosisRequest({ neighborhood, category }: Selection, form: FormState) {
+/**
+ * 선택값과 입력값으로 만든 진단 생성(A09) 요청.
+ * 좌표는 고른 위치의 위경도(pinCoords)를 보낸다. 예시 동 기준점(lat·lng)을 보내면 같은 예시 동 안의 어느 주소를 골라도
+ * 같은 좌표가 저장된다 (SCRUM-290). 예시 동을 그대로 고른 경우처럼 없으면 핀 위치를 바꿔 쓴다
+ */
+export function diagnosisRequest({ neighborhood, category, pinCenter }: Selection, form: FormState) {
+  const { lat, lng } = pinLatLng(neighborhood, pinCenter, neighborhood.pinCoords);
   return toDiagnosisCreateRequest({
     // 검색·지도로 고른 위치는 그 주소(카카오, 없으면 `행정동명 선택 위치`)를 보낸다 (SCRUM-94)
-    location: { address: neighborhood.pinAddress ?? neighborhood.addr, lat: neighborhood.lat, lng: neighborhood.lng },
+    location: { address: neighborhood.pinAddress ?? neighborhood.addr, lat, lng },
     categoryId: category.id,
     form,
   });
@@ -315,7 +322,8 @@ export function selectionFromDiagnosis(
   if (!base || !category) return null;
   const named = withRegion(base, { dongName: detail.dong_name, guName: detail.gu_name });
   return {
-    neighborhood: { ...named, pinAddress: detail.address },
+    // 진단 때 보낸 좌표를 그대로 둔다. 핀은 예시 지도 안쪽으로 당겨질 수 있다 (SCRUM-290)
+    neighborhood: { ...named, pinAddress: detail.address, pinCoords: { lat: detail.lat, lng: detail.lng } },
     category,
     categories: [category],
     radiusM: DEFAULT_SELECTION.radiusM,

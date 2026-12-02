@@ -26,6 +26,8 @@ export type StartupSelection = {
   address?: string;
   /** 검색 후보로 고른 관심 상권 이름. 예전 저장값에는 없다 (SCRUM-94) */
   label?: string;
+  /** 고른 위치의 실제 위경도. 진단 요청에 보낸다. 예전 저장값에는 없다 (SCRUM-290) */
+  coords?: { lat: number; lng: number };
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -57,7 +59,7 @@ export function parseSelection(raw: string | null): StartupSelection | null {
 /** 읽어 온 값이 선택값 모양인지 확인한다. 분석기록에 저장한 선택값도 이것으로 확인한다 (SCRUM-208) */
 export function toSelection(value: unknown): StartupSelection | null {
   if (typeof value !== "object" || value === null) return null;
-  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName, address, label } = value as Record<
+  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName, address, label, coords } = value as Record<
     string,
     unknown
   >;
@@ -77,6 +79,10 @@ export function toSelection(value: unknown): StartupSelection | null {
   }
   if (typeof address === "string" && address.length > 0) selection.address = address;
   if (typeof label === "string" && label.length > 0) selection.label = label;
+  if (typeof coords === "object" && coords !== null) {
+    const { lat, lng } = coords as Record<string, unknown>;
+    if (isFiniteNumber(lat) && isFiniteNumber(lng)) selection.coords = { lat, lng };
+  }
   return selection;
 }
 

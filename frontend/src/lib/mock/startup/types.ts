@@ -29,6 +29,11 @@ export type Neighborhood = {
   pinAddress?: string;
   /** 검색 후보를 골라 정한 관심 상권 이름 (상호명이나 짧은 주소). 지도에서 고르면 없다 (SCRUM-94) */
   pinLabel?: string;
+  /**
+   * 고른 위치의 실제 위경도 (검색 결과·기기 위치·지도에서 누른 곳). 진단 요청(A09)에 보낸다 (SCRUM-290).
+   * lat·lng 는 지도·예시 매장을 그리는 예시 동 기준점이라 고른 위치와 다르다. 예시 동을 그대로 고르면 없다
+   */
+  pinCoords?: { lat: number; lng: number };
   tag: string;
   lat: number;
   lng: number;

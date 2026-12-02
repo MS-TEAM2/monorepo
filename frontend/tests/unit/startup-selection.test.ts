@@ -71,6 +71,18 @@ describe("지도에서 고른 행정동 이름 보관 (SCRUM-219)", () => {
   });
 });
 
+describe("고른 위치의 좌표 보관 (SCRUM-290)", () => {
+  it("고른 위치의 위경도를 저장하고 되살린다. 숫자가 아니거나 예전 저장값이면 없는 것으로 본다", () => {
+    const coords = { lat: 37.546321, lng: 126.953987 };
+    expect(parseSelection(JSON.stringify({ ...selection, coords }))?.coords).toEqual(coords);
+    expect(parseSelection(JSON.stringify(selection))?.coords).toBeUndefined();
+    expect(
+      parseSelection(JSON.stringify({ ...selection, coords: { lat: "37.5", lng: 126.9 } }))?.coords,
+    ).toBeUndefined();
+    expect(parseSelection(JSON.stringify({ ...selection, coords: null }))?.coords).toBeUndefined();
+  });
+});
+
 describe("시안 화면 선택값 보관 (Notion 기획서 2장: 로그인 후 위치·반경·업종 복귀)", () => {
   it("저장한 동네·업종·반경·핀을 그대로 되살린다", () => {
     const storage = memoryStorage();

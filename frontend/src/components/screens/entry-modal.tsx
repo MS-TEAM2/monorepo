@@ -145,8 +145,17 @@ const SEARCH_DELAY_MS = 250;
 type SearchState =
   { kind: "idle" } | { kind: "searching" } | { kind: "results"; items: Neighborhood[] } | { kind: "error" };
 
-/** 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소 */
-export type LocatedArea = { neighborhood: Neighborhood; pin: Point; address?: string; label?: string };
+/**
+ * 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소,
+ * coords 는 검색 결과·기기 위치의 실제 위경도다(핀은 예시 지도 안쪽으로 당겨질 수 있다, SCRUM-290)
+ */
+export type LocatedArea = {
+  neighborhood: Neighborhood;
+  pin: Point;
+  address?: string;
+  label?: string;
+  coords?: { lat: number; lng: number };
+};
 
 /** 검색 결과가 모두 서울 밖일 때 */
 export const SEOUL_ONLY_MESSAGE =
@@ -175,7 +184,15 @@ export function locateCandidate(
   if (!isSeoulAddress(item.address)) return { kind: "outside" };
   const found = locateInSample({ lat: item.lat, lng: item.lng });
   if (!found) return { kind: "sample_outside" };
-  return { kind: "found", location: { ...found, address: item.address, label: candidateLabel(item) } };
+  return {
+    kind: "found",
+    location: {
+      ...found,
+      address: item.address,
+      label: candidateLabel(item),
+      coords: { lat: item.lat, lng: item.lng },
+    },
+  };
 }
 
 /**

@@ -138,7 +138,7 @@ export function toDiagnosisCostsInput(form: FormState): DiagnosisCostsInput {
 
 /**
  * 진단 입력 전체를 A09 요청으로 바꾼다 (SCRUM-125).
- * 위치는 진단할 동네의 대표 주소·좌표다. 면적을 비우면 보내지 않아 서버가 1년도 업종 기준선을 쓴다.
+ * 위치는 고른 위치의 주소·좌표다(SCRUM-290). 면적을 비우면 보내지 않아 서버가 1년도 업종 기준선을 쓴다.
  */
 export function toDiagnosisCreateRequest(input: {
   location: { address: string; lat: number; lng: number };
