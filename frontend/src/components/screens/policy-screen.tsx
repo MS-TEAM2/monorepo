@@ -1,6 +1,15 @@
 "use client";
 
-import { ClipboardCheck, ExternalLink, FileText } from "lucide-react";
+import {
+  ClipboardCheck,
+  ExternalLink,
+  FileText,
+  GraduationCap,
+  type LucideIcon,
+  MessagesSquare,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Reveal } from "@/components/motion";
@@ -8,15 +17,28 @@ import { PageIntro } from "@/components/screens/page-intro";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
+import { Badge } from "@/components/ui/badge";
 import { POLICIES, POLICY_CATEGORIES } from "@/lib/mock/startup/data";
 import type { Policy, PolicyCategory } from "@/lib/mock/startup/types";
+import { type PolicyType, policyTypeTone } from "@/lib/policy-category";
 import { cn } from "@/lib/utils";
 
-function CategoryBadge({ category }: { category: Policy["cat"] }) {
+/** 유형별 아이콘. 색을 구분하기 어려워도 유형을 알아볼 수 있게 색과 함께 둔다 */
+const CATEGORY_ICON: Record<PolicyType, LucideIcon> = {
+  자금: Wallet,
+  보증: ShieldCheck,
+  교육: GraduationCap,
+  컨설팅: MessagesSquare,
+};
+
+function CategoryBadge({ category }: { category: PolicyType }) {
+  const Icon = CATEGORY_ICON[category];
   return (
-    <span className="inline-block shrink-0 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-bold text-success-700">
+    // 높이를 고정하고 줄 높이를 글자 크기에 맞춰 글자와 아이콘이 위아래 가운데에 오게 한다
+    <Badge variant="outline" className={cn("h-6 px-2.5 py-0 leading-none", policyTypeTone(category))}>
+      <Icon aria-hidden="true" />
       {category}
-    </span>
+    </Badge>
   );
 }
 
