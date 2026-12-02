@@ -259,7 +259,7 @@ export interface paths {
         };
         /**
          * 상권 요약 (A07)
-         * @description 인증 선택. 로그인하지 않으면 `dong_stats`는 null, `locked`는 `["dong_stats"]`이고 `missing`에는 넣지 않는다. 로그인하면 `locked`는 빈 배열이다. 약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. 없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 400 `out_of_service_area`다. 개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다.
+         * @description 인증 선택. 로그인하지 않으면 `dong_stats`는 null, `locked`는 `["dong_stats"]`이고 `missing`에는 넣지 않는다. 로그인하면 `locked`는 빈 배열이다. 약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. 없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 400 `out_of_service_area`다. `category`를 여러 번 보내면 선택한 업종 전체를 합산해 계산한다. 개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다.
          */
         get: operations["get_area_summary_api_v1_areas_summary_get"];
         put?: never;
@@ -1680,7 +1680,7 @@ export interface components {
             radius_m: number;
             /**
              * Same Category Count
-             * @description 반경 안 같은 업종 영업 매장 수
+             * @description 반경 안 선택한 업종의 영업 매장 수. 업종이 여러 개면 합계
              * @example 24
              */
             same_category_count: number;
@@ -2712,8 +2712,8 @@ export interface operations {
                 lat: number;
                 /** @description 중심 경도 (WGS84) */
                 lng: number;
-                /** @description 업종 ID 1개 */
-                category: string;
+                /** @description 업종 ID. 1개 이상, 여러 번 보내면 합산한다 */
+                category: string[];
                 /** @description 반경(m) */
                 radius?: components["schemas"]["Radius"];
             };

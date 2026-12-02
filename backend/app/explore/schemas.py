@@ -95,7 +95,9 @@ class AreaRegion(BaseModel):
 
 class RadiusStats(BaseModel):
     radius_m: int = Field(examples=[500])
-    same_category_count: int = Field(description="반경 안 같은 업종 영업 매장 수", examples=[24])
+    same_category_count: int = Field(
+        description="반경 안 선택한 업종의 영업 매장 수. 업종이 여러 개면 합계", examples=[24]
+    )
     opened_1y: CountValue
     closed_1y: CountValue
     base_date: date | None = Field(

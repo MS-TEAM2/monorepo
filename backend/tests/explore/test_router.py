@@ -220,9 +220,14 @@ def test_summary_parameters():
     assert set(found) == {"lat", "lng", "radius", "category"}
     assert found["lat"]["required"] is True
     assert found["lng"]["required"] is True
-    # 업종은 1개 필수다(A05와 달리 반복하지 않는다).
+    # 업종은 1개 이상 필수이고 A05처럼 여러 번 보낼 수 있다.
     assert found["category"]["required"] is True
-    assert found["category"]["schema"]["type"] == "string"
+    assert found["category"]["schema"] == {
+        "type": "array",
+        "items": {"type": "string"},
+        "title": "Category",
+        "description": "업종 ID. 1개 이상, 여러 번 보내면 합산한다",
+    }
     assert radius["enum"] == [150, 300, 500, 1000]
     assert radius["default"] == 500
 
@@ -332,8 +337,16 @@ def test_summary_passes_query_and_is_logged_out_without_token(db_client, summary
     # 로그인 선택이므로 토큰이 없어도 401이 아니고, 로그인 전 응답이다.
     assert response.status_code == 200
     assert response.json() == LOGGED_OUT_SUMMARY.model_dump(mode="json")
-    assert summary_calls == [(37.5665, 126.978, radius, "cafe", False)]
+    assert summary_calls == [(37.5665, 126.978, radius, ["cafe"], False)]
     assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_summary_passes_repeated_categories_in_order(db_client, summary_calls):
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe&category=korean&category=cafe")
+
+    assert response.status_code == 200
+    # 중복 제거와 검증은 서비스가 한다. 라우트는 보낸 순서대로 넘긴다.
+    assert summary_calls == [(37.5665, 126.978, 500, ["cafe", "korean", "cafe"], False)]
 
 
 @pytest.mark.parametrize(
