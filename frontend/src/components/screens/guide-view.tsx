@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   TriangleAlert,
+  Undo2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -255,6 +256,23 @@ export function GuideView({
             <MascotTip>{STEP_TIPS[step]}</MascotTip>
           )}
 
+          {/* 체크리스트에서는 말풍선 아래 줄 오른쪽에 업종·조건 바꾸기를 둔다. 자주 쓰지 않아 흐린 작은 글자지만
+              누를 수 있게 보이도록 아이콘과 밑줄을 단다. 아래에 따라다니는 다음 시기 버튼과 떨어져 잘못 누르지 않는다 */}
+          {step === LAST_STEP && (
+            <div className="-mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => goStep(0)}
+                className="group -mr-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-ink-400 transition-colors hover:text-primary"
+              >
+                <Undo2 className="size-3.5" aria-hidden="true" />
+                <span className="underline decoration-ink-300 underline-offset-4 group-hover:decoration-primary">
+                  업종·조건 바꾸기
+                </span>
+              </button>
+            </div>
+          )}
+
           {step === 0 && (
             // 업종 고르기. 카페·패스트푸드는 아래 신고 종류까지 한 덩어리로 짚는다
             <div data-coach="guide-choice" className="space-y-4">
@@ -382,17 +400,6 @@ export function GuideView({
                 </ul>
               )}
 
-              {group && !isLastGroup && (
-                <button
-                  type="button"
-                  onClick={() => goGroup(safeGroupIndex + 1)}
-                  className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card text-sm font-bold text-primary hover:border-brand-light"
-                >
-                  다음 시기: {groups[safeGroupIndex + 1]?.phase}
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                </button>
-              )}
-
               <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-xs text-ink-500">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 면적·층·지역에 따라 절차와 기준이 달라요. 모두 체크해도 영업 가능을 보장하지 않으니 영업신고 전에 구청
@@ -425,14 +432,15 @@ export function GuideView({
               {canGoNext && <ChevronRight className="size-5" aria-hidden="true" />}
             </button>
           )}
-          {/* 체크리스트 단계에서는 이전 버튼 반대편(오른쪽)에서 처음 단계로 돌아간다 */}
-          {step === LAST_STEP && (
+          {/* 체크리스트 단계에서는 다음 시기로 넘기는 버튼이 화면 아래에 따라다닌다. 마지막 시기면 없다 */}
+          {step === LAST_STEP && group && !isLastGroup && (
             <button
               type="button"
-              onClick={() => goStep(0)}
-              className="ml-auto flex min-h-12 items-center justify-center rounded-2xl border border-brand-200 bg-primary-soft px-4 font-bold text-primary transition-colors hover:border-brand-light"
+              onClick={() => goGroup(safeGroupIndex + 1)}
+              className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary px-3 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
             >
-              업종·조건 바꾸기
+              <span className="truncate">다음 시기: {groups[safeGroupIndex + 1]?.phase}</span>
+              <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
             </button>
           )}
         </StickyActions>
