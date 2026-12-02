@@ -7,6 +7,7 @@ import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { notify } from "@/components/feedback/toast";
 import { MyAccountMenu, MyProfileCard } from "@/components/screens/my-account-menu";
+import { MyChecklistCard } from "@/components/screens/my-checklist-card";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PageShell } from "@/components/screens/page-shell";
 import { useRequireLogin } from "@/components/auth/login-required";
@@ -239,6 +240,8 @@ function useMyReports() {
       openDiagnosis(diagnosisSnapshotFor(item));
       navigate(SCREEN_PATHS.report);
     },
+    // 저장된 체크리스트가 있으면 체크리스트 화면이 그 기록부터 연다 (SCRUM-282)
+    openChecklist: () => navigate(SCREEN_PATHS.guide),
     openContractItem: (item: ContractItem) => {
       openContract(contractSnapshotFor(item, reports));
       navigate(SCREEN_PATHS.contract);
@@ -248,14 +251,16 @@ function useMyReports() {
 
 /**
  * S09 마이페이지. 헤더 계정 아이콘 메뉴로 들어온다(로그인 필요).
- * 위에서부터 프로필(로그인 수단·기록 수) → 바로 시작(새 진단·계약서 검토) → 기록 묶음(최신 3개씩) → 더 보기·개인정보 처리 → 계정.
+ * 위에서부터 프로필(로그인 수단·기록 수) → 바로 시작(새 진단·계약서 검토) → 기록 묶음(최신 3개씩) → 체크리스트(SCRUM-282)
+ * → 더 보기·개인정보 처리 → 계정.
  * 로그아웃·데이터 삭제·회원 탈퇴는 자주 쓰지 않고 되돌릴 수 없어 맨 아래에 작게 두고, 누르면 확인 창을 띄운다.
  * 3개보다 많으면 `전체 보기`로 전체 목록 페이지에 간다 (SCRUM-248).
  * 기록은 A10·A32 를 붙이기 전까지 이 브라우저 기록과 예시 기록이다 (lib/my-report, SCRUM-249).
  * 진단·계약서를 자동으로 보관하는 동작은 다른 담당이 맡는다. 이 화면은 보관된 기록을 보여 주기만 한다.
  */
 export function MyReportScreen() {
-  const { now, reports, resetAll, newDiagnosis, newContract, openDiagnosisItem, openContractItem } = useMyReports();
+  const { now, reports, resetAll, newDiagnosis, newContract, openDiagnosisItem, openContractItem, openChecklist } =
+    useMyReports();
   const diagnoses = previewRecords(reports.diagnoses);
   const contracts = previewRecords(reports.contracts);
 
@@ -312,6 +317,8 @@ export function MyReportScreen() {
             )}
           </ReportSection>
         </div>
+
+        <MyChecklistCard onOpen={openChecklist} />
 
         {/* 웹 하단 탭에서 빠진 메뉴와 개인정보 처리. 앱은 ≡ 사이드바에도 있다 */}
         <nav aria-labelledby="my-more" className="space-y-2">

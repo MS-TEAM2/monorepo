@@ -10,9 +10,10 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Celebration } from "@/components/feedback/celebration";
+import { notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { MascotTip } from "@/components/mascot";
 import {
@@ -26,11 +27,10 @@ import {
   AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { SPRING_EASE } from "@/components/motion";
+import { PhaseTrack, ProgressRing } from "@/components/screens/checklist-progress";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
-import { isMockMode } from "@/lib/api/mock";
 import { CATEGORIES } from "@/lib/categories";
 import {
   CATEGORY_AUTO_CONDITIONS,
@@ -39,33 +39,27 @@ import {
   SELECTABLE_REPORT_TYPES,
   buildChecklistGroups,
   effectiveConditions,
-  entriesToShow,
   reportTypeFor,
   type ChecklistConditions,
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
-import items from "@/lib/checklist/items.json";
-import {
-  clearChecklistRecord,
-  resolveChecklistEntry,
-  saveChecklistRecord,
-  type ChecklistRecord,
-} from "@/lib/checklist/progress";
+import { checklistSync } from "@/lib/checklist/account";
+import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
+import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
 import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
-import { validateChecklist } from "@/lib/checklist/validate";
 import type { CategoryId } from "@/lib/routes";
 import { particleRo } from "@/lib/korean-particle";
 import { cn } from "@/lib/utils";
 
 const NONE: readonly ChecklistConditionKey[] = [];
 
-// 항목 파일은 빌드에 들어가는 정적 자료다. 형식이 틀리면 아무 항목도 보이지 않는다(validateChecklist).
-const CHECKLIST = entriesToShow(validateChecklist(items).items, { sampleMode: isMockMode() });
+// 항목은 마이페이지 카드와 같은 것을 센다(lib/checklist/summary.ts)
+const CHECKLIST = VISIBLE_CHECKLIST;
 
 type GuideViewProps = {
   /** /guide?category= 로 들어오면 그 업종을 미리 고른다. 저장된 기록이 있으면 기록이 먼저다 */
   initialCategory?: CategoryId | null;
-  /** 이 브라우저에 남은 체크리스트 기록. 있으면 그 업종·조건의 체크리스트부터 보여 준다 */
+  /** 체크리스트 기록(로그인하면 계정 기록, 아니면 이 브라우저 기록). 있으면 그 업종·조건의 체크리스트부터 보여 준다 */
   savedRecord?: ChecklistRecord | null;
   onGoMap: () => void;
   onGoContract: () => void;
@@ -84,14 +78,10 @@ const LAST_STEP = SETUP_LABELS.length;
 
 const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
 
-/** 기록에 남은 조건 키 목록 → 조건 선택값 */
-function toConditions(keys: readonly ChecklistConditionKey[] = []): ChecklistConditions {
-  return { ...NO_CONDITIONS, ...Object.fromEntries(keys.map((key) => [key, true])) };
-}
-
 /**
  * S12 체크리스트(메뉴 이름은 팀 합의로 `창업 가이드` → `체크리스트`). 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다.
- * 처음 고른 업종·조건과 완료 표시는 이 브라우저에 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
+ * 처음 고른 업종·조건과 완료 표시는 1업종만 기록하고, 다시 오면 체크리스트부터 보여 준다 (SCRUM-166).
+ * 로그인 전에는 이 브라우저에, 로그인하면 계정에도 저장한다 (SCRUM-277, lib/checklist/account.ts).
  */
 export function GuideView({
   initialCategory = null,
@@ -110,7 +100,7 @@ export function GuideView({
   const [groupIndex, setGroupIndex] = useState(0);
   const [category, setCategory] = useState<CategoryId>(record?.category ?? initialCategory ?? "korean");
   const [chosenReportType, setChosenReportType] = useState<ReportType | null>(record?.reportType ?? null);
-  const [conditions, setConditions] = useState<ChecklistConditions>(() => toConditions(record?.conditions));
+  const [conditions, setConditions] = useState<ChecklistConditions>(() => conditionsFromKeys(record?.conditions));
   // 기록에 남은 업종과 그 업종의 완료 표시. 1업종만 기록한다
   const [recordCategory, setRecordCategory] = useState<CategoryId | null>(record?.category ?? null);
   const [doneIds, setDoneIds] = useState<readonly string[]>(record?.done ?? []);
@@ -142,8 +132,21 @@ export function GuideView({
   const isLastGroup = safeGroupIndex >= groups.length - 1;
   const canGoNext = step !== 0 || reportType !== null;
 
+  // 계정 저장이 실패하면 한 번 알린다. 화면을 떠날 때 모아 둔 저장을 바로 보낸다 (SCRUM-277)
+  useEffect(() => {
+    const off = checklistSync.onError(() =>
+      notify.error("체크리스트를 계정에 저장하지 못했어요", {
+        description: "이 기기에는 저장됐어요. 다음에 체크하면 다시 저장해요.",
+      }),
+    );
+    return () => {
+      off();
+      void checklistSync.flush();
+    };
+  }, []);
+
   const persist = (nextDone: readonly string[], nextCelebrated = celebrated) => {
-    saveChecklistRecord({
+    checklistSync.save({
       category,
       reportType: fixedReportType ? null : chosenReportType,
       conditions: CHECKLIST_CONDITIONS.map((c) => c.key).filter((key) => conditions[key]),
@@ -204,7 +207,7 @@ export function GuideView({
   };
   const confirmCategoryChange = () => {
     if (!pendingCategory) return;
-    clearChecklistRecord();
+    checklistSync.clear();
     setRecordCategory(null);
     setDoneIds([]);
     setCelebrated(false);
@@ -537,6 +540,10 @@ function ChoiceButton({
   );
 }
 
+/**
+ * 체크리스트 진행 (SCRUM-282). 마이페이지 카드와 같은 그라데이션 링·시기별 막대를 쓴다.
+ * 시기 막대를 누르면 그 시기의 항목을 본다.
+ */
 function ChecklistProgress({
   groups,
   done,
@@ -556,64 +563,39 @@ function ChecklistProgress({
   onReset: () => void;
   onSelectGroup: (index: number) => void;
 }) {
+  const phases = groups.map((g) => ({
+    phase: g.phase,
+    done: g.items.filter(({ entry }) => done[entry.id]).length,
+    total: g.items.length,
+  }));
+  const complete = total > 0 && doneCount === total;
+  const next = groups.flatMap((g) => g.items).find(({ entry }) => !done[entry.id])?.entry.title;
   return (
-    <>
-      <div data-coach="guide-progress" className="space-y-2 rounded-2xl bg-secondary p-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-bold text-foreground tabular-nums" aria-live="polite">
-            전체 {doneCount} / {total} 완료
-            <span className="ml-1.5 text-sm text-primary">{donePct}%</span>
+    <div data-coach="guide-progress" className="space-y-3 rounded-2xl bg-secondary p-4">
+      <div className="flex items-center gap-4">
+        <ProgressRing percent={donePct} complete={complete} />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold text-primary">전체 진행</p>
+          <p className="text-lg font-extrabold text-foreground tabular-nums" aria-live="polite">
+            {doneCount}/{total}개 완료
           </p>
-          {doneCount > 0 && (
-            <button
-              type="button"
-              onClick={onReset}
-              className="flex min-h-11 items-center gap-1 text-sm font-bold text-ink-500 hover:text-primary"
-            >
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              체크 지우기
-            </button>
-          )}
+          <p className="truncate text-xs text-ink-500">
+            {complete ? "모두 챙겼어요" : next ? `다음 할 일 · ${next}` : ""}
+          </p>
         </div>
-        <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-          <div
-            className="h-full rounded-full bg-primary"
-            style={{ width: `${donePct}%`, transition: `width 600ms ${SPRING_EASE}` }}
-          />
-        </div>
+        {doneCount > 0 && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="-mr-1 flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-xs font-bold text-ink-500 hover:text-primary"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            체크 지우기
+          </button>
+        )}
       </div>
-
-      {/* 글자 길이만큼만 차지하고, 375px에서도 줄바꿈 없이 한 줄에 둔다 */}
-      <div className="flex gap-1" role="group" aria-label="체크리스트 시기">
-        {groups.map((g, index) => {
-          const groupDone = g.items.filter(({ entry }) => done[entry.id]).length;
-          const complete = groupDone === g.items.length;
-          const active = index === activeIndex;
-          return (
-            <button
-              type="button"
-              key={g.phase}
-              aria-pressed={active}
-              onClick={() => onSelectGroup(index)}
-              className={cn(
-                "flex min-h-11 items-center justify-center gap-0.5 rounded-full border px-2.5 text-sm font-bold whitespace-nowrap transition-colors",
-                active
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input bg-card text-ink-600 hover:border-brand-light",
-              )}
-            >
-              {g.phase}
-              <span
-                className={cn("flex items-center gap-0.5 text-xs tabular-nums", active ? "opacity-80" : "text-ink-400")}
-              >
-                {complete && <Check className="size-3 shrink-0" strokeWidth={3} aria-hidden="true" />}
-                {groupDone}/{g.items.length}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </>
+      <PhaseTrack phases={phases} activeIndex={activeIndex} onSelect={onSelectGroup} />
+    </div>
   );
 }
 
