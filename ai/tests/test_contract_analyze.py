@@ -31,6 +31,8 @@ LINES = (
     # 부가세 표기가 없으면 R04가 코드로 더해진다(SCRUM-229). 이 시험은 R02만 본다.
     "월 차임 2,700,000원(부가세 별도)",
     "임차인은 모든 시설을 원상복구한다",
+    # 금액·기간·주제 줄이 아닌 일반 조항. 추가 확인 항목 후보가 된다(SCRUM-268)
+    "임대인은 예고 없이 점포에 들어올 수 있다",
 )
 PAGES = (OcrPage(1, LINES, 0.99),)
 
@@ -265,11 +267,11 @@ def test_without_law_services_there_is_no_law_check():
 def test_law_items_on_rule_lines_are_removed():
     findings = [{"rule_id": "R02", "page": 1, "line": 3, "confidence": 0.9}]
 
-    result = analyze_with_laws(law_services(law_llm(1, 3)), llm_client=llm(findings=findings))
+    result = analyze_with_laws(law_services(law_llm(4, 3)), llm_client=llm(findings=findings))
 
     assert [finding.rule_id for finding in result.findings] == ["R02"]
     assert result.law_check.status == "ok"
-    assert [item.line_no for item in result.law_check.items] == [1]
+    assert [item.line_no for item in result.law_check.items] == [4]
 
 
 def test_law_failure_keeps_terms_and_findings():
