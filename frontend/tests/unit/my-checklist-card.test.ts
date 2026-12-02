@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { phaseStates } from "@/components/screens/checklist-progress";
+import { phaseStates, ringFade } from "@/components/screens/checklist-progress";
 import { ChecklistCardView, savedLabel } from "@/components/screens/my-checklist-card";
 import { buildChecklistGroups, effectiveConditions, reportTypeFor } from "@/lib/checklist/filter";
 import {
@@ -160,27 +160,34 @@ describe("마이페이지 체크리스트 카드", () => {
 describe("진행률 링", () => {
   const render = (summary: Parameters<typeof ChecklistCardView>[0]["summary"]) =>
     renderToStaticMarkup(createElement(ChecklistCardView, { summary, updatedAt: null, onOpen: () => {} }));
-  const phases = [{ phase: "계약 전" as const, done: 1, total: 2 }];
+  const phases = [{ phase: "계약 전" as const, done: 3, total: 4 }];
   const summary = {
     category: "korean" as const,
     reportType: null,
-    done: 1,
-    total: 2,
-    percent: 50,
+    done: 3,
+    total: 4,
+    percent: 75,
     phases,
     next: { phase: "계약 전" as const, title: "건축물 용도 확인" },
   };
 
-  it("그라데이션 없이 단색이고, 끝내기 전에는 흐린 주황으로 서서히 나타난다", () => {
-    const markup = render(summary);
-    expect(markup).not.toContain("linearGradient");
-    expect(markup).toMatch(/class="[^"]*stroke-primary opacity-50/);
-    expect(markup).toContain("motion-safe:fade-in");
+  it("끝으로 갈수록 흐려지는 구간은 최대 0.2바퀴, 짧으면 진행의 절반이다", () => {
+    expect(ringFade(75)).toEqual({ solid: 0.55, end: 0.75 });
+    expect(ringFade(20)).toEqual({ solid: 0.1, end: 0.2 });
+    expect(ringFade(0)).toEqual({ solid: 0, end: 0 });
+    expect(ringFade(130).end).toBe(1);
   });
 
-  it("모두 끝내면 선명한 초록이다", () => {
-    const markup = render({ ...summary, done: 2, percent: 100, phases: [{ ...phases[0], done: 2 }], next: null });
-    expect(markup).toContain("stroke-success-500");
+  it("진행 중이면 주황 단색이고 끝부분만 투명해진다", () => {
+    const markup = render(summary);
+    expect(markup).toContain("conic-gradient(var(--primary) 0turn, var(--primary) 0.55turn, transparent 0.75turn");
+    expect(markup).not.toContain("linearGradient");
     expect(markup).not.toContain("opacity-50");
+  });
+
+  it("모두 끝내면 끊김 없는 초록 링이다", () => {
+    const markup = render({ ...summary, done: 4, percent: 100, phases: [{ ...phases[0], done: 4 }], next: null });
+    expect(markup).toContain("background:var(--success-500)");
+    expect(markup).not.toContain("conic-gradient");
   });
 });

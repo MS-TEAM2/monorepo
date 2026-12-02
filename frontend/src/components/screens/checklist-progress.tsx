@@ -19,33 +19,45 @@ export function phaseStates(phases: readonly ChecklistPhaseProgress[]): PhaseSta
   );
 }
 
+/** 링 두께(px). 마스크로 가운데를 뚫어 링 모양을 만든다 */
+const RING_WIDTH = 6;
+const RING_MASK = `radial-gradient(farthest-side, transparent calc(100% - ${RING_WIDTH}px), var(--foreground) calc(100% - ${RING_WIDTH}px))`;
+
+/** 끝으로 갈수록 흐려지는 구간의 길이(바퀴 단위). 진행이 짧으면 그 절반만 흐리게 한다 */
+export function ringFade(percent: number): { solid: number; end: number } {
+  const end = Math.min(Math.max(percent, 0), 100) / 100;
+  return { solid: Math.max(0, end - Math.min(0.2, end / 2)), end };
+}
+
 /**
- * 진행률 링. 가운데에 %를 쓴다. 단색(토큰)이다.
- * 끝내기 전에는 흐린 주황으로 두어 "아직 진행 중"으로 보이게 하고, 처음 나타날 때 서서히 떠오른다.
- * 모두 끝내면 선명한 초록으로 바뀐다.
+ * 진행률 링. 가운데에 %를 쓴다. 색은 토큰 단색(주황)이고, 진행 중에는 링 끝부분만 서서히 흐려진다.
+ * 시작점(위)은 동그란 점으로 마감한다. 모두 끝내면 끊김 없는 초록 링이 된다.
  */
 export function ProgressRing({ percent, complete }: { percent: number; complete: boolean }) {
-  const radius = 24;
-  const circumference = 2 * Math.PI * radius;
+  const { solid, end } = ringFade(percent);
+  const color = complete ? "var(--success-500)" : "var(--primary)";
+  const arc = complete
+    ? color
+    : `conic-gradient(${color} 0turn, ${color} ${solid}turn, transparent ${end}turn, transparent 1turn)`;
   return (
     <span className="relative flex size-16 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 56 56" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
-        <circle cx="28" cy="28" r={radius} fill="none" strokeWidth="5" className="stroke-muted" />
-        <circle
-          cx="28"
-          cy="28"
-          r={radius}
-          fill="none"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - percent / 100)}
-          className={cn(
-            "transition-[stroke-dashoffset,opacity,stroke] duration-700 ease-out motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700",
-            complete ? "stroke-success-500" : "stroke-primary opacity-50",
+      <span aria-hidden="true" className="absolute inset-0 rounded-full bg-muted" style={{ mask: RING_MASK }} />
+      {end > 0 && (
+        <>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full"
+            style={{ background: arc, mask: RING_MASK }}
+          />
+          {!complete && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 left-1/2 -translate-x-1/2 rounded-full"
+              style={{ width: RING_WIDTH, height: RING_WIDTH, background: color }}
+            />
           )}
-        />
-      </svg>
+        </>
+      )}
       {complete ? (
         <Check className="relative size-6 text-success-500" strokeWidth={3} aria-hidden="true" />
       ) : (

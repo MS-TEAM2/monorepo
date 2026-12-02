@@ -74,7 +74,9 @@ describe("체크리스트 진행 표시 (SCRUM-282)", () => {
     expect(markup).toContain("전체 진행");
     expect(markup).toMatch(/0\/\d+개 완료/);
     expect(markup).toContain("다음 할 일 · ");
-    expect(markup).toMatch(/stroke-primary opacity-50/);
+    // 0% 면 링을 그리지 않는다. 하나 체크하면 끝부분이 흐려지는 주황 링이다
+    expect(markup).not.toContain("conic-gradient");
+    expect(markupWith(["building-use"])).toContain("conic-gradient(var(--primary)");
     expect(markup).toContain('aria-label="체크리스트 시기"');
     expect(markup).toMatch(/aria-pressed="true"/);
   });
