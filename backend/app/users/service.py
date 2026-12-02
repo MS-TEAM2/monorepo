@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import service as auth_service
 from app.auth.models import UserSession
+from app.checklist.models import ChecklistRecord
 from app.config import settings
 from app.contracts import service as contracts_service
 from app.contracts.models import Contract
@@ -157,6 +158,7 @@ async def request_user_data_deletion(db: AsyncSession, user_id: uuid.UUID, now: 
 
     진단은 삭제 요청 시각으로, 계약은 canceling으로 바로 조회되지 않게 한다. 처리 중인 분석은
     `WHERE status = 'processing'` 조건으로 결과를 저장하므로 canceling이 되면 결과를 버린다.
+    체크리스트 기록은 원본 파일이 없어 바로 지운다.
     """
     await db.execute(
         update(Diagnosis)
@@ -168,6 +170,8 @@ async def request_user_data_deletion(db: AsyncSession, user_id: uuid.UUID, now: 
         .where(Contract.user_id == user_id, Contract.status != "canceling")
         .values(status="canceling", updated_at=now)
     )
+    # 체크리스트 기록은 원본 파일이 없으므로 1단계에서 바로 지운다(테이블 정의서 10장).
+    await db.execute(delete(ChecklistRecord).where(ChecklistRecord.user_id == user_id))
 
 
 async def purge_user_data(

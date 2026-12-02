@@ -52,7 +52,9 @@ TABLES = {
     "contract_terms",
     "contract_findings",
     "contract_additional_checks",
+    "checklist_records",
 }
+CHECKLIST_TABLES = {"checklist_records"}
 LOGIN_TABLES = {"users", "login_attempts", "sessions"}
 DIAGNOSIS_TABLES = {"model_versions", "diagnoses", "simulations"}
 CONTRACT_TABLES = {
@@ -116,24 +118,30 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0009는 체크리스트 기록 테이블 하나를 더한다.
+    alembic(database_url, "downgrade", "0008")
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES
     # 0008은 법령 확인 테이블과 contracts의 컬럼 하나를 더한다.
     alembic(database_url, "downgrade", "0007")
-    assert table_names(engine) == TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
     assert "law_check_status" not in {c["name"] for c in inspect(engine).get_columns("contracts")}
     # 0007은 위험 규칙 기준 데이터만 넣는다.
     alembic(database_url, "downgrade", "0006")
-    assert table_names(engine) == TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
     assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [0]
     # 0006은 컬럼 제약만 바꾼다.
     alembic(database_url, "downgrade", "0005")
-    assert table_names(engine) == TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
     # 리비전마다 그 리비전의 테이블만 사라지고 이전 리비전의 테이블은 남는다.
     alembic(database_url, "downgrade", "0004")
-    assert table_names(engine) == TABLES - CONTRACT_TABLES
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES
     alembic(database_url, "downgrade", "0003")
-    assert table_names(engine) == TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES
+    assert table_names(engine) == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES
     alembic(database_url, "downgrade", "0002")
-    assert table_names(engine) == TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES - LOGIN_TABLES
+    assert (
+        table_names(engine)
+        == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES - LOGIN_TABLES
+    )
     alembic(database_url, "downgrade", "0001")
     assert table_names(engine) == set()
     alembic(database_url, "upgrade", "head")
@@ -1149,3 +1157,105 @@ def test_downgrade_risk_rules_fails_while_findings_use_them(database_url, engine
     finally:
         execute_committed(engine, "DELETE FROM users")
         alembic(database_url, "upgrade", "head")
+
+
+# --- 체크리스트 기록 (checklist_records) ---
+
+
+def add_checklist_category(db, category_id="cafe") -> None:
+    db.execute(
+        text(
+            "INSERT INTO categories (id, name, seoul_codes, sort_order) "
+            "VALUES (:id, :name, ARRAY['TEST'], 1) ON CONFLICT DO NOTHING"
+        ),
+        {"id": category_id, "name": category_id},
+    )
+
+
+def add_checklist_record(db, user_id, category_id="cafe", report_type="휴게음식점") -> None:
+    add_checklist_category(db, category_id)
+    db.execute(
+        text(
+            "INSERT INTO checklist_records (user_id, category_id, report_type, created_at, "
+            "updated_at) VALUES (:user_id, :category_id, :report_type, now(), now())"
+        ),
+        {"user_id": user_id, "category_id": category_id, "report_type": report_type},
+    )
+
+
+def test_checklist_records_have_only_agreed_columns(engine):
+    query = text(
+        "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+        "WHERE table_name = 'checklist_records'"
+    )
+    with engine.connect() as connection:
+        columns = {r[0]: (r[1], r[2]) for r in connection.execute(query)}
+
+    assert columns == {
+        "user_id": ("uuid", "NO"),
+        "category_id": ("text", "NO"),
+        "report_type": ("text", "YES"),
+        "conditions": ("jsonb", "NO"),
+        "done": ("jsonb", "NO"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+    }
+
+
+def test_checklist_record_arrays_default_to_empty(db):
+    user_id = add_user(db)
+    add_checklist_record(db, user_id)
+
+    row = db.execute(text("SELECT conditions, done FROM checklist_records")).one()
+
+    assert (row.conditions, row.done) == ([], [])
+
+
+def test_checklist_record_is_one_per_user(db):
+    user_id = add_user(db)
+    add_checklist_record(db, user_id)
+
+    with pytest.raises(IntegrityError):
+        add_checklist_record(db, user_id, category_id="korean")
+
+
+@pytest.mark.parametrize("report_type", ["주점", ""])
+def test_checklist_record_rejects_unknown_report_type(db, report_type):
+    user_id = add_user(db)
+
+    with pytest.raises(IntegrityError):
+        add_checklist_record(db, user_id, report_type=report_type)
+
+
+def test_checklist_record_allows_null_report_type(db):
+    user_id = add_user(db)
+
+    add_checklist_record(db, user_id, report_type=None)
+
+    assert count(db, "checklist_records") == 1
+
+
+def test_checklist_record_rejects_unknown_references(db):
+    user_id = add_user(db)
+    add_category(db)
+    insert = text(
+        "INSERT INTO checklist_records (user_id, category_id, created_at, updated_at) "
+        "VALUES (:user_id, :category_id, now(), now())"
+    )
+
+    with pytest.raises(IntegrityError):
+        db.execute(insert, {"user_id": user_id, "category_id": "unknown"})
+
+
+def test_checklist_record_rejects_unknown_user(db):
+    with pytest.raises(IntegrityError):
+        add_checklist_record(db, uuid.UUID(int=0))
+
+
+def test_deleting_user_deletes_checklist_record(db):
+    user_id = add_user(db)
+    add_checklist_record(db, user_id)
+
+    db.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+
+    assert count(db, "checklist_records") == 0

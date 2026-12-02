@@ -466,6 +466,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checklist-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 체크리스트 기록 (A35)
+         * @description 로그인한 사용자의 체크리스트 기록을 돌려준다. 저장한 기록이 없으면 404가 아니라 200과 `record: null`이다.
+         */
+        get: operations["get_checklist_record_api_v1_checklist_record_get"];
+        /**
+         * 체크리스트 기록 저장 (A36)
+         * @description 기록을 통째로 저장한다. 없으면 만들고 있으면 바꾼다. 다른 업종을 보내면 이전 기록은 새 기록으로 대체된다. `conditions`와 `done`의 중복은 제거하고 `done`은 정렬해 저장한다. 같은 값을 다시 보내도 오류가 아니다. 업종이 없거나 형식이 틀리면 422 `validation_error`다.
+         */
+        put: operations["put_checklist_record_api_v1_checklist_record_put"];
+        post?: never;
+        /**
+         * 체크리스트 기록 삭제 (A37)
+         * @description 내 기록을 지운다. 기록이 없어도 204다.
+         */
+        delete: operations["delete_checklist_record_api_v1_checklist_record_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -541,6 +569,77 @@ export interface components {
         CategoryListResponse: {
             /** Items */
             items: components["schemas"]["CategoryItem"][];
+        };
+        /** ChecklistRecord */
+        ChecklistRecord: {
+            /**
+             * Category Id
+             * @example cafe
+             */
+            category_id: string;
+            /**
+             * Report Type
+             * @example 휴게음식점
+             */
+            report_type: ("일반음식점" | "휴게음식점" | "제과점") | null;
+            /**
+             * Conditions
+             * @example [
+             *       "franchise"
+             *     ]
+             */
+            conditions: string[];
+            /**
+             * Done
+             * @example [
+             *       "building-use",
+             *       "lease-contract"
+             *     ]
+             */
+            done: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             * @example 2026-12-02T00:00:00Z
+             */
+            updated_at: string;
+        };
+        /** ChecklistRecordRequest */
+        ChecklistRecordRequest: {
+            /**
+             * Category Id
+             * @description A03의 업종 id
+             * @example cafe
+             */
+            category_id: string;
+            /**
+             * Report Type
+             * @description 사용자가 고른 신고 종류. 업종으로 정해지면 null
+             * @example 휴게음식점
+             */
+            report_type: ("일반음식점" | "휴게음식점" | "제과점") | null;
+            /**
+             * Conditions
+             * @description 고른 조건 키. 중복은 서버가 제거한다
+             * @example [
+             *       "franchise"
+             *     ]
+             */
+            conditions: string[];
+            /**
+             * Done
+             * @description 완료한 항목 id. 중복은 서버가 제거하고 정렬해 저장한다
+             * @example [
+             *       "building-use",
+             *       "lease-contract"
+             *     ]
+             */
+            done: string[];
+        };
+        /** ChecklistRecordResponse */
+        ChecklistRecordResponse: {
+            /** @description 저장한 기록이 없으면 null */
+            record: components["schemas"]["ChecklistRecord"] | null;
         };
         /** ConsentRequest */
         ConsentRequest: {
@@ -3668,6 +3767,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataStatusResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_checklist_record_api_v1_checklist_record_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistRecordResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_checklist_record_api_v1_checklist_record_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChecklistRecordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistRecordResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_checklist_record_api_v1_checklist_record_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Too Many Requests */
