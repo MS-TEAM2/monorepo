@@ -59,7 +59,7 @@ az containerapp show -n ${PREFIX}-api -g $RG --query properties.configuration.in
   | `AZURE_SEARCH_INDEX` | `law-articles` | 위와 같음 (색인 이름) |
   | `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | `text-embedding-3-large` | 위와 같음 (임베딩 배포 이름, 주소는 `AZURE_OPENAI_ENDPOINT`) |
 
-  계약서 분석은 위 표의 `AZURE_DOCINTEL_ENDPOINT`·`AZURE_LANGUAGE_ENDPOINT`·`AZURE_OPENAI_ENDPOINT`·`AZURE_OPENAI_DEPLOYMENT`가 모두 있으면 켜진다. 2026-12-01 기준 `ca-jjcs-api`에는 `AZURE_OPENAI_DEPLOYMENT`가 없어 꺼져 있다. 법령 검색 변수만 넣을 때는 이 값을 함께 넣지 않는다.
+  계약서 분석은 위 표의 `AZURE_DOCINTEL_ENDPOINT`·`AZURE_LANGUAGE_ENDPOINT`·`AZURE_OPENAI_ENDPOINT`·`AZURE_OPENAI_DEPLOYMENT`가 모두 있으면 켜진다. `ca-jjcs-api`에는 2026-12-02 10:46(KST)에 `AZURE_OPENAI_DEPLOYMENT=gpt-5.4-mini`를 넣어 켰다(SCRUM-259). 끄려면 이 변수를 제거한다. 법령 검색 변수만 넣을 때는 이 값을 함께 넣지 않는다.
 
 - 법령 검색 리소스(SCRUM-232): AI Search `as-jjcs`(Free, West US 3, `rg-jjcs-prod-krc`, 역할 기반 접근 켜짐)와 `oai-jjcs`의 `text-embedding-3-large` 배포(Standard 50). 시연 뒤 삭제 날짜는 미정이다.
   - API 관리 ID(`id-jjcs-api`)에는 `Search Index Data Reader`와 `Cognitive Services OpenAI User`가 필요하다. 조문을 적재하는 계정에는 `Search Index Data Contributor`가 필요하고, 색인을 만들거나 바꾸려면 `Search Service Contributor`도 필요하다.
