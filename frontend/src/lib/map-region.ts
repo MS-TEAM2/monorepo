@@ -1,7 +1,7 @@
 import { getGeocoder } from "@/lib/address/geocoder";
 import { isMockMode } from "@/lib/api/mock";
 import { resolveRegion, type RegionResolve } from "@/lib/api/regions";
-import { mapPointToLatLng } from "@/lib/mock/startup/geo";
+import { mapPointToLatLng, type LatLng } from "@/lib/mock/startup/geo";
 import type { Neighborhood, Point } from "@/lib/mock/startup/types";
 import { locateInSample } from "@/lib/sample-location";
 
@@ -62,6 +62,20 @@ function defaultReverser(): Reverser {
 }
 
 /**
+ * 고른 자리의 실제 위경도 (SCRUM-298). 검색·현재 위치처럼 정확한 좌표를 받았으면 그대로 쓰고,
+ * 지도에서 눌렀으면 예시 지도의 핀 위치를 동 기준점에서 위경도로 바꾼다.
+ * 검색 좌표를 핀에서 다시 계산하지 않는 것은 핀을 지도 가장자리 안쪽으로 당겨 어긋날 수 있어서다
+ */
+export function pickedCoords(base: LatLng, pin: Point, coords?: LatLng): LatLng {
+  return coords ?? mapPointToLatLng(pin, base);
+}
+
+/** 고른 좌표를 Neighborhood 의 pinLat·pinLng 로 */
+export function toPinCoords({ lat, lng }: LatLng): Pick<Neighborhood, "pinLat" | "pinLng"> {
+  return { pinLat: lat, pinLng: lng };
+}
+
+/**
  * 지도에서 누른 곳(예시 동 기준 좌표)의 행정동을 A04 로 찾아 관심 상권 이름으로 쓴다.
  * 지도 클릭·지도에서 선택·길게 누르기·현재 위치·주소 검색이 함께 쓴다. 실제 API 모드에서만 A04 를 부른다.
  * 위치의 주소(pinAddress)는 검색으로 고른 주소를 쓰고, 없으면 카카오 좌표→주소 변환으로 얻는다(SCRUM-94).
@@ -73,11 +87,12 @@ export async function lookupRegion(
   {
     address,
     label,
+    coords,
     resolve = defaultResolver(),
     reverse = defaultReverser(),
-  }: { address?: string; label?: string; resolve?: Resolver; reverse?: Reverser } = {},
+  }: { address?: string; label?: string; coords?: LatLng; resolve?: Resolver; reverse?: Reverser } = {},
 ): Promise<RegionLookup> {
-  const { lat, lng } = mapPointToLatLng(pin, base);
+  const { lat, lng } = pickedCoords(base, pin, coords);
   const pinAddress = address ? Promise.resolve(address) : reverse(lat, lng).catch(() => null);
   let region: RegionResolve;
   try {
@@ -93,6 +108,8 @@ export async function lookupRegion(
     neighborhood: {
       ...neighborhood,
       pinAddress: (await pinAddress) ?? fallbackPinAddress(neighborhood),
+      // 진단(A09)에는 고른 자리의 좌표를 보낸다 (SCRUM-298)
+      ...toPinCoords({ lat, lng }),
       // 지도에서 다시 고르면 이전 검색 이름을 지운다
       pinLabel: label,
     },
