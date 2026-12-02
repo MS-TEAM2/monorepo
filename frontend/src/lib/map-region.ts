@@ -61,6 +61,42 @@ function defaultReverser(): Reverser {
   return (lat, lng) => geocoder.reverse(lat, lng);
 }
 
+/** 주소의 대표 좌표(카카오 주소 검색). 건물 주소면 건물 좌표다. 찾지 못하면 null */
+export type AddressLocator = (address: string) => Promise<LatLng | null>;
+
+function defaultLocator(): AddressLocator {
+  const geocoder = getGeocoder();
+  return async (address) => {
+    const [first] = (await geocoder.search(address)).filter((item) => item.kind === "address");
+    return first ? { lat: first.lat, lng: first.lng } : null;
+  };
+}
+
+/** 누른 곳에서 이보다 먼 건물 좌표는 쓰지 않는다. 큰 단지·넓은 필지에서 엉뚱한 곳으로 옮겨 가지 않게 한다 */
+export const BUILDING_SNAP_MAX_M = 100;
+
+function distanceM(a: LatLng, b: LatLng): number {
+  const north = (a.lat - b.lat) * 111_320;
+  const east = (a.lng - b.lng) * 111_320 * Math.cos((b.lat * Math.PI) / 180);
+  return Math.sqrt(north * north + east * east);
+}
+
+/**
+ * 지도·현재 위치로 고른 곳을 그 주소의 건물 좌표로 맞춘다 (SCRUM-301).
+ * 생존 모델의 `같은 자리 이력`은 좌표 2m 안의 인허가만 세는데, 인허가 좌표는 건물 좌표라
+ * 누른 좌표를 그대로 보내면 거의 항상 이력이 없는 것으로 계산된다. 주소 검색 후보는 이미 건물 좌표라 맞추지 않는다.
+ * 주소의 좌표를 얻지 못하거나 누른 곳에서 BUILDING_SNAP_MAX_M 보다 멀면 누른 좌표를 그대로 쓴다
+ */
+export async function snapToBuilding(picked: LatLng, address: string | null, locate: AddressLocator): Promise<LatLng> {
+  if (!address) return picked;
+  try {
+    const building = await locate(address);
+    return building && distanceM(building, picked) <= BUILDING_SNAP_MAX_M ? building : picked;
+  } catch {
+    return picked;
+  }
+}
+
 /**
  * 고른 자리의 실제 위경도 (SCRUM-298). 검색·현재 위치처럼 정확한 좌표를 받았으면 그대로 쓰고,
  * 지도에서 눌렀으면 예시 지도의 핀 위치를 동 기준점에서 위경도로 바꾼다.
@@ -90,10 +126,22 @@ export async function lookupRegion(
     coords,
     resolve = defaultResolver(),
     reverse = defaultReverser(),
-  }: { address?: string; label?: string; coords?: LatLng; resolve?: Resolver; reverse?: Reverser } = {},
+    locate = defaultLocator(),
+  }: {
+    address?: string;
+    label?: string;
+    coords?: LatLng;
+    resolve?: Resolver;
+    reverse?: Reverser;
+    locate?: AddressLocator;
+  } = {},
 ): Promise<RegionLookup> {
   const { lat, lng } = pickedCoords(base, pin, coords);
   const pinAddress = address ? Promise.resolve(address) : reverse(lat, lng).catch(() => null);
+  // 검색으로 고른 곳(주소를 받음)은 이미 건물 좌표다. 지도·현재 위치는 찾은 주소의 건물 좌표로 맞춘다
+  const sent = address
+    ? Promise.resolve({ lat, lng })
+    : pinAddress.then((found) => snapToBuilding({ lat, lng }, found, locate));
   let region: RegionResolve;
   try {
     region = await resolve(lat, lng);
@@ -108,8 +156,8 @@ export async function lookupRegion(
     neighborhood: {
       ...neighborhood,
       pinAddress: (await pinAddress) ?? fallbackPinAddress(neighborhood),
-      // 진단(A09)에는 고른 자리의 좌표를 보낸다 (SCRUM-298)
-      ...toPinCoords({ lat, lng }),
+      // 진단(A09)에는 고른 자리의 좌표를 보낸다 (SCRUM-298). 지도로 골랐으면 건물 좌표 (SCRUM-301)
+      ...toPinCoords(await sent),
       // 지도에서 다시 고르면 이전 검색 이름을 지운다
       pinLabel: label,
     },
