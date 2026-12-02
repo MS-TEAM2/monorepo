@@ -14,6 +14,7 @@ from ai_core.survival.baseline import (
     METRICS_FILENAME,
     MIN_AT_RISK,
     MODEL_FILENAME,
+    baseline_report,
     fit_baseline,
     kaplan_meier,
     main,
@@ -37,6 +38,7 @@ def rows(n: int, duration: int, event: bool, **kw) -> list[dict]:
         "obs_end": "2026-11-06",
         "km_sample": True,
         "popup_confirmed": False,
+        "area_sqm": 30.0,
     }
     return [row | kw for _ in range(n)]
 
@@ -91,6 +93,29 @@ def test_only_confirmed_popups_and_non_samples_are_removed():
     sample = select_sample(labels)
     assert len(sample) == 4
     assert int(sample["event"].sum()) == 1
+
+
+@pytest.mark.parametrize("area", [None, np.nan, 0, -5])
+def test_stores_without_area_are_removed_from_sample(area):
+    labels = pd.DataFrame(rows(3, 1200, False) + rows(2, 10, True, area_sqm=area))
+    sample = select_sample(labels)
+    assert len(sample) == 3
+    assert int(sample["event"].sum()) == 0
+
+
+def test_area_filter_changes_baseline_and_report():
+    labels = pd.DataFrame(rows(8, 1200, False) + rows(2, 100, True, area_sqm=None))
+    with_area_only = fit_baseline(labels).curves["korean"].estimates[0].survival
+    assert with_area_only == 1.0  # 면적 없는 폐업 2건이 빠져 12개월 폐업이 없다
+    report = baseline_report(fit_baseline(labels), labels)
+    assert report["sample"] == 8
+    assert report["area_missing_removed"] == 2
+
+
+def test_missing_area_column_is_rejected():
+    labels = pd.DataFrame(rows(3, 100, True)).drop(columns="area_sqm")
+    with pytest.raises(ValueError, match="area_sqm"):
+        select_sample(labels)
 
 
 @pytest.mark.parametrize(

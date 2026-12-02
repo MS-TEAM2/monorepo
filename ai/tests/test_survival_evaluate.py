@@ -22,6 +22,7 @@ def _row(**overrides) -> dict:
         "m12_sample": True,
         "m12_exclude_reason": None,
         "popup_confirmed": False,
+        "area_sqm": 30.0,
     }
     return row | overrides
 
@@ -41,17 +42,18 @@ def test_baseline_ignores_closures_after_cutoff():
     assert got["duration_days"].tolist() == [579, 61]
 
 
-def test_baseline_keeps_missing_area_but_drops_popup_and_common_exclusions():
+def test_baseline_drops_missing_area_popup_and_common_exclusions_but_keeps_missing_coordinates():
     rows = pd.DataFrame(
         [
-            _row(m12_sample=False, m12_exclude_reason="area_missing_or_zero"),
+            _row(m12_sample=False, m12_exclude_reason="area_missing_or_zero", area_sqm=None),
             _row(m12_sample=False, m12_exclude_reason="missing_coordinates"),
+            _row(m12_sample=False, m12_exclude_reason="missing_coordinates", area_sqm=0),
             _row(m12_sample=False, m12_exclude_reason="unmapped_category"),
             _row(m12_sample=False, m12_exclude_reason="popup_confirmed", popup_confirmed=True),
         ]
     )
 
-    assert evaluate.baseline_rows(rows, (2023,), "2024-12-31").index.tolist() == [0, 1]
+    assert evaluate.baseline_rows(rows, (2023,), "2024-12-31").index.tolist() == [1]
 
 
 def test_rows_without_full_12_months_are_dropped_even_when_closed():
