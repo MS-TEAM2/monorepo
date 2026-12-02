@@ -230,6 +230,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/regions/{dong_code}/boundary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 행정동 경계 (A38)
+         * @description 로그인 없이 부른다. 현재 경계(`is_active`)의 행정동만 준다. 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 8자리 숫자가 아니면 422다. 경계는 화면에 그릴 수 있게 꼭짓점을 줄인 GeoJSON MultiPolygon이며 좌표는 `[경도, 위도]`다. `source`(CC BY 4.0 출처 표시 문구)와 `boundary_version`(경계 기준일)을 함께 준다. 응답은 하루 동안 캐시할 수 있어, 경계 기준일이 바뀌는 날 최대 하루는 이전 경계가 보일 수 있다.
+         */
+        get: operations["get_region_boundary_api_v1_regions__dong_code__boundary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores": {
         parameters: {
             query?: never;
@@ -538,6 +558,22 @@ export interface components {
              * @description 로그인해야 볼 수 있어 비운 값. 로그인하면 빈 배열
              */
             locked: "dong_stats"[];
+        };
+        /**
+         * BoundaryGeometry
+         * @description GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다.
+         */
+        BoundaryGeometry: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "MultiPolygon";
+            /**
+             * Coordinates
+             * @description 다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. 각 고리는 첫 점으로 닫힌다
+             */
+            coordinates: number[][][][];
         };
         /** CategoryCount */
         CategoryCount: {
@@ -1694,6 +1730,72 @@ export interface components {
             base_date: string | null;
         };
         /**
+         * RegionBoundaryResponse
+         * @description 화면에 그릴 수 있게 꼭짓점을 줄인 현재 행정동 경계.
+         * @example {
+         *       "boundary": {
+         *         "coordinates": [
+         *           [
+         *             [
+         *               [
+         *                 126.969,
+         *                 37.584
+         *               ],
+         *               [
+         *                 126.975,
+         *                 37.584
+         *               ],
+         *               [
+         *                 126.975,
+         *                 37.589
+         *               ],
+         *               [
+         *                 126.969,
+         *                 37.584
+         *               ]
+         *             ]
+         *           ]
+         *         ],
+         *         "type": "MultiPolygon"
+         *       },
+         *       "boundary_version": "2026-10-01",
+         *       "dong_code": "11110515",
+         *       "dong_name": "청운효자동",
+         *       "gu_name": "종로구",
+         *       "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)"
+         *     }
+         */
+        RegionBoundaryResponse: {
+            /**
+             * Dong Code
+             * @example 11110515
+             */
+            dong_code: string;
+            /**
+             * Dong Name
+             * @example 청운효자동
+             */
+            dong_name: string;
+            /**
+             * Gu Name
+             * @example 종로구
+             */
+            gu_name: string;
+            /**
+             * Boundary Version
+             * Format: date
+             * @description 경계 기준일
+             * @example 2026-10-01
+             */
+            boundary_version: string;
+            /**
+             * Source
+             * @description 출처 표시 문구(CC BY 4.0). 경계를 화면에 보일 때 함께 표시한다
+             */
+            source: string;
+            boundary: components["schemas"]["BoundaryGeometry"];
+        };
+        /**
          * RegionResolveResponse
          * @description 서울 밖이면 supported는 false이고 나머지는 null이다.
          */
@@ -2596,6 +2698,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegionResolveResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_region_boundary_api_v1_regions__dong_code__boundary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 행정동 코드 8자리 */
+                dong_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description `public, max-age=86400`. 하루 동안 캐시할 수 있다 */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionBoundaryResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Unprocessable Content */

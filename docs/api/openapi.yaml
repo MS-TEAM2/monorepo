@@ -534,6 +534,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Service Unavailable
+  /api/v1/regions/{dong_code}/boundary:
+    get:
+      tags:
+      - explore
+      summary: 행정동 경계 (A38)
+      description: 로그인 없이 부른다. 현재 경계(`is_active`)의 행정동만 준다. 없거나 현재 경계가 아닌 `dong_code`는
+        404 `not_found`, 8자리 숫자가 아니면 422다. 경계는 화면에 그릴 수 있게 꼭짓점을 줄인 GeoJSON MultiPolygon이며
+        좌표는 `[경도, 위도]`다. `source`(CC BY 4.0 출처 표시 문구)와 `boundary_version`(경계 기준일)을
+        함께 준다. 응답은 하루 동안 캐시할 수 있어, 경계 기준일이 바뀌는 날 최대 하루는 이전 경계가 보일 수 있다.
+      operationId: get_region_boundary_api_v1_regions__dong_code__boundary_get
+      parameters:
+      - name: dong_code
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^\d{8}$
+          description: 행정동 코드 8자리
+          title: Dong Code
+        description: 행정동 코드 8자리
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegionBoundaryResponse'
+          headers:
+            Cache-Control:
+              description: '`public, max-age=86400`. 하루 동안 캐시할 수 있다'
+              schema:
+                type: string
+                example: public, max-age=86400
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Content
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
   /api/v1/stores:
     get:
       tags:
@@ -1844,6 +1901,31 @@ components:
       - locked
       title: AreaSummaryResponse
       description: 반경 값과 행정동 값은 단위가 달라 한 점수로 섞지 않는다.
+    BoundaryGeometry:
+      properties:
+        type:
+          type: string
+          const: MultiPolygon
+          title: Type
+        coordinates:
+          items:
+            items:
+              items:
+                items:
+                  type: number
+                type: array
+              type: array
+            type: array
+          type: array
+          title: Coordinates
+          description: 다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. 각 고리는 첫
+            점으로 닫힌다
+      type: object
+      required:
+      - type
+      - coordinates
+      title: BoundaryGeometry
+      description: GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다.
     CategoryCount:
       properties:
         category_id:
@@ -3684,6 +3766,63 @@ components:
       - closed_1y
       - base_date
       title: RadiusStats
+    RegionBoundaryResponse:
+      properties:
+        dong_code:
+          type: string
+          title: Dong Code
+          examples:
+          - '11110515'
+        dong_name:
+          type: string
+          title: Dong Name
+          examples:
+          - 청운효자동
+        gu_name:
+          type: string
+          title: Gu Name
+          examples:
+          - 종로구
+        boundary_version:
+          type: string
+          format: date
+          title: Boundary Version
+          description: 경계 기준일
+          examples:
+          - '2026-10-01'
+        source:
+          type: string
+          title: Source
+          description: 출처 표시 문구(CC BY 4.0). 경계를 화면에 보일 때 함께 표시한다
+        boundary:
+          $ref: '#/components/schemas/BoundaryGeometry'
+      type: object
+      required:
+      - dong_code
+      - dong_name
+      - gu_name
+      - boundary_version
+      - source
+      - boundary
+      title: RegionBoundaryResponse
+      description: 화면에 그릴 수 있게 꼭짓점을 줄인 현재 행정동 경계.
+      examples:
+      - boundary:
+          coordinates:
+          - - - - 126.969
+                - 37.584
+              - - 126.975
+                - 37.584
+              - - 126.975
+                - 37.589
+              - - 126.969
+                - 37.584
+          type: MultiPolygon
+        boundary_version: '2026-10-01'
+        dong_code: '11110515'
+        dong_name: 청운효자동
+        gu_name: 종로구
+        source: 통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)
     RegionResolveResponse:
       properties:
         dong_code:
