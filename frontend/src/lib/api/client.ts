@@ -48,6 +48,8 @@ export type RequestOptions = {
    * 공개 화면의 계정 영역(A28)과 로그아웃·탈퇴(A29·A30)처럼 401 이 "이미 로그아웃됨"인 경우에 쓴다.
    */
   redirectOnUnauthorized?: boolean;
+  /** 페이지를 닫거나 숨길 때 보내는 요청. 페이지가 내려가도 브라우저가 끝까지 보낸다(본문 64KB 이하) */
+  keepalive?: boolean;
 };
 
 function toSearchParams(query: RequestOptions["query"]): URLSearchParams {
@@ -128,6 +130,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       body:
         options.body === undefined ? undefined : isFormData ? (options.body as FormData) : JSON.stringify(options.body),
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
