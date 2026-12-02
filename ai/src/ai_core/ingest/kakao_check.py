@@ -4,9 +4,9 @@
 거리, 자리 이력 3개, 12개월 확률(`--model`을 줄 때)을 비교한다. 자리 이력은 학습 피처와 같게 센다.
 
 카카오 응답은 파일에 쓰지 않는다. 좌표는 메모리에서만 쓰고 집계값만 출력하며 주소·상호·좌표·키는
-출력하지 않는다. **카카오에 확인하기 전에는 호출하지 않는다.** 데브톡 답변은 응답을 가공한 값만
-보관하는 것도 저장으로 봤다(https://devtalk.kakao.com/t/api/153137). 집계값을 기록해도 되는지
-확인하지 않았다(`specs/survival-diagnosis/handoff.md` 5장).
+출력하지 않는다. 데브톡 답변은 응답을 가공한 값만 보관하는 것도 저장으로 봤다
+(https://devtalk.kakao.com/t/api/153137). 카카오에 묻지 않고 2026-12-02에 한 번 측정했고, 집계값을
+기록해도 되는지는 확인하지 못했다(`specs/survival-diagnosis/handoff.md` 5장).
 `--dry-run`은 호출하지 않고 표본 건수만 낸다.
 
     uv run python -m ai_core.ingest.kakao_check --csv-dir <인허가 폴더> --dry-run
