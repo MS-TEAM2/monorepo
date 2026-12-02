@@ -2,8 +2,10 @@
 
 서울 업종 단위의 12·24·36개월 생존율과 범위를 낸다. 면적·좌표·자리 이력은 쓰지 않는다.
 
-- 표본: 라벨의 `km_sample` 중 확정 팝업(`popup_confirmed`)을 뺀다(2026-11-30 결정).
-  의심 팝업과 다시 개업 의심은 남긴다. 라벨 파일과 `label_report.json`은 바꾸지 않는다.
+- 표본: 라벨의 `km_sample` 중 확정 팝업(`popup_confirmed`)과 면적 0·결측 매장을 뺀다
+  (팝업 2026-11-30, 면적 2026-12-02 결정, SCRUM-278). 면적 없는 매장은 행사·임시 등록으로
+  보이는 곳이 많아 기준선을 낮춘다. 의심 팝업과 다시 개업 의심은 남긴다.
+  라벨 파일과 `label_report.json`은 바꾸지 않는다.
 - 범위: Greenwood 분산, log-log 변환, 95%.
 - 자료 부족: 36개월 위험 집합이 MIN_AT_RISK 미만인 업종, 데이터 기준일보다 앞선 `as_of`.
 
@@ -40,7 +42,13 @@ MIN_AT_RISK = 100  # 36개월 위험 집합의 최소 크기
 HORIZON_DAYS = {12: 365, 24: 730, 36: 1095}
 REQUIRED_COLUMNS = (
     "source", "category_id", "duration_days", "event", "obs_end", "km_sample", "popup_confirmed",
+    "area_sqm",
 )  # fmt: skip
+
+
+def has_area(area: pd.Series) -> pd.Series:
+    """면적이 있는 매장. 라벨의 `area_missing_or_zero`(결측·0 이하)와 같은 기준이다."""
+    return pd.to_numeric(area, errors="coerce") > 0
 
 
 @dataclass(frozen=True)
@@ -123,7 +131,7 @@ class KaplanMeierBaseline:
 
 
 def select_sample(labels: pd.DataFrame) -> pd.DataFrame:
-    """Kaplan-Meier 표본에서 확정 팝업을 뺀다."""
+    """Kaplan-Meier 표본에서 확정 팝업과 면적 없는 매장을 뺀다."""
     missing = sorted(set(REQUIRED_COLUMNS) - set(labels.columns))
     if missing:
         raise ValueError(f"라벨에 필요한 열이 없습니다: {missing}")
@@ -131,7 +139,7 @@ def select_sample(labels: pd.DataFrame) -> pd.DataFrame:
     for column in ("event", "km_sample", "popup_confirmed"):
         if not pd.api.types.is_bool_dtype(labels[column]):
             raise ValueError(f"{column} 열은 True·False 값이어야 합니다")
-    sample = labels[labels["km_sample"] & ~labels["popup_confirmed"]]
+    sample = labels[labels["km_sample"] & ~labels["popup_confirmed"] & has_area(labels["area_sqm"])]
     if sample.empty:
         raise ValueError("Kaplan-Meier 표본이 비어 있습니다")
     unknown = sorted(set(sample["category_id"].astype(str)) - set(CATEGORY_IDS))
@@ -164,13 +172,16 @@ def baseline_report(model: KaplanMeierBaseline, labels: pd.DataFrame) -> dict:
         "model_version": model.version,
         "data_as_of": model.data_as_of.isoformat(),
         "obs_end_by_source": {str(k): v.date().isoformat() for k, v in obs_end.items()},
-        "rule": "km_sample 에서 popup_confirmed 제외",
+        "rule": "km_sample 에서 popup_confirmed 와 면적 0·결측 제외",
         "interval": {"level": INTERVAL_LEVEL, "method": "Greenwood, log-log"},
         "min_at_risk_36m": MIN_AT_RISK,
         "sample": len(sample),
         "events_closed": int(sample["event"].sum()),
         "censored": int((~sample["event"]).sum()),
         "popup_confirmed_removed": int((labels["km_sample"] & labels["popup_confirmed"]).sum()),
+        "area_missing_removed": int(
+            (labels["km_sample"] & ~labels["popup_confirmed"] & ~has_area(labels["area_sqm"])).sum()
+        ),
         "categories": {
             category: asdict(curve) | {"available": curve.estimates[-1].at_risk >= MIN_AT_RISK}
             for category, curve in model.curves.items()
@@ -193,6 +204,7 @@ def sample_labels(rows_per_category: int = 1500, seed: int = 42) -> pd.DataFrame
             "obs_end": "2026-01-01",
             "km_sample": True,
             "popup_confirmed": rng.random(n) < 0.03,
+            "area_sqm": np.where(rng.random(n) < 0.02, np.nan, rng.uniform(10, 200, n)),
         }
     )
 
