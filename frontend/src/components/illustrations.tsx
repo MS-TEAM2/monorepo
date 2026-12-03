@@ -1,12 +1,14 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 
+import { useReducedMotionSafe } from "@/components/motion";
 import { cn } from "@/lib/utils";
 
 /**
  * 서비스 일러스트. 마스코트와 같은 차양 지붕 가게를 소재로 쓴다. 색은 globals.css 토큰만 쓴다.
  * 움직임은 화면마다 한 번(들어올 때) 또는 기다리는 동안의 반복 하나만 둔다. "동작 줄이기"면 마지막 모습만 그린다.
+ * 첫 렌더는 서버 HTML 과 같도록 움직이는 모습으로 그리고, 동작 줄이기면 바로 그림을 새로 그려(key) 마지막 모습으로 바꾼다.
  * 모두 장식이라 화면 낭독기에서는 숨긴다(글로 같은 내용을 함께 쓴다).
  */
 
@@ -61,7 +63,7 @@ function Awning({
  * 서비스가 하는 일(한 자리를 골라 네 가지를 본다)을 그림 하나로 보여 준다. 로그인·진단 빈 화면에 쓴다.
  */
 export function StreetScene({ className }: { className?: string }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionSafe();
   const enter = (delay: number) =>
     reduce
       ? {}
@@ -78,7 +80,12 @@ export function StreetScene({ className }: { className?: string }) {
     { x: 266, y: 20, w: 64, label: "계약서" },
   ];
   return (
-    <svg viewBox="0 0 334 190" className={cn("h-auto w-full", className)} aria-hidden="true">
+    <svg
+      key={reduce ? "still" : "moving"}
+      viewBox="0 0 334 190"
+      className={cn("h-auto w-full", className)}
+      aria-hidden="true"
+    >
       {/* 땅 */}
       <rect x="0" y="168" width="334" height="22" rx="11" className="fill-brand-50" />
       <path
@@ -200,14 +207,19 @@ export function StreetScene({ className }: { className?: string }) {
  * loop 면 분석을 기다리는 동안 계속 훑는다(분석 중 화면). 아니면 들어올 때 한 번(올리기 화면).
  */
 export function ContractScan({ className, loop = false }: { className?: string; loop?: boolean }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionSafe();
   const lines = [44, 58, 72, 86, 100, 114, 128];
   const marks = [
     { y: 70, w: 64, delay: 0.7 },
     { y: 112, w: 46, delay: 1.0 },
   ];
   return (
-    <svg viewBox="0 0 200 170" className={cn("h-auto w-full", className)} aria-hidden="true">
+    <svg
+      key={reduce ? "still" : "moving"}
+      viewBox="0 0 200 170"
+      className={cn("h-auto w-full", className)}
+      aria-hidden="true"
+    >
       <defs>
         <linearGradient id="scan-beam" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="var(--brand)" stopOpacity="0" />
@@ -294,9 +306,14 @@ export function ContractScan({ className, loop = false }: { className?: string; 
 
 /** 문에 걸린 `준비 중` 팻말이 살짝 흔들린다. 없는 주소(404)에 쓴다 */
 export function ClosedSign({ className }: { className?: string }) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionSafe();
   return (
-    <svg viewBox="0 0 220 170" className={cn("h-auto w-full", className)} aria-hidden="true">
+    <svg
+      key={reduce ? "still" : "moving"}
+      viewBox="0 0 220 170"
+      className={cn("h-auto w-full", className)}
+      aria-hidden="true"
+    >
       <rect x="20" y="40" width="180" height="128" rx="12" strokeWidth="3" className="fill-card stroke-foreground" />
       <Awning x={26} y={40} width={168} count={7} tone="brand" />
       <rect

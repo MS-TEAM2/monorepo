@@ -659,6 +659,7 @@ export function SalesSplitBar({ split }: { split: SalesSplit | null }) {
         {split.parts.map((part, index) => (
           <div
             key={part.key}
+            data-motion=""
             className={SPLIT_COLOR[part.key]}
             style={{ width: entered ? `${part.pct}%` : "0%", ...springTransition("width", 700, index * 80) }}
           />
