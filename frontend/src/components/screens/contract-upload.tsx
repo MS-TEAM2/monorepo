@@ -25,6 +25,7 @@ import {
   CONTRACT_CONSENTS,
   type ContractConsent,
 } from "@/lib/contract-consent";
+import { prepareContractPhotos } from "@/lib/contract-image";
 import {
   ACCEPTED_TYPES,
   addContractFiles,
@@ -117,6 +118,9 @@ export function ContractUpload({
   // 브라우저(웹)에서는 카메라 찍기 버튼을 두지 않는다. 앱에서만 스캐너(구버전 앱은 카메라)를 연다
   const showCamera = appInfo !== null;
   const [scanning, setScanning] = useState(false);
+  /** 고른 사진을 줄여 다시 그리는 중. 이 동안 파일 목록이 바뀌지 않게 고르기·빼기·올리기를 막는다 */
+  const [preparing, setPreparing] = useState(false);
+  const busy = submitting || preparing;
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
@@ -147,13 +151,19 @@ export function ContractUpload({
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
-  const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
+  const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
     // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
-    if (picked.length === 0 || !allConsented || guest) return;
-    addPicked(picked);
+    if (picked.length === 0 || !allConsented || guest || busy) return;
+    // 큰 사진(iPhone 사진 보관함의 HEIC 등)은 글자 인식에 맞게 줄여 JPEG 로 다시 그린다 (SCRUM-306)
+    setPreparing(true);
+    try {
+      addPicked(await prepareContractPhotos(picked));
+    } finally {
+      setPreparing(false);
+    }
   };
 
   const addPicked = (picked: File[]) => {
@@ -264,7 +274,7 @@ export function ContractUpload({
             <button
               type="button"
               onClick={scan}
-              disabled={submitting || scanning}
+              disabled={busy || scanning}
               aria-disabled={!allConsented || guest || undefined}
               className={cn(
                 "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
@@ -288,7 +298,7 @@ export function ContractUpload({
               accept={CAMERA_TYPES}
               capture
               locked={!allConsented || guest}
-              disabled={submitting}
+              disabled={busy}
               onLocked={lockedPick}
               onChange={pickFiles}
             />
@@ -302,7 +312,7 @@ export function ContractUpload({
             accept={ACCEPTED_TYPES}
             multiple
             locked={!allConsented || guest}
-            disabled={submitting}
+            disabled={busy}
             onLocked={lockedPick}
             onChange={pickFiles}
           />
@@ -334,7 +344,7 @@ export function ContractUpload({
                 </span>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={busy}
                   aria-label={`${file.name} 빼기`}
                   onClick={() => changeFiles(files.filter((_, i) => i !== index))}
                   className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
@@ -373,7 +383,7 @@ export function ContractUpload({
         {/* 준비가 덜 됐어도 누를 수 있게 둔다. 누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
         <button
           type="button"
-          disabled={submitting}
+          disabled={busy}
           aria-disabled={!canSubmit || undefined}
           onClick={submit}
           data-coach="contract-submit"
@@ -384,7 +394,13 @@ export function ContractUpload({
               : "bg-muted text-ink-400 shadow-none",
           )}
         >
-          {submitting ? "올리는 중이에요…" : guest ? "로그인하고 계약서 올리기" : "계약서 올리기"}
+          {submitting
+            ? "올리는 중이에요…"
+            : preparing
+              ? "사진을 준비하고 있어요…"
+              : guest
+                ? "로그인하고 계약서 올리기"
+                : "계약서 올리기"}
         </button>
       </StickyActions>
 
