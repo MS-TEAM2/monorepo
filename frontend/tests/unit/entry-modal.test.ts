@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { EntryModal, SEOUL_ONLY_MESSAGE, splitSeoulCandidates, walkMinutes } from "@/components/screens/entry-modal";
+import { areaValue, EntryModal, SEOUL_ONLY_MESSAGE, splitSeoulCandidates } from "@/components/screens/entry-modal";
 import { EMPTY_DRAFT, type EntryDraft } from "@/lib/entry-draft";
 import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 
@@ -10,6 +10,7 @@ const COMPLETE: EntryDraft = {
   neighborhood: NEIGHBORHOODS[0]!,
   categories: [CATEGORIES[0]!],
   radiusM: 500,
+  areaBasis: "radius",
   pin: INITIAL_PIN,
 };
 
@@ -28,12 +29,51 @@ function render(draft: EntryDraft = COMPLETE, applied = true) {
   );
 }
 
+describe("areaValue", () => {
+  it("반경 기준이면 거리, 행정동 기준이면 관심 상권의 행정동 이름을 보여 준다", () => {
+    expect(areaValue(COMPLETE)).toBe("500m");
+    expect(areaValue({ ...COMPLETE, radiusM: 1000 })).toBe("1km");
+    expect(areaValue({ ...COMPLETE, areaBasis: "dong" })).toBe(NEIGHBORHOODS[0]!.shortName);
+    expect(areaValue({ ...EMPTY_DRAFT, areaBasis: "dong" })).toBe("행정동");
+  });
+
+  it("행정동 기준을 고르면 조건 값에 반경 거리를 보여 주지 않는다", () => {
+    const markup = render({ ...COMPLETE, areaBasis: "dong" });
+    expect(markup).not.toContain("500m");
+  });
+});
+
 describe("EntryModal", () => {
+  it("분석한 뒤에는 분석하기 대신 결과로 가는 버튼을 보여 준다", () => {
+    const before = render();
+    expect(before).toContain("분석하기");
+    const after = renderToStaticMarkup(
+      createElement(EntryModal, {
+        draft: COMPLETE,
+        onChange: vi.fn(),
+        onAnalyze: vi.fn(),
+        picking: false,
+        onPickingChange: vi.fn(),
+        onLocate: vi.fn(),
+        applied: true,
+        collapseKey: 0,
+        hasResults: true,
+      }),
+    );
+    expect(after).toContain("결과 보기");
+    expect(after).toContain("조건을 바꾸면 결과에 바로 반영돼요");
+    expect(after).not.toMatch(/>분석하기</);
+  });
+
   it("shows the three items with current values without covering the map", () => {
     const markup = render();
 
     expect(markup).not.toContain('aria-modal="true"');
-    for (const label of ["관심 상권", "업종 선택", "분석 반경"]) expect(markup).toContain(label);
+    for (const label of ["관심 상권", "업종 선택", "분석 범위"]) expect(markup).toContain(label);
+    // 장소(관심 상권 → 분석 범위)를 정한 뒤 업종으로 거른다
+    expect(markup).toMatch(/1\.<\/span> 관심 상권/);
+    expect(markup).toMatch(/2\.<\/span> 분석 범위/);
+    expect(markup).toMatch(/3\.<\/span> 업종 선택/);
     expect(markup).toContain(NEIGHBORHOODS[0].shortName);
     expect(markup).toContain(CATEGORIES[0].label);
     expect(markup).toContain("500m");
@@ -74,12 +114,6 @@ describe("EntryModal", () => {
     expect(markup).toContain(">분석하기<");
     expect(markup).not.toContain("이 조건으로 지도 보기");
     expect(markup).not.toContain('disabled=""');
-  });
-});
-
-describe("walkMinutes", () => {
-  it("1분에 80m 기준으로 반경까지 걷는 시간을 반올림한다", () => {
-    expect([150, 300, 500, 1000].map(walkMinutes)).toEqual([2, 4, 6, 13]);
   });
 });
 

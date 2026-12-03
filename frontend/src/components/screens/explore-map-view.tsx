@@ -3,6 +3,7 @@
 import {
   Calculator,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   FileText,
   List,
@@ -30,11 +31,32 @@ import { useDongBoundary, type DongBoundaryState } from "@/lib/use-dong-boundary
 import { NO_DATA } from "@/lib/area-summary";
 import { toDongView } from "@/lib/map-area-data";
 import { useMapAreaData } from "@/lib/use-map-area-data";
+import { useCategorySummaries } from "@/lib/use-category-summaries";
+import {
+  dongIndicatorRowsFrom,
+  dongStoreRowsFrom,
+  radiusCountsFrom,
+  radiusRowsFrom,
+  type CategoryCountsRow,
+  type StoreCounts,
+} from "@/lib/category-breakdown";
 import { latLngToMapPoint, mapPointToLatLng } from "@/lib/mock/startup/geo";
 import { cssToken, naverMapClientId } from "@/lib/naver-map";
 import { pinCursor } from "@/lib/pin-cursor";
-import { summaryCategoryFor } from "@/lib/summary-category";
-import { APP_OVERLAY_ZOOM } from "@/lib/app-mode";
+import { particleRo } from "@/lib/korean-particle";
+import { goChoices, goConfirmTitle, initialPick, type GoAction } from "@/lib/go-confirm";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogIcon,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useNarrowScreen } from "@/hooks/use-wide-screen";
 import { cn } from "@/lib/utils";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
@@ -64,6 +86,11 @@ const NO_CATEGORIES: Category[] = [];
 
 const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: true };
 const NO_STORES: PlacedStore[] = [];
+/** 업종별 표에서 처음에 보여 줄 줄 수 */
+const TABLE_PREVIEW_ROWS = 5;
+/** 펼친 다른 기준 결과. 펼칠 때 위에서 살짝 내려오며 나타난다 */
+const OTHER_PANEL =
+  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
 
 const SLOW = "…";
 /** 영업 중 매장 수. 조회 중이면 …, 아직 없으면 자료 없음 */
@@ -76,6 +103,14 @@ function countText(value: { status: string; display: string } | null | undefined
   if (!value) return loading ? SLOW : "-";
   return value.status === "exact" ? `${value.display}건` : value.display;
 }
+
+/** 정확한 개수(영업 수 등). 조회 중이면 …, 없으면 - */
+function numText(value: number | null, loading: boolean): string {
+  if (value !== null) return `${value.toLocaleString("ko-KR")}건`;
+  return loading ? SLOW : "-";
+}
+const manText = (man: number | null) => (man === null ? NO_DATA : `${man.toLocaleString("ko-KR")}만`);
+const pctText = (pct: number | null) => (pct === null ? NO_DATA : `${pct}%`);
 
 type Placed = {
   distM: number;
@@ -134,6 +169,8 @@ type ExploreMapViewProps = {
   flyTo?: FlyTo | null;
   /** GPS 버튼으로 찾은 내 위치. 지도에 깜빡이는 파란 점으로 보여 준다 */
   myLocation?: MyLocation | null;
+  /** 분석 기준. 시작 패널 3번 단계에서 고른다. 반경이면 원, 행정동이면 경계를 그리고 그 기준의 요약만 보여 준다 */
+  area?: MapArea;
 };
 
 /** 행정동 탭 아래의 경계 안내: 받는 중·실패·출처(CC BY 4.0)와 기준일 */
@@ -199,7 +236,6 @@ function storeOrder(store: PlacedStore, selectedId: string | undefined, hoveredI
  */
 export function ExploreMapView({
   neighborhood,
-  category,
   radiusM,
   pinCenter,
   onMovePin,
@@ -224,6 +260,7 @@ export function ExploreMapView({
   resultSlot = null,
   flyTo = null,
   myLocation = null,
+  area = "radius",
 }: ExploreMapViewProps) {
   const containerRef = useRef<SVGSVGElement>(null);
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -255,8 +292,23 @@ export function ExploreMapView({
     return { x: Number(n.toFixed(1)), y: Number(l.toFixed(1)) };
   };
   const selectionKey = `${neighborhood.dongCode}-${categories.map((c) => c.id).join(",")}-${radiusM}`;
-  // 요약 수치(반경·행정동 집계)는 고른 업종 전체의 합계다(A07). 진단·계약서로 갈 때만 업종 1개가 필요하다
-  const summaryCategory = summaryCategoryFor({ categories, allCategories: CATEGORIES, current: category });
+  // 분석 업종: 3단계에서 고른 업종(고르지 않았으면 9종 전체). 결과는 이 업종들의 합계로 보여 준다
+  const summaryChoices = goChoices(categories, CATEGORIES);
+  const allCategories = categories.length === 0;
+  const singleCategory = summaryChoices.length === 1 ? (summaryChoices[0] ?? null) : null;
+  // 진단·계약서는 업종 하나로만 간다. 누르면 확인 창에서 업종을 하나 고르고(하나뿐이면 그대로) 확인받는다
+  const [confirmGo, setConfirmGo] = useState<{ action: GoAction; picked: Category | null } | null>(null);
+  // picked 를 주면(업종별 표의 행) 그 업종을 골라 둔 채로 연다
+  // 업종이 하나면 묻지 않고 바로 진단·계약서로 간다. 여러 개·전체면 확인 창에서 하나를 고른다
+  const openConfirm = (action: GoAction, picked?: Category) => {
+    const only = initialPick(categories);
+    if (!picked && only) {
+      if (action === "contract") onGoContract(only);
+      else onGoDiagnose(only);
+      return;
+    }
+    setConfirmGo({ action, picked: picked ?? null });
+  };
   const categoriesTitle =
     categories.length === 0
       ? "전체 업종"
@@ -283,16 +335,12 @@ export function ExploreMapView({
   const [listOpen, setListOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(true);
   // 앱에서는 매장 목록을 분석 결과 창의 탭으로 보여 준다 (SCRUM-238)
-  const inApp = useAppMode();
-  // 분석 결과 보기: 반경 기준(인허가) · 행정동 기준(집계) · 매장 목록(앱만). 지도는 반경이면 원, 행정동이면 경계를 그린다
-  const [summaryView, setSummaryViewState] = useState<"radius" | "dong" | "stores">("radius");
-  // 매장 목록 탭은 기준이 아니다. 마지막으로 고른 기준(반경·행정동)을 그대로 두고 그 기준 안의 매장을 보여 준다
-  const [lastArea, setLastArea] = useState<MapArea>("radius");
-  const area: MapArea = summaryView === "stores" ? lastArea : summaryView;
-  const setSummaryView = (view: "radius" | "dong" | "stores") => {
-    setSummaryViewState(view);
-    if (view !== "stores") setLastArea(view);
-  };
+  const appMode = useAppMode();
+  // 하단 시트로 그린다: 앱(웹뷰)이거나 좁은 화면 웹. 분석 결과는 시트의 결과 화면(resultSlot)에 그린다
+  const narrow = useNarrowScreen();
+  const inApp = appMode || narrow;
+  // 분석 기준(반경·행정동)은 시작 패널에서 고른다. 앱 분석창은 그 기준의 요약 · 매장 목록 두 탭만 둔다
+  const [summaryView, setSummaryView] = useState<"summary" | "stores">("summary");
   const [seenSummaryKey, setSeenSummaryKey] = useState(summaryKey);
   if (seenSummaryKey !== summaryKey) {
     setSeenSummaryKey(summaryKey);
@@ -324,7 +372,8 @@ export function ExploreMapView({
     area,
     fallbackDongCode: neighborhood.dongCode,
     enabled: layers.stores,
-    // 개업 수는 A07 에서 온다. 분석하기를 누른 뒤에야 부르면 폐업(A05)보다 늦게 뜨므로 조건이 반영되면 미리 받는다
+    // 개업 수는 A07 에서 온다. 분석하기를 누른 뒤에야 부르면 폐업(A05)보다 늦게 뜨므로 조건이 반영되면 미리 받는다.
+    // 행정동 기준도 분석하기 전에 고를 수 있고, 매장(A05)을 그 동으로 조회하려면 A07 로 동을 먼저 알아야 한다
     summaryEnabled: layers.stores || layers.summary,
     authenticated: !dongLocked,
   });
@@ -412,6 +461,63 @@ export function ExploreMapView({
         .sort((e, t) => e.distM - t.distM),
     [storesWithDistance],
   );
+  // 업종을 여러 개(전체 포함) 고르면 합계 아래에 업종별 표를 둔다. A07 은 업종을 합산해 주므로 업종마다 따로 부른다
+  const categorySummaries = useCategorySummaries({
+    pin: pinLatLng,
+    radiusM,
+    categoryIds: singleCategory ? [] : summaryChoices.map((c) => c.id),
+    enabled: layers.summary,
+    authenticated: !dongLocked,
+  });
+  const radiusRows = useMemo(
+    () => (singleCategory ? null : radiusRowsFrom(summaryChoices, categorySummaries.summaries)),
+    [singleCategory, summaryChoices, categorySummaries.summaries],
+  );
+  const dongStoreRows = useMemo(
+    () => (singleCategory || area !== "dong" ? null : dongStoreRowsFrom(summaryChoices, mapData.list)),
+    [singleCategory, area, summaryChoices, mapData.list],
+  );
+  const dongIndicatorRows = useMemo(
+    () => (singleCategory ? null : dongIndicatorRowsFrom(summaryChoices, categorySummaries.summaries)),
+    [singleCategory, summaryChoices, categorySummaries.summaries],
+  );
+  // 고른 기준의 합계: 영업·폐업은 A05(반경 또는 행정동), 1년 개업은 반경 A07 에서만 온다(행정동이면 비어 `-`)
+  const areaCounts: StoreCounts = {
+    active: stats?.activeCount ?? null,
+    opened: stats?.opened1y ?? null,
+    closed: stats?.closed1y ?? null,
+  };
+  // 행정동 기준에서 펼쳐 보는 반경 합계는 반경 A07 에서 온다
+  const radiusCounts = radiusCountsFrom(mapData.summary);
+  // 고르지 않은 기준의 결과를 펼쳐 봤는지. 기준을 바꾸면 다시 접힌다
+  const [otherOpenFor, setOtherOpenFor] = useState<MapArea | null>(null);
+  // 업종별 표는 5줄까지만 보이고 나머지는 `더보기`로 펼친다(전체 9종이면 패널이 길어진다). 조건이 바뀌면 다시 접힌다
+  const [moreOpen, setMoreOpen] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
+  const isMore = (id: string) => moreOpen.key === selectionKey && moreOpen.ids.includes(id);
+  const toggleMore = (id: string) =>
+    setMoreOpen((prev) => {
+      const ids = prev.key === selectionKey ? prev.ids : [];
+      return { key: selectionKey, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] };
+    });
+  function visibleRows<T>(id: string, rows: readonly T[]): readonly T[] {
+    return rows.length > TABLE_PREVIEW_ROWS && !isMore(id) ? rows.slice(0, TABLE_PREVIEW_ROWS) : rows;
+  }
+  const moreButton = (id: string, total: number) =>
+    total > TABLE_PREVIEW_ROWS && (
+      <button
+        type="button"
+        aria-expanded={isMore(id)}
+        onClick={() => toggleMore(id)}
+        className="flex min-h-9 w-full items-center justify-center gap-1 rounded-xl text-xs font-bold text-ink-500 transition-colors hover:bg-secondary hover:text-primary"
+      >
+        {isMore(id) ? "접기" : `더보기 (${total - TABLE_PREVIEW_ROWS}개 더)`}
+        <ChevronDown
+          className={cn("size-3.5 transition-transform duration-200", isMore(id) && "rotate-180")}
+          aria-hidden="true"
+        />
+      </button>
+    );
+  const otherOpen = otherOpenFor === area;
   // 지도에는 선택한 반경(행정동 탭이면 경계) 안의 매장만 그린다
   const storesInside = useMemo(() => storesWithDistance.filter((e) => e.inside), [storesWithDistance]);
   /** 반경 안 영업 매장 목록. 누르면 그 매장을 고르고 지도를 매장 위치로 옮긴다 */
@@ -455,190 +561,292 @@ export function ExploreMapView({
   const peakPct = Math.max(1, ...(dongView?.timeSlots.map((e) => e.pct) ?? []));
   // 분석 결과 내용. 웹은 아래쪽 요약 창에, 앱은 하단 분석창의 결과 화면(resultSlot)에 그린다 (SCRUM-238 비교안)
   const radiusLabel = radiusM >= 1000 ? "1km" : `${radiusM}m`;
-  // 웹 요약 창 위의 기준 탭 (앱은 분석창 위 appTabs 가 같은 역할을 한다)
-  const areaTabs = (
-    <div
-      role="tablist"
-      aria-label="집계 기준"
-      className="relative grid grid-cols-2 gap-1 rounded-2xl bg-secondary p-1 app:hidden"
-    >
-      {/* 선택 표시는 크기를 늘리거나 튕기지 않고 옆으로 밀리기만 한다 */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.75rem)/2)] rounded-xl bg-primary-soft shadow-sm",
-          "transition-transform duration-200 ease-out motion-reduce:transition-none",
-          summaryView === "dong" && "translate-x-[calc(100%+0.25rem)]",
-        )}
-      />
-      {(
-        [
-          ["radius", `반경 ${radiusLabel} 기준`],
-          ["dong", `${dongLabel} 기준`],
-        ] as const
-      ).map(([id, label]) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={summaryView === id}
-          onClick={() => setSummaryView(id)}
-          className={cn(
-            "relative min-h-10 rounded-xl text-sm font-bold transition-colors duration-200",
-            summaryView === id ? "text-primary" : "text-ink-500 hover:text-foreground",
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-  const summaryBody = (
-    <div
-      data-coach="explore-summary"
-      className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 app:max-h-none app:space-y-3 app:overflow-visible app:p-4"
-    >
-      {areaTabs}
-      {/* 두 탭 내용은 모두 그려 두고 지금 탭만 보인다(hidden). 탭을 바꾸면 다시 나타나며 미끄러져 들어온다 */}
-      <div
-        role="tabpanel"
-        aria-label={`반경 ${radiusLabel} 기준`}
-        hidden={area !== "radius"}
-        className="space-y-2 pb-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
-      >
+  /** 매장 수 카드(영업·1년 개업·1년 폐업). where 는 `반경 500m`·`공덕동 안`처럼 어디서 셌는지 */
+  const storeCounts = (
+    where: string,
+    counts: StoreCounts,
+    rows: CategoryCountsRow[] | null,
+    { loading, rowsLoading }: { loading: boolean; rowsLoading: boolean },
+  ) => {
+    // 행정동 업종별 표는 영업 수만 있다(폐업 매장은 업종을 공개하지 않는다). 값이 하나도 없는 열은 그리지 않는다
+    const showFlows = rows?.some((r) => r.counts.opened !== null || r.counts.closed !== null) ?? false;
+    const flowCols = showFlows || rowsLoading;
+    return (
+      <section aria-label={`${where} 매장 수`} className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-            반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`} · 인허가 기준
+            {where} · 인허가 기준 · {allCategories ? "전체" : categoriesTitle}
           </span>
           <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
         </div>
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
-            <div className="text-sm text-ink-600">{categories.length === 1 ? "영업 동일업종" : "영업 매장"}</div>
+            <div className="text-sm text-ink-600">{singleCategory ? "영업 동일업종" : "영업 매장"}</div>
             <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
-              {activeText(stats, mapData.loading)}
+              {numText(counts.active, loading)}
             </div>
           </div>
           <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
             <div className="text-sm text-success-700">1년 개업</div>
-            {/* 개업 수는 A07 이 고른 업종 전체(없으면 9종 전체)를 합산해 준다 */}
             <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-              {countText(stats?.opened1y, mapData.loading || mapData.summaryLoading)}
+              {countText(counts.opened, loading)}
             </div>
           </div>
           <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
             <div className="text-sm text-destructive-700">1년 폐업</div>
             <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
-              {countText(stats?.closed1y, mapData.loading)}
+              {countText(counts.closed, loading)}
             </div>
           </div>
         </div>
-      </div>
-      <div
-        role="tabpanel"
-        aria-label={`${dongLabel} 기준`}
-        hidden={area !== "dong"}
-        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
-      >
-        {dongLocked ? (
-          <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+        {rows && (
+          // 업종별 매장 수. 행을 누르면 그 업종을 골라 둔 채로 진단 확인 창을 연다
+          <table className="w-full table-fixed text-sm tabular-nums">
+            <caption className="sr-only">{where} 업종별 매장 수</caption>
+            <thead>
+              <tr className="text-xs text-ink-500">
+                <th scope="col" className="w-[34%] py-1 text-left font-medium">
+                  업종
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  영업
+                </th>
+                {flowCols && (
+                  <>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      1년 개업
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      1년 폐업
+                    </th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {visibleRows(where, rows).map(({ category: c, counts: row }) => (
+                <tr key={c.id}>
+                  <th scope="row" className="py-0.5 text-left">
+                    <button
+                      type="button"
+                      onClick={() => openConfirm("diagnose", c)}
+                      aria-label={`${c.label}${particleRo(c.label)} 진단하기`}
+                      className="-ml-1 inline-flex min-h-9 items-center gap-0.5 rounded-lg px-1 font-bold text-foreground transition-colors hover:text-primary"
+                    >
+                      {c.label}
+                      <ChevronRight className="size-3.5 text-ink-400" aria-hidden="true" />
+                    </button>
+                  </th>
+                  <td className="py-0.5 text-right text-ink-700">{numText(row.active, loading)}</td>
+                  {flowCols && (
+                    <>
+                      <td className="py-0.5 text-right text-success-700">{countText(row.opened, rowsLoading)}</td>
+                      <td className="py-0.5 text-right text-destructive-700">{countText(row.closed, rowsLoading)}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {rows && moreButton(where, rows.length)}
+      </section>
+    );
+  };
+  /** 행정동 상권 지표(A07 dong_stats). 로그인 전에는 잠근다. 업종을 여러 개 고르면 추정매출·개업률·폐업률을 업종별 표로 본다 */
+  const indicatorTitle = singleCategory ? singleCategory.label : allCategories ? "전체" : categoriesTitle;
+  const dongIndicators = (
+    <section aria-label={`${dongLabel} 상권 지표`}>
+      {dongLocked ? (
+        <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+          <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
+            {dongLabel} 집계
+          </span>
+          <p className="flex gap-2 text-sm text-ink-600">
+            <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            유동인구·추정매출·개업·폐업률은 로그인하면 볼 수 있어요. 로그인하면 지금 고른 동네·반경·업종으로 돌아와요.
+          </p>
+          {onLogin && (
+            <button
+              type="button"
+              onClick={onLogin}
+              className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+            >
+              <LogIn className="size-4" aria-hidden="true" />
+              로그인하고 보기
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+          <div className="flex items-center justify-between gap-2">
             <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-              {dongLabel} 집계
+              {dongLabel} 집계{dongView ? ` · ${dongView.quarter}` : ""} · {indicatorTitle}
             </span>
-            <p className="flex gap-2 text-sm text-ink-600">
-              <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              유동인구·추정매출·개업·폐업률은 로그인하면 볼 수 있어요. 로그인하면 지금 고른 동네·반경·업종으로 돌아와요.
-            </p>
-            {onLogin && (
-              <button
-                type="button"
-                onClick={onLogin}
-                className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-              >
-                <LogIn className="size-4" aria-hidden="true" />
-                로그인하고 보기
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-                {dongLabel} 집계{dongView ? ` · ${dongView.quarter}` : ""} · {categoriesTitle}
+            {dongView && singleCategory && (
+              <span className="text-sm font-bold text-primary tabular-nums">
+                추정매출 {manText(dongView.avgSalesMan)}
               </span>
-              {dongView && (
-                <span className="text-sm font-bold text-primary tabular-nums">
-                  추정매출{" "}
-                  {dongView.avgSalesMan === null ? NO_DATA : `${dongView.avgSalesMan.toLocaleString("ko-KR")}만`}
-                </span>
-              )}
-            </div>
-            {!dongView ? (
-              mapData.summaryLoading ? (
-                <p className="text-sm text-ink-600" aria-live="polite">
-                  이 동네 집계를 불러오는 중이에요…
-                </p>
-              ) : mapData.summaryError ? (
-                <div className="flex items-center justify-between gap-2" role="alert">
-                  <p className="text-sm text-destructive">이 동네 집계를 불러오지 못했어요.</p>
-                  <button
-                    type="button"
-                    onClick={mapData.retry}
-                    className="min-h-11 shrink-0 rounded-full border border-input bg-card px-3.5 text-sm font-bold text-ink-600 hover:border-brand-light"
-                  >
-                    다시 시도
-                  </button>
-                </div>
-              ) : (
-                <p className="text-sm text-ink-600">이 동네의 집계 자료가 아직 없어요.</p>
-              )
-            ) : (
-              <>
-                <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
-                  <span>
-                    유동인구{" "}
-                    {dongView.floatingPop === null ? NO_DATA : `${dongView.floatingPop.toLocaleString("ko-KR")}명`}
-                  </span>
-                  <span>
-                    개업 {dongView.openRatePct === null ? NO_DATA : `${dongView.openRatePct}%`} · 폐업{" "}
-                    {dongView.closeRatePct === null ? NO_DATA : `${dongView.closeRatePct}%`}
-                  </span>
-                </div>
-                <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
-                  {dongView.timeSlots.map((e) => {
-                    const s = e.pct === peakPct;
-                    const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
-                    return (
-                      <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
-                        <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
-                          <div
-                            style={{
-                              height: `${r}%`,
-                            }}
-                            className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
-                          />
-                        </div>
-                        <span className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}>
-                          {e.slot.slice(0, 2)}시
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
             )}
           </div>
-        )}
-        <BoundaryNote state={boundaryState} />
-      </div>
+          {!dongView ? (
+            mapData.summaryLoading ? (
+              <p className="text-sm text-ink-600" aria-live="polite">
+                이 동네 집계를 불러오는 중이에요…
+              </p>
+            ) : mapData.summaryError ? (
+              <div className="flex items-center justify-between gap-2" role="alert">
+                <p className="text-sm text-destructive">이 동네 집계를 불러오지 못했어요.</p>
+                <button
+                  type="button"
+                  onClick={mapData.retry}
+                  className="min-h-11 shrink-0 rounded-full border border-input bg-card px-3.5 text-sm font-bold text-ink-600 hover:border-brand-light"
+                >
+                  다시 시도
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-ink-600">이 동네의 집계 자료가 아직 없어요.</p>
+            )
+          ) : (
+            <>
+              {/* 유동인구·시간대는 동 하나 기준이라 한 번만 보여 준다 */}
+              <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
+                <span>
+                  유동인구{" "}
+                  {dongView.floatingPop === null ? NO_DATA : `${dongView.floatingPop.toLocaleString("ko-KR")}명`}
+                </span>
+                {singleCategory && (
+                  <span>
+                    개업 {pctText(dongView.openRatePct)} · 폐업 {pctText(dongView.closeRatePct)}
+                  </span>
+                )}
+              </div>
+              {dongIndicatorRows && (
+                // 추정매출·개업률·폐업률은 업종마다 달라 업종별 표로 보여 준다(업종마다 부른 A07)
+                <table className="w-full table-fixed text-sm tabular-nums">
+                  <caption className="sr-only">{dongLabel} 업종별 집계</caption>
+                  <thead>
+                    <tr className="text-xs text-ink-500">
+                      <th scope="col" className="w-[34%] py-1 text-left font-medium">
+                        업종
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        추정매출
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        개업
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        폐업
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visibleRows("dong-indicators", dongIndicatorRows).map(({ category: c, view }) => (
+                      <tr key={c.id}>
+                        <th scope="row" className="py-1.5 text-left font-bold text-foreground">
+                          {c.label}
+                        </th>
+                        <td className="py-1.5 text-right text-ink-700">
+                          {view ? manText(view.avgSalesMan) : categorySummaries.loading ? SLOW : NO_DATA}
+                        </td>
+                        <td className="py-1.5 text-right text-success-700">
+                          {view ? pctText(view.openRatePct) : categorySummaries.loading ? SLOW : "-"}
+                        </td>
+                        <td className="py-1.5 text-right text-destructive-700">
+                          {view ? pctText(view.closeRatePct) : categorySummaries.loading ? SLOW : "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {dongIndicatorRows && moreButton("dong-indicators", dongIndicatorRows.length)}
+              <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
+                {dongView.timeSlots.map((e) => {
+                  const s = e.pct === peakPct;
+                  const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
+                  return (
+                    <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
+                      <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
+                        <div
+                          style={{
+                            height: `${r}%`,
+                          }}
+                          className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
+                        />
+                      </div>
+                      <span className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}>
+                        {e.slot.slice(0, 2)}시
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+  /** 고르지 않은 기준의 결과를 펼치고 접는 줄 */
+  const otherToggle = (label: string, locked: boolean) => (
+    <button
+      type="button"
+      aria-expanded={otherOpen}
+      onClick={() => setOtherOpenFor(otherOpen ? null : area)}
+      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl border border-dashed border-line-strong px-4 text-sm font-bold text-ink-600 transition-colors hover:border-brand-300 hover:text-primary"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        {label}
+        {locked && <Lock className="size-3.5 text-ink-400" aria-label="로그인 필요" />}
+      </span>
+      <ChevronDown
+        className={cn("size-4 shrink-0 transition-transform duration-200", otherOpen && "rotate-180")}
+        aria-hidden="true"
+      />
+    </button>
+  );
+  const summaryBody = (
+    <div
+      data-coach="explore-summary"
+      className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 md:max-h-none md:overflow-visible sheet:max-h-none sheet:space-y-3 sheet:overflow-visible sheet:p-4"
+    >
+      {/* 고른 기준의 결과를 위에 크게, 다른 기준의 결과는 아래에 접어 둔다. 반경은 매장 수, 행정동은 상권 지표라 둘 다 필요하다 */}
+      {area === "dong" ? (
+        <>
+          {storeCounts(`${dongLabel} 안`, areaCounts, dongStoreRows, { loading: mapData.loading, rowsLoading: false })}
+          {dongIndicators}
+          <BoundaryNote state={boundaryState} />
+          {otherToggle(`반경 ${radiusLabel} 매장 수도 보기`, false)}
+          {otherOpen && (
+            <div className={OTHER_PANEL}>
+              {storeCounts(`반경 ${radiusLabel}`, radiusCounts, radiusRows, {
+                loading: mapData.summaryLoading,
+                rowsLoading: categorySummaries.loading,
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
+            loading: mapData.loading || mapData.summaryLoading,
+            rowsLoading: categorySummaries.loading,
+          })}
+          {otherToggle(`${dongLabel} 상권 지표도 보기`, dongLocked)}
+          {otherOpen && <div className={OTHER_PANEL}>{dongIndicators}</div>}
+        </>
+      )}
       {/* 다음 행동 버튼은 요약을 스크롤해도 창 아래에 붙어 있다 (웹 요약 창·앱 분석창 모두 이 창 안에서 스크롤된다) */}
-      <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid grid-cols-2 gap-2 border-t border-border bg-card/95 px-5 pt-3 pb-5 app:-mx-4 app:-mb-4 app:px-4 app:pt-2.5 app:pb-4">
+      <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid grid-cols-2 gap-2 border-t border-border bg-card/95 px-5 pt-3 pb-5 sheet:-mx-4 sheet:-mb-4 sheet:px-4 sheet:pt-2.5 sheet:pb-4">
         <button
           type="button"
-          onClick={() => onGoDiagnose(summaryCategory)}
+          onClick={() => openConfirm("diagnose")}
           data-coach="explore-go-diagnose"
           className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-primary text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
         >
@@ -646,7 +854,7 @@ export function ExploreMapView({
         </button>
         <button
           type="button"
-          onClick={() => onGoContract(summaryCategory)}
+          onClick={() => openConfirm("contract")}
           className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 transition-colors hover:border-brand-light hover:text-primary"
         >
           <FileText className="size-4" aria-hidden="true" />
@@ -655,14 +863,63 @@ export function ExploreMapView({
       </div>
     </div>
   );
-  // 앱: 반경 · 행정동 · 매장 목록 탭. 반경·행정동을 바꾸면 지도도 원·경계로 바뀐다
+  const confirmDialog = (
+    <AlertDialog open={confirmGo !== null} onOpenChange={(open) => !open && setConfirmGo(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogIcon>{confirmGo?.action === "contract" ? <FileText /> : <Calculator />}</AlertDialogIcon>
+          <AlertDialogTitle>{confirmGo ? goConfirmTitle(confirmGo.action, confirmGo.picked) : ""}</AlertDialogTitle>
+          <AlertDialogDescription>
+            진단과 계약서 검토는 업종 하나로 해요. 아래에서 하나를 골라 주세요.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {/* 확인 창은 업종이 여러 개·전체일 때만 뜬다(하나면 바로 간다) */}
+        <div role="radiogroup" aria-label="진단할 업종" className="flex flex-wrap justify-center gap-1.5">
+          {summaryChoices.map((c) => {
+            const on = confirmGo?.picked?.id === c.id;
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={on}
+                key={c.id}
+                onClick={() => setConfirmGo((prev) => (prev ? { ...prev, picked: c } : prev))}
+                className={cn(
+                  "min-h-11 rounded-full border px-3.5 text-sm font-bold transition-colors",
+                  on
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-card text-ink-600 hover:border-brand-light",
+                )}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>취소</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={!confirmGo?.picked}
+            onClick={() => {
+              const go = confirmGo;
+              if (!go?.picked) return;
+              if (go.action === "contract") onGoContract(go.picked);
+              else onGoDiagnose(go.picked);
+            }}
+          >
+            {confirmGo?.action === "contract" ? "계약서 검토하기" : "진단하기"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+  // 앱: 고른 기준의 요약 · 매장 목록 탭
   const appTabs = (
-    <div role="tablist" aria-label="분석 결과" className="grid grid-cols-3 gap-1 border-b border-border p-1.5">
+    <div role="tablist" aria-label="분석 결과" className="grid grid-cols-2 gap-1 border-b border-border p-1.5">
       {(
         [
-          ["radius", `반경 ${radiusLabel} 기준`],
-          ["dong", `${dongLabel} 기준`],
-          ["stores", `매장 ${stats ? stats.activeCount.toLocaleString("ko-KR") : activeInside.length}`],
+          ["summary", area === "dong" ? `${dongLabel} 기준` : `반경 ${radiusLabel} 기준`],
+          ["stores", `매장 ${activeInside.length}`],
         ] as const
       ).map(([id, label]) => (
         <button
@@ -690,8 +947,8 @@ export function ExploreMapView({
     </div>
   );
   const appStores = (
-    <div role="tabpanel" className="max-h-[min(460px,55dvh)] overflow-y-auto app:max-h-none">
-      {/* 어느 기준의 매장인지 알린다(마지막으로 고른 반경·행정동 탭을 따른다) */}
+    <div role="tabpanel" className="max-h-[min(460px,55dvh)] overflow-y-auto sheet:max-h-none">
+      {/* 어느 기준의 매장인지 알린다(시작 패널에서 고른 반경·행정동) */}
       <p className="px-5 pt-3 text-xs font-bold text-ink-500">
         {area === "dong" ? `${dongLabel} 안` : `반경 ${radiusLabel} 안`} 영업 매장 {activeInside.length}곳
       </p>
@@ -1138,7 +1395,7 @@ export function ExploreMapView({
       {naverFailed && (
         <span
           role="status"
-          className="absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] md:top-3 md:left-[364px] px-3 py-1.5 rounded-full bg-white/95 border border-input shadow-md text-[13px] font-bold text-muted-foreground"
+          className="absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] md:top-3 md:left-[364px] side:left-[calc(clamp(340px,28%,400px)+2.5rem)] px-3 py-1.5 rounded-full bg-white/95 border border-input shadow-md text-[13px] font-bold text-muted-foreground"
         >
           네이버지도를 불러오지 못해 예시 지도를 보여 줘요
         </span>
@@ -1150,7 +1407,7 @@ export function ExploreMapView({
             className={cn(
               "absolute right-3 top-[88px] md:top-3 z-20 flex items-center gap-2",
               // 앱: 초기화는 펼친 조건 카드 안으로, 매장 목록은 분석 결과 탭으로 옮겨 지도 위에 두지 않는다
-              "app:hidden",
+              "sheet:hidden",
             )}
           >
             <button
@@ -1165,7 +1422,7 @@ export function ExploreMapView({
               type="button"
               onClick={() => setListOpen((e) => !e)}
               // 앱에서는 분석 결과 창의 `매장 목록` 탭으로 옮긴다
-              className={`inline-flex min-h-11 items-center gap-1.5 px-4 rounded-full border shadow-md text-sm font-bold transition app:hidden ${listOpen ? "bg-foreground text-white border-foreground" : "bg-white/95 text-foreground border-input hover:bg-background"}`}
+              className={`inline-flex min-h-11 items-center gap-1.5 px-4 rounded-full border shadow-md text-sm font-bold transition sheet:hidden ${listOpen ? "bg-foreground text-white border-foreground" : "bg-white/95 text-foreground border-input hover:bg-background"}`}
             >
               <List className="size-4" />
               매장 목록 ({activeInside.length})
@@ -1175,7 +1432,7 @@ export function ExploreMapView({
             <div
               className={cn(
                 "absolute top-[136px] md:top-16 right-3 z-20 flex w-80 max-w-[calc(100%-24px)] max-h-[70%] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-lifted md:w-96",
-                "app:hidden",
+                "sheet:hidden",
               )}
             >
               <div className="flex items-center justify-between border-b border-border bg-secondary px-5 py-3.5">
@@ -1204,7 +1461,10 @@ export function ExploreMapView({
           "pointer-events-none absolute inset-x-2.5 bottom-2.5 z-20 flex flex-col items-end gap-2 md:inset-x-4 md:bottom-4 md:flex-row md:items-end md:justify-between",
           // 앱: 현위치 버튼은 하단 분석창 오른쪽 위에 붙인다. 창을 끌어 올리고 내리면 창 높이(--entry-sheet-h)를 따라 움직이고,
           // 분석 결과가 화면 위쪽까지 펼쳐진 동안에는 위쪽 버튼과 겹치므로 숨긴다 (SCRUM-238 비교안)
-          "app:inset-x-edge app:bottom-[calc(var(--entry-sheet-h,var(--tabbar-space))+0.75rem)] app:group-has-[[data-entry-full]]/explore:hidden",
+          appMode
+            ? "app:inset-x-edge app:bottom-[calc(var(--entry-sheet-h,var(--tabbar-space))+0.75rem)] app:group-has-[[data-entry-full]]/explore:hidden"
+            : // 좁은 웹: 하단 시트 바로 위에 붙인다 (시트가 지도 아래에 깔린다)
+              "sheet:bottom-[calc(var(--entry-sheet-h,0px)+0.75rem)] sheet:group-has-[[data-entry-full]]/explore:hidden",
           // 앱: 지도 위 버튼도 자기 층에 둔다 (지도와 함께 다시 그려지며 깜빡이지 않게)
           "app:will-change-transform",
         )}
@@ -1306,7 +1566,8 @@ export function ExploreMapView({
           </div>
         </div>
         {/* 앱은 아래 요약 창 대신 하단 분석창의 결과 화면에 그린다 (SCRUM-238 비교안) */}
-        {layers.summary && !inApp && (
+        {/* 넓은 화면은 왼쪽 사이드 패널(resultSlot)에, 앱은 하단 분석창에 그린다. 그 밖(좁은 웹)만 떠 있는 요약 창 */}
+        {layers.summary && !inApp && !resultSlot && (
           <div
             key={summaryKey}
             className="pointer-events-auto w-full md:w-[440px] md:max-w-[calc(100%-5rem)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
@@ -1328,7 +1589,9 @@ export function ExploreMapView({
                       영업 {activeText(stats, mapData.loading)}
                     </span>
                   </p>
-                  <p className="mt-0.5 text-sm text-ink-500">반경과 행정동은 기준이 달라 탭으로 나눠 보여 줘요</p>
+                  <p className="mt-0.5 text-sm text-ink-500">
+                    {area === "dong" ? `${dongLabel} 기준` : `반경 ${radiusLabel} 기준`}
+                  </p>
                 </div>
                 {summaryOpen ? (
                   <ChevronDown className="size-5 shrink-0 text-ink-500" aria-hidden="true" />
@@ -1354,12 +1617,37 @@ export function ExploreMapView({
             : undefined
         }
       />
+      {!inApp &&
+        layers.summary &&
+        resultSlot &&
+        createPortal(
+          // 넓은 화면: 사이드 패널의 분석하기 아래에 상권 요약을 이어 그린다
+          <section
+            key={summaryKey}
+            aria-label="상권 요약"
+            className="border-t border-border motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+          >
+            <div className="bg-secondary px-5 py-4">
+              <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
+                {neighborhood.shortName} · {categoriesTitle} 상권 요약
+                <span className="text-sm font-bold text-primary tabular-nums">
+                  영업 {activeText(stats, mapData.loading)}
+                </span>
+              </h2>
+              <p className="mt-0.5 text-sm text-ink-500">
+                {area === "dong" ? `${dongLabel} 기준` : `반경 ${radiusLabel} 기준`}
+              </p>
+            </div>
+            {summaryBody}
+          </section>,
+          resultSlot,
+        )}
       {inApp &&
         layers.summary &&
         resultSlot &&
         createPortal(
           // 앱: 지도 위 다른 창과 같은 배율로 줄인다
-          <div className={APP_OVERLAY_ZOOM}>
+          <div className="sheet:[zoom:0.85]">
             {appTabs}
             {/* 두 탭의 창 크기를 같게: 상권 요약이 높이를 정하고, 매장 목록은 그 자리 위에 겹쳐 안에서 스크롤한다 */}
             {/* 탭을 바꾸면 요약(차트 포함)이 먼저 흐려지며 사라지고(0.15초), 다 사라진 뒤 매장 목록이 떠오른다. 반대로도 같다.
@@ -1393,6 +1681,7 @@ export function ExploreMapView({
           </div>,
           resultSlot,
         )}
+      {confirmDialog}
     </div>
   );
 }
