@@ -7,6 +7,7 @@ import { notify } from "@/components/feedback/toast";
 import {
   ContractAction,
   ContractFrame,
+  ContractLoading,
   ContractNotice,
   REVIEW_FRAME,
   type ContractFrameProps,
@@ -67,9 +68,7 @@ export function ContractServerReview({
   if (!current) {
     return (
       <ContractFrame {...REVIEW_FRAME}>
-        <p role="status" className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
-          계약을 불러오는 중이에요…
-        </p>
+        <ContractLoading />
       </ContractFrame>
     );
   }

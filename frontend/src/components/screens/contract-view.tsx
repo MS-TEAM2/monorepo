@@ -120,6 +120,7 @@ export function ContractView({
   useEffect(() => {
     if (diagnosisId) enterFromDiagnosis(diagnosisId);
   }, [diagnosisId]);
+  const reportId = reportDiagnosisId(contractStage, uploadLinkId, contractDraft);
   const stageIndex = Math.max(0, STAGES.indexOf(contractStage));
   // 전후 비교는 진단에 연결한 계약만 보여 준다. 분석기록에서 다시 연 결과는 연결을 알 수 없다 (SCRUM-224)
   const linked = Boolean(contractDraft?.diagnosisId);
@@ -194,14 +195,17 @@ export function ContractView({
         description={contractStage === "upload" ? "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요." : headline}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
-          <button
-            type="button"
-            onClick={() => onGoReport(reportDiagnosisId(contractStage, uploadLinkId, contractDraft))}
-            data-coach="contract-report"
-            className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
-          >
-            진단 결과
-          </button>
+          // 진단에서 이어 오거나 계약에 진단이 연결됐을 때만 진단 결과로 돌아갈 수 있다
+          reportId !== null ? (
+            <button
+              type="button"
+              onClick={() => onGoReport(reportId)}
+              data-coach="contract-report"
+              className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+            >
+              진단 결과
+            </button>
+          ) : undefined
         }
       />
 

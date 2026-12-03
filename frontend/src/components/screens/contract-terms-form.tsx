@@ -58,7 +58,7 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
 
 /** 하단 고정 영역의 주 버튼 (저장하기·반영 결과 보기) */
 const PRIMARY_ACTION_CLASS =
-  "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
+  "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary text-center font-extrabold max-[359px]:text-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
 
 const INPUT_CLASS =
   "h-12 w-full rounded-2xl border border-line-strong bg-secondary px-4 text-right text-base font-bold text-foreground placeholder:font-medium placeholder:text-ink-300 focus:border-brand-light focus:outline-none";
@@ -182,7 +182,7 @@ export function ContractTermsForm({
             type="button"
             disabled={submitting}
             onClick={onBack}
-            className="flex min-h-12 items-center justify-center gap-1 rounded-2xl border border-input bg-card px-4 font-bold text-ink-600"
+            className="flex min-h-12 shrink-0 items-center justify-center gap-1 rounded-2xl border border-input bg-card px-4 font-bold text-ink-600 max-[359px]:px-3 max-[359px]:text-sm"
           >
             <ChevronLeft className="size-5" aria-hidden="true" />
             {backLabel}
@@ -200,7 +200,7 @@ export function ContractTermsForm({
               data-coach="contract-terms-submit"
               className={PRIMARY_ACTION_CLASS}
             >
-              <ClipboardCheck className="size-4" aria-hidden="true" />
+              <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
               {submitting ? "저장하는 중이에요…" : submitLabel}
             </button>
           )}
