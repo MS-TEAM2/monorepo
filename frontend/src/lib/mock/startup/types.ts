@@ -62,6 +62,8 @@ export type Store =
       status: "active";
       name: string;
       categoryLabel: string;
+      /** 업종 id. 말풍선 아이콘을 고르는 데 쓴다 */
+      categoryId?: string;
       licenseYear: number;
       openedWithin1y: boolean;
       x: number;

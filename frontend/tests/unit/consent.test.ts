@@ -40,6 +40,13 @@ describe("동의 창과 보호 화면 (기획 M10 R8)", () => {
     expect(consentGateView("logged_in", "checking", "/")).toEqual({ sheet: false, holdProtected: false });
   });
 
+  it("로그인 없이 여는 예시 화면도 미동의 사용자에게는 그리지 않는다 (SCRUM-325)", () => {
+    for (const path of ["/contract", "/diagnose/preview"]) {
+      expect(consentGateView("logged_in", "needed", path)).toEqual({ sheet: true, holdProtected: true });
+      expect(consentGateView("logged_out", "needed", path)).toEqual({ sheet: false, holdProtected: false });
+    }
+  });
+
   it("확인에 실패하면 다시 시도 창을 띄운다", () => {
     expect(consentGateView("logged_in", "error", "/").sheet).toBe(true);
   });

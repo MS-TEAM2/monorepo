@@ -10,6 +10,7 @@ import {
   Lock,
   LogIn,
   MousePointer2,
+  Pointer,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -613,6 +614,27 @@ export function ExploreMapView({
             onClick={dismissHint}
             aria-label="안내 닫기"
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {/* 앱 전용 길게 누르기 안내 (SCRUM-321). 웹 안내(위)는 마우스 기준이라 앱에서는 손가락 기준으로 따로 둔다.
+          상단 바 아래에 두고, 닫기 버튼은 44px 터치 영역을 지킨다. 웹에서는 `app:` 변형이 없어 보이지 않는다 */}
+      {onLongPress && !hintSeen && !picking && (
+        <div
+          role="note"
+          className="pointer-events-auto absolute inset-x-edge top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] z-10 hidden items-center gap-2 rounded-2xl border border-border bg-card py-0 pr-1 pl-3.5 text-[13px] leading-snug text-ink-700 shadow-float app:flex"
+        >
+          <Pointer className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          <span className="min-w-0 flex-1 py-2.5">
+            지도를 <b className="font-extrabold text-foreground">꾹 누르면</b> 그 자리로 반경이 옮겨져요
+          </span>
+          <button
+            type="button"
+            onClick={dismissHint}
+            aria-label="안내 닫기"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-500 active:bg-secondary"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

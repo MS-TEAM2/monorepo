@@ -83,6 +83,7 @@ export function generateStores(neighborhood: Neighborhood, category: Category): 
       status: "active",
       name: `${base}${suffix}`,
       categoryLabel: category.label,
+      categoryId: category.id,
       licenseYear,
       openedWithin1y,
       x: Number(x.toFixed(1)),

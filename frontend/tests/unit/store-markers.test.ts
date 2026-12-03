@@ -218,3 +218,25 @@ describe("풀리지 않는 묶음", () => {
     expect(shouldListCluster(18, far)).toBe(false);
   });
 });
+
+describe("업종별 말풍선 아이콘", () => {
+  const base = { name: "가게", categoryLabel: "x" };
+  const ids = ["korean", "chinese", "japanese", "western", "bakery", "fastfood", "snack", "pub_chicken", "cafe"];
+
+  it("업종 9종이 서로 다른 아이콘을 쓴다 (웹·앱)", () => {
+    for (const app of [false, true]) {
+      const htmls = ids.map((categoryId) =>
+        storeLabelHtml({ ...base, categoryId }, { inside: true, selected: false, app }),
+      );
+      for (const [i, id] of ids.entries()) expect(htmls[i]).toContain(`data-category-icon="${id}"`);
+      expect(new Set(htmls).size).toBe(ids.length);
+    }
+  });
+
+  it("업종을 모르면 기존 상가 아이콘으로 그린다", () => {
+    expect(storeLabelHtml(base, { inside: true, selected: false })).not.toContain("data-category-icon");
+    expect(storeLabelHtml({ ...base, categoryId: "unknown" }, { inside: true, selected: false })).not.toContain(
+      "data-category-icon",
+    );
+  });
+});
