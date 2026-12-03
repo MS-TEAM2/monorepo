@@ -4,6 +4,7 @@ import { Crosshair, Lock, MapPin, Sparkles, Store } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Store as StoreItem } from "@/lib/mock/startup/types";
+import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
 export type StoreInfo = StoreItem & { distM: number; inside: boolean };
@@ -64,7 +65,17 @@ function StoreInfoBody({
             closed ? "rounded-xl bg-map-closed-stroke text-white" : "rounded-full bg-primary text-primary-foreground",
           )}
         >
-          {closed ? <ClosedStoreIcon /> : <Store className="size-6" />}
+          {closed ? (
+            <ClosedStoreIcon />
+          ) : store.categoryId ? (
+            <span
+              aria-hidden="true"
+              className="flex size-8 items-center justify-center"
+              dangerouslySetInnerHTML={{ __html: categoryIconSvg(store.categoryId, 32, 1.9) }}
+            />
+          ) : (
+            <Store className="size-6" />
+          )}
         </span>
         <div className="min-w-0 pr-8">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -98,7 +109,9 @@ function StoreInfoBody({
             ? "최근 1년 안에 이 자리의 가게가 문을 닫았어요. 상호와 업종은 공개하지 않아요."
             : store.openedWithin1y
               ? "최근 1년 안에 문을 연 가게예요."
-              : `${store.licenseYear}년부터 이 자리에서 영업하고 있어요.`}
+              : store.licenseYear === null
+                ? "영업 중인 가게예요."
+                : `${store.licenseYear}년부터 이 자리에서 영업하고 있어요.`}
         </DialogDescription>
 
         <dl className="grid grid-cols-2 gap-2">
@@ -106,10 +119,17 @@ function StoreInfoBody({
             <span className="tabular-nums">{store.distM.toLocaleString("ko-KR")}m</span>
           </Fact>
           <Fact label={`반경 ${radiusLabel}`}>{store.inside ? "안쪽" : "바깥"}</Fact>
+          {closed && store.closedOn && (
+            <Fact label="폐업일">
+              <span className="tabular-nums">{store.closedOn}</span>
+            </Fact>
+          )}
           {!closed && (
             <>
               <Fact label="인허가">
-                <span className="tabular-nums">{store.licenseYear}년</span>
+                <span className="tabular-nums">
+                  {store.licenseYear === null ? "자료 없음" : `${store.licenseYear}년`}
+                </span>
               </Fact>
               <Fact label="개업 시기">
                 {store.openedWithin1y ? (

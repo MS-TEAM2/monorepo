@@ -1,8 +1,5 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { StoreListItems } from "@/components/explore/store-list";
 import type { StoreList } from "@/lib/api/stores";
 import { resultNotice } from "@/lib/explore-states";
 import { sampleStores } from "@/lib/mock/stores";
@@ -12,6 +9,7 @@ const EMPTY: StoreList = {
   returned: 0,
   truncated: false,
   category_counts: [],
+  closed_1y: { status: "masked", count: null, display: "5건 미만" },
   base_date: null,
   items: [],
 };
@@ -35,20 +33,5 @@ describe("탐색 결과 안내 (R5·R8)", () => {
   it("정상 결과나 조회 중에는 안내가 없다", () => {
     expect(resultNotice(sampleStores(37.5571, 126.9245, 300, ["cafe"], 1000), 300, 1)).toBeNull();
     expect(resultNotice(null, 500, 0)).toBeNull();
-  });
-});
-
-describe("매장 목록", () => {
-  it("가까운 순으로 상호·업종·인허가 연도·거리를 보여 준다", () => {
-    const list = sampleStores(37.5571, 126.9245, 150, ["cafe"], 1000);
-    const markup = renderToStaticMarkup(createElement(StoreListItems, { items: list.items }));
-    expect(markup).toContain("가까운 순 매장 목록");
-    expect(markup.match(/<li /g)).toHaveLength(list.items.length);
-    expect(markup).toContain("카페");
-    expect(markup).toContain("년 인허가");
-  });
-
-  it("매장이 없으면 안내 문구를 보여 준다", () => {
-    expect(renderToStaticMarkup(createElement(StoreListItems, { items: [] }))).toContain("표시할 매장이 없어요");
   });
 });

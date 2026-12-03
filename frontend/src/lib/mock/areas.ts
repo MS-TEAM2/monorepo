@@ -1,16 +1,11 @@
-import type { AreaSummary, CountValue } from "@/lib/api/areas";
+import type { AreaSummary } from "@/lib/api/areas";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
 import { resolveSampleRegion } from "@/lib/mock/regions";
-import { SAMPLE_STORES_BASE_DATE, sampleStores } from "@/lib/mock/stores";
+import { SAMPLE_STORES_BASE_DATE, sampleStores, toCountValue } from "@/lib/mock/stores";
 import { CATEGORY_IDS } from "@/lib/routes";
 
-/** 5건 미만은 정확한 값을 주지 않는다 (API 명세서 A07) */
-export function toCountValue(count: number): CountValue {
-  return count >= 5
-    ? { status: "exact", count, display: count.toLocaleString("ko-KR") }
-    : { status: "masked", count: null, display: "5건 미만" };
-}
+export { toCountValue };
 
 /** A07 예시 응답. 반경 지표는 A05 예시 매장으로 세고, 행정동 지표는 화면 확인용 예시 값이다 */
 export function sampleAreaSummary(
@@ -21,9 +16,9 @@ export function sampleAreaSummary(
   authenticated: boolean,
 ): AreaSummary {
   const region = resolveSampleRegion(lat, lng);
-  const same = sampleStores(lat, lng, radius, [category], 1000).total;
+  const stores = sampleStores(lat, lng, radius, [category], 1000);
+  const same = stores.total;
   const opened = Math.round(same * 0.18);
-  const closed = Math.round(same * 0.12);
 
   const dongStats: AreaSummary["dong_stats"] = authenticated
     ? {
@@ -64,7 +59,7 @@ export function sampleAreaSummary(
       radius_m: radius,
       same_category_count: same,
       opened_1y: toCountValue(opened),
-      closed_1y: toCountValue(closed),
+      closed_1y: stores.closed_1y,
       base_date: SAMPLE_STORES_BASE_DATE,
     },
     dong_stats: dongStats,
