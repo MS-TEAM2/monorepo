@@ -148,10 +148,8 @@ export function CoachDemo() {
     done.current = key;
     if (current.action === "contract-example") {
       // 올리지 않고 예시 계약서의 조건 확인 단계로 간다(예시 계약서의 값이다)
-      // 월세와 계약 기간은 '이 값 확인함'을 해야 반영할 수 있다. 값이 있는 칸은 미리 확인해 두어 바로 반영해 볼 수 있게 한다
-      startup.setContractFields(
-        createContractFields().map((field) => ({ ...field, ok: field.value !== null && field.value !== "" })),
-      );
+      // 반영하기를 누르면 값이 있는 칸을 모두 확인한 것으로 본다(SCRUM-312). 예시 값 그대로 바로 반영해 볼 수 있다
+      startup.setContractFields(createContractFields());
       startup.setContractDraft({ files: [], diagnosisId: null, contractId: null });
       startup.setContractStage("review");
     }

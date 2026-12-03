@@ -28,6 +28,7 @@ import {
   penaltySummary,
   periodProblem,
   termCards,
+  termsToSave,
   upgradeContractFields,
   type ContractTerm,
   type TermKey,
@@ -212,6 +213,52 @@ describe("A17 요청 만들기", () => {
       scope: "공실 상태",
       estimated_cost: null,
     });
+  });
+});
+
+describe("저장 전 검사 (SCRUM-312, 체크 없이 저장)", () => {
+  const withInput = (key: string, input: string) =>
+    createContractFields().map((field) => (field.key === key ? { ...field, input } : field));
+
+  it("체크하지 않아도 값이 있는 항목은 모두 확인값으로, 빈 항목은 null 로 보낸다", () => {
+    const fields = createContractFields().map((field) => ({ ...field, ok: false }));
+    const result = termsToSave(fields);
+
+    expect(result.error).toBeNull();
+    const body = buildTermsRequest(result.confirmed!).body!;
+    const progress = confirmationProgress(result.confirmed!);
+    expect(body.terms.filter((term) => term.confirmed_value !== null)).toHaveLength(
+      // 계약 기간 카드는 A17 의 start_date·end_date 두 항목이다
+      progress.total + 1,
+    );
+    expect(body.terms.filter((term) => term.confirmed_value === null).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["rent", "rent"],
+    ["start", "start"],
+    // 시작일·종료일은 계약 기간 카드 하나라 둘 중 하나가 비면 그 카드(첫 칸 start)로 데려간다
+    ["end", "start"],
+  ])("필수 칸 %s 가 비면 저장하지 않고 그 칸이 든 카드(%s)를 알려 준다", (key, card) => {
+    const result = termsToSave(withInput(key, ""));
+
+    expect(result.confirmed).toBeNull();
+    expect(result.field).toBe(card);
+    expect(result.error).toBe("월세와 계약 기간(시작일·종료일)은 값을 채워 주세요.");
+  });
+
+  it("기간이 거꾸로면 종료일 칸을 알려 준다", () => {
+    const fields = withInput("start", "2030-01-01");
+    const result = termsToSave(fields);
+
+    expect(result.confirmed).toBeNull();
+    expect(result.field).toBe("end");
+  });
+
+  it("고친 값도 그대로 확인값이 된다", () => {
+    const result = termsToSave(withInput("rent", "250"));
+
+    expect(sent(result.confirmed!, "monthly_rent")).toBe(2_500_000);
   });
 });
 
@@ -584,8 +631,43 @@ describe("조건 확인 화면", () => {
     const html = renderForm(createContractFields());
 
     expect(count(html, "<li")).toBe(8);
-    expect(count(html, "이 값 확인함</span>")).toBe(8);
     expect(html).toContain("원문: “");
+  });
+
+  it("항목별 확인 체크·일괄 확인 버튼·진행 카운트가 없다 (SCRUM-312)", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain("이 값 확인함");
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain("모두 확인");
+    expect(html).not.toMatch(/\d+개 중/);
+  });
+
+  it("저장 버튼은 하나이고, 저장을 마치면 그 자리에 반영 결과 보기가 주 버튼으로 나온다", () => {
+    const before = renderForm(createContractFields());
+    const after = renderToStaticMarkup(
+      createElement(ContractTermsForm, {
+        fields: createContractFields(),
+        onChange: vi.fn(),
+        error: "",
+        submitLabel: "확인한 조건 저장하기",
+        onSubmit: vi.fn(),
+        confirmSave: { resaving: true },
+        doneAction: { href: "/contract/result?id=x", label: "계약 반영 결과 보기" },
+        backLabel: "새로 올리기",
+        onBack: vi.fn(),
+      }),
+    );
+
+    expect(count(before, 'data-coach="contract-terms-submit"')).toBe(1);
+    expect(after).not.toContain('data-coach="contract-terms-submit"');
+    expect(after).toContain('href="/contract/result?id=x"');
+    expect(after).toContain("bg-primary");
+    expect(after).toContain("계약 반영 결과 보기");
+  });
+
+  it("확인 팝업은 저장 버튼을 누르기 전에는 그리지 않는다", () => {
+    expect(renderForm(createContractFields())).not.toContain("이 조건으로 저장할까요?");
   });
 
   it("두 날짜의 신뢰도와 근거가 같으면 한 번만 보여 준다", () => {
@@ -726,22 +808,6 @@ describe("조건 확인 화면", () => {
     for (const summary of html.match(/<summary.*?<\/summary>/g) ?? []) expect(summary).not.toContain("<svg");
     expect(html).toContain('<textarea aria-label="원상복구 범위"');
     expect(html).not.toContain(">원상복구 범위</label>");
-  });
-
-  it("값 없는 항목은 진행 카운트의 분모에서 빼고 따로 알린다", () => {
-    expect(renderForm(createContractFields())).toContain("6개 중 <strong");
-    expect(renderForm(createContractFields())).toContain("값 없는 항목 2개");
-    expect(renderForm(confirmAllCards(createContractFields()))).toContain(">6개</strong> 확인");
-  });
-
-  it("일괄 확인 버튼은 항목 목록 아래, 진행 카운트와 저장 버튼 위에 한 번만 둔다", () => {
-    const html = renderForm(createContractFields());
-    const button = html.indexOf("값 있는 항목 모두 확인");
-
-    expect(count(html, "값 있는 항목 모두 확인")).toBe(1);
-    expect(button).toBeGreaterThan(html.lastIndexOf("</ul>"));
-    expect(button).toBeLessThan(html.indexOf("6개 중 <strong"));
-    expect(button).toBeLessThan(html.indexOf('data-coach="contract-terms-submit"'));
   });
 
   const loadView = (failure: LoadFailure) =>
