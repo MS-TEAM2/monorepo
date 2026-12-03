@@ -19,6 +19,11 @@ export function peekDongCodeAt(lat: number, lng: number): string | null | undefi
   return resolved.get(keyOf(lat, lng));
 }
 
+/** 다른 곳에서 A04 로 이미 알아낸 동 코드를 기억한다(지도에서 고르기·길게 누르기의 lookupRegion) */
+export function rememberDongCodeAt(lat: number, lng: number, code: string | null): void {
+  resolved.set(keyOf(lat, lng), code);
+}
+
 /** 그 지점의 동 코드를 알아낸다(A04). 실패는 캐시하지 않는다 */
 export function dongCodeAt(lat: number, lng: number): Promise<string | null> {
   const key = keyOf(lat, lng);

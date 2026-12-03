@@ -387,7 +387,8 @@ export function ExploreMapView({
     peekDongCodeAt(pinLatLng.lat, pinLatLng.lng) ??
     (mapData.summaryLoading ? null : neighborhood.dongCode);
   // 경계는 A38 로 받는다(SCRUM-305). 받는 동안·받지 못했을 때는 경계 없이 반경 원과 집계를 그대로 보여 준다
-  const boundaryState = useDongBoundary(regionDongCode);
+  // 지도를 비운 동안(지도에서 선택)에는 직전 경계를 잊어, 새로 고른 뒤 이전 동 경계가 잠깐 뜨지 않게 한다
+  const boundaryState = useDongBoundary(regionDongCode, { keepPrevious: layers.radius });
   const boundary = boundaryState.boundary;
   // 지도에는 새 경계를 받는 동안 직전 경계를 그대로 둔다(반경 원으로 되돌아가지 않게)
   const shownBoundary = boundaryState.shownBoundary;
@@ -403,6 +404,9 @@ export function ExploreMapView({
   const [displayPin, setDisplayPin] = useState(pinCenter);
   const inDongView = area === "dong" && layers.radius;
   const longPressMs = inDongView ? DONG_LONG_PRESS_MS : LONG_PRESS_MS;
+  // 행정동 기준인데 그릴 경계가 아직 없으면(처음 그리거나 지도에서 새로 고른 직후) 핀·반경 원을 그리지 않고 기다린다.
+  // 경계가 오면 핀과 경계가 함께 나타난다. 경계를 받지 못하면 반경 원으로 보여 준다
+  const waitingForBoundary = inDongView && boundaryState.loading && shownBoundary === null;
   // 행정동 탭에서 길게 누르기 시작: 지금 경계 밖이면 그 지점의 동과 경계를 미리 받는다
   const prefetchOnPress = (point: { lat: number; lng: number }) => {
     if (shownBoundary && isInsideBoundary(point, shownBoundary)) return;
@@ -415,9 +419,8 @@ export function ExploreMapView({
     mapData.summary?.region.dong_name ??
     (regionDongCode === null
       ? (shownBoundary?.name.split(" ").at(-1) ?? neighborhood.shortName)
-      : regionDongCode === neighborhood.dongCode
-        ? neighborhood.shortName
-        : "이 행정동");
+      : // 지도에서 고른 동은 A04 로 찾은 이름이 관심 상권 이름에 들어 있다
+        neighborhood.shortName);
   const stores = mapData.stores;
   const stats = mapData.stats;
   // 행정동 지표는 로그인해야 온다. 잠겨 있거나 자료가 없으면 null
@@ -1016,8 +1019,8 @@ export function ExploreMapView({
           origin={origin}
           pinCenter={displayPin}
           radiusM={radiusM}
-          showPin={layers.pin}
-          showRadius={layers.radius}
+          showPin={layers.pin && !waitingForBoundary}
+          showRadius={layers.radius && !waitingForBoundary}
           area={area}
           boundary={layers.radius ? shownBoundary : null}
           draftPin={draftPin}

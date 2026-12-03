@@ -25,7 +25,15 @@ type Answer = { code: string; boundary: DongBoundary | null; error: ApiErrorKind
 const NONE: Answer = { code: "", boundary: null, error: null };
 
 /** 행정동 경계를 A38 로 받는다(SCRUM-305). `null` 은 동을 아직 모르는 상태(받는 중으로 보고 직전 경계를 유지한다). 동이 바뀌면 다시 받고, 이미 받은 동은 캐시에서 바로 준다 */
-export function useDongBoundary(dongCode: string | null): DongBoundaryState {
+export function useDongBoundary(
+  dongCode: string | null,
+  {
+    keepPrevious = true,
+  }: {
+    /** false 면 직전 경계를 잊는다. 지도를 비웠다가(지도에서 선택) 새로 고르면 이전 동 경계를 다시 그리지 않게 한다 */
+    keepPrevious?: boolean;
+  } = {},
+): DongBoundaryState {
   const [answer, setAnswer] = useState<Answer>(NONE);
   const [attempt, setAttempt] = useState(0);
   const cached = dongCode === null ? null : peekDongBoundary(dongCode);
@@ -52,7 +60,8 @@ export function useDongBoundary(dongCode: string | null): DongBoundaryState {
   const error = boundary ? null : (current?.error ?? null);
   // 렌더 중 파생 상태: 새 경계가 생기면 그것을 "직전 경계"로 기억한다
   const [lastShown, setLastShown] = useState<DongBoundary | null>(null);
-  if (boundary && boundary !== lastShown) setLastShown(boundary);
+  if (!keepPrevious && lastShown !== null) setLastShown(null);
+  else if (keepPrevious && boundary && boundary !== lastShown) setLastShown(boundary);
   const loading = !boundary && !error;
-  return { boundary, shownBoundary: boundary ?? (loading ? lastShown : null), loading, error, retry };
+  return { boundary, shownBoundary: boundary ?? (loading && keepPrevious ? lastShown : null), loading, error, retry };
 }

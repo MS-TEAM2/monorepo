@@ -1,4 +1,6 @@
 import { getGeocoder } from "@/lib/address/geocoder";
+import { rememberDongCodeAt } from "@/lib/dong-at-point";
+import { loadDongBoundary } from "@/lib/dong-boundary-loader";
 import { isMockMode } from "@/lib/api/mock";
 import { resolveRegion, type RegionResolve } from "@/lib/api/regions";
 import { mapPointToLatLng, type LatLng } from "@/lib/mock/startup/geo";
@@ -149,6 +151,10 @@ export async function lookupRegion(
     return { kind: "failed" };
   }
   if (!region.supported) return { kind: "outside" };
+  // 고른 자리의 동 코드를 기억하고 경계(A38)를 미리 받는다. 관심 상권의 dongCode 는 예시 동 그대로라
+  // 지도는 이 값으로 행정동 경계를 그린다(A07 요약을 기다리지 않고, 처음 동 경계가 잠깐 뜨지 않게) (SCRUM-305)
+  rememberDongCodeAt(lat, lng, region.dong_code);
+  if (region.dong_code) void loadDongBoundary(region.dong_code).catch(() => undefined);
   if (!region.dong_name || !region.gu_name) return { kind: "failed" };
   const neighborhood = withRegion(base, { dongName: region.dong_name, guName: region.gu_name });
   return {
