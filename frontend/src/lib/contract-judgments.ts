@@ -49,19 +49,16 @@ export type JudgmentCard = FindingCard & {
   laws: readonly JudgmentLaw[];
 };
 
-/** 괜찮음으로 본 특약. 접어서 보여 주는 목록용 */
-export type OkItem = { id: string; pageNo: number; evidence: string };
-
 export type JudgmentView = {
   cards: JudgmentCard[];
-  okItems: OkItem[];
+  /** 괜찮음 포함 판정별 건수. 괜찮음은 목록으로 보여 주지 않고 확인한 전체 건수에만 쓴다 */
   counts: Record<JudgmentVerdict, number>;
 };
 
 const VERDICT_ORDER: Record<JudgmentVerdict, number> = { caution: 0, check: 1, ok: 2 };
 
 /**
- * 주의 → 확인 필요 순으로 카드를 만들고, 괜찮음은 따로 모은다.
+ * 주의 → 확인 필요 순으로 카드를 만든다. 괜찮음은 건수만 센다.
  * 같은 판정 안에서는 서버가 준 순서(쪽 → 줄)를 둔다.
  */
 export function judgmentView(judgments: ContractJudgments): JudgmentView {
@@ -88,9 +85,6 @@ export function judgmentView(judgments: ContractJudgments): JudgmentView {
       phrase: usablePhrase(item.evidence_text, item.phrase),
       laws: item.laws,
     })),
-    okItems: judgments.items
-      .filter((item) => item.verdict === "ok")
-      .map((item) => ({ id: item.id, pageNo: item.page_no, evidence: item.evidence_text })),
     counts,
   };
 }

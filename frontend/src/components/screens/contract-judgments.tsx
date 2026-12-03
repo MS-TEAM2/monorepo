@@ -18,7 +18,6 @@ import {
   type JudgmentCard,
   type JudgmentLaw,
   type JudgmentVerdict,
-  type OkItem,
 } from "@/lib/contract-judgments";
 import { copyQuestions } from "@/lib/contract-questions";
 import { cn } from "@/lib/utils";
@@ -37,10 +36,10 @@ const VERDICT_STYLES: Record<JudgmentVerdict, { icon: LucideIcon; card: string; 
 /**
  * S08 올린 계약서의 특약별 판정 (A16 `judgments`, SCRUM-268).
  * 맨 위 요약으로 위험도를 한눈에 알리고, 확인이 필요한 특약만 카드로 보여 준다.
- * 괜찮음은 접어 두고, 법령은 카드 안에서 접어 둔다.
+ * 괜찮음으로 본 특약은 목록으로 보여 주지 않고 건수만 알린다(SCRUM-317). 법령은 카드 안에서 접어 둔다.
  */
 export function ContractJudgmentsSection({ judgments }: { judgments: ContractJudgments }) {
-  const { cards, okItems, counts } = judgmentView(judgments);
+  const { cards, counts } = judgmentView(judgments);
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
       <h2 className="font-extrabold text-foreground">특약 검토 결과</h2>
@@ -61,33 +60,37 @@ export function ContractJudgmentsSection({ judgments }: { judgments: ContractJud
         </>
       ) : (
         <p className="text-sm text-ink-600">
-          확인이 필요한 특약은 찾지 못했어요. 위험이 없다는 뜻은 아니니 계약서 전체를 직접 확인해 주세요.
+          확인한 범위에서 짚을 만한 특약이 없어요. 이 검토는 계약서 전체의 안전을 보장하지 않으니 계약서 전체를 직접
+          확인해 주세요.
         </p>
       )}
-      {okItems.length > 0 && <OkList items={okItems} />}
       <FindingsDisclaimer />
     </section>
   );
 }
 
-/** "주의 N · 확인 필요 N · 괜찮음 N". 건수가 0이어도 모두 보여 줘서 위치가 바뀌지 않게 한다 */
+/** "확인한 특약 N건" 아래에 "주의 N · 확인 필요 N". 건수가 0이어도 모두 보여 줘서 위치가 바뀌지 않게 한다 */
 function JudgmentSummary({ counts }: { counts: Record<JudgmentVerdict, number> }) {
-  const order: JudgmentVerdict[] = ["caution", "check", "ok"];
+  const order: JudgmentVerdict[] = ["caution", "check"];
+  const total = counts.caution + counts.check + counts.ok;
   return (
-    <ul className="flex flex-wrap gap-2" aria-label="판정 요약">
-      {order.map((verdict) => {
-        const { icon: Icon, chip } = VERDICT_STYLES[verdict];
-        return (
-          <li
-            key={verdict}
-            className={cn("flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-bold", chip)}
-          >
-            <Icon className="size-4" aria-hidden="true" />
-            {VERDICT_LABELS[verdict]} {counts[verdict]}
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-2">
+      <p className="text-sm text-ink-600">확인한 특약 {total}건 중</p>
+      <ul className="flex flex-wrap gap-2" aria-label="판정 요약">
+        {order.map((verdict) => {
+          const { icon: Icon, chip } = VERDICT_STYLES[verdict];
+          return (
+            <li
+              key={verdict}
+              className={cn("flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-bold", chip)}
+            >
+              <Icon className="size-4" aria-hidden="true" />
+              {VERDICT_LABELS[verdict]} {counts[verdict]}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -241,26 +244,5 @@ function LawItem({ law }: { law: JudgmentLaw }) {
         </a>
       )}
     </li>
-  );
-}
-
-/** 괜찮음으로 본 특약. 위험 신호를 찾지 못했다는 뜻이라고 함께 알린다 */
-function OkList({ items }: { items: readonly OkItem[] }) {
-  return (
-    <details className="group rounded-2xl border border-border px-4">
-      <summary className="flex min-h-12 cursor-pointer items-center gap-1.5 text-sm font-bold text-ink-700">
-        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-        이상 없어 보이는 특약 {items.length}건 보기
-      </summary>
-      <ul className="space-y-2 pb-3">
-        {items.map((item) => (
-          <li key={item.id} className="text-sm text-ink-600">
-            <span className="text-xs text-ink-500">계약서 {item.pageNo}쪽</span>
-            <p className="break-words whitespace-pre-line">“{item.evidence}”</p>
-          </li>
-        ))}
-        <li className="text-xs text-ink-500">위험 신호를 찾지 못했다는 뜻이에요. 문제가 없다는 보증은 아니에요.</li>
-      </ul>
-    </details>
   );
 }
