@@ -686,6 +686,16 @@ describe("조건 확인 화면", () => {
     expect(renderForm(confirmAllCards(createContractFields()))).toContain(">6개</strong> 확인");
   });
 
+  it("일괄 확인 버튼은 항목 목록 아래, 진행 카운트와 저장 버튼 위에 한 번만 둔다", () => {
+    const html = renderForm(createContractFields());
+    const button = html.indexOf("값 있는 항목 모두 확인");
+
+    expect(count(html, "값 있는 항목 모두 확인")).toBe(1);
+    expect(button).toBeGreaterThan(html.lastIndexOf("</ul>"));
+    expect(button).toBeLessThan(html.indexOf("6개 중 <strong"));
+    expect(button).toBeLessThan(html.indexOf('data-coach="contract-terms-submit"'));
+  });
+
   const loadView = (failure: LoadFailure) =>
     renderToStaticMarkup(
       createElement(ContractLoadView, { failure, onRetry: vi.fn(), onShowExample: vi.fn(), onUploadNew: vi.fn() }),
