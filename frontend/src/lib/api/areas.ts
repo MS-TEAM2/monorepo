@@ -11,7 +11,8 @@ export type CountValue = components["schemas"]["CountValue"];
 export type DongStats = components["schemas"]["DongStats"];
 export type AreaSummary = components["schemas"]["AreaSummaryResponse"];
 
-export type AreaSummaryQuery = { lat: number; lng: number; radius: number; category: string };
+/** `category` 를 여러 개 주면 서버가 선택한 업종 전체를 합산해 계산한다 */
+export type AreaSummaryQuery = { lat: number; lng: number; radius: number; category: string | readonly string[] };
 
 export const getAreaSummary = (query: AreaSummaryQuery, signal?: AbortSignal) =>
   apiRequest<AreaSummary>("/api/v1/areas/summary", { query, signal });

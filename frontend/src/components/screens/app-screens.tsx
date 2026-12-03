@@ -311,13 +311,11 @@ export function ExploreScreen() {
         category={s.category}
         categories={s.categories}
         radiusM={s.radiusM}
-        stores={s.stores}
         pinCenter={s.pinCenter}
         onMovePin={onMapClick}
         // 지도를 길게 누르면 언제든 그 자리를 관심 상권으로 고른다 (specs/area-map R2)
         onLongPress={pickOnMap}
         onReset={resetAll}
-        radiusStats={s.radiusStats}
         layers={layers}
         pinMovable={picking}
         picking={picking}

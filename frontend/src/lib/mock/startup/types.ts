@@ -64,12 +64,14 @@ export type Store =
       categoryLabel: string;
       /** 업종 id. 말풍선 아이콘을 고르는 데 쓴다 */
       categoryId?: string;
-      licenseYear: number;
+      /** 인허가 연도. API 원천 값이 없으면 null */
+      licenseYear: number | null;
       openedWithin1y: boolean;
       x: number;
       y: number;
     }
-  | { id: string; status: "closed_1y"; x: number; y: number };
+  /** 최근 1년 안에 폐업한 매장. 상호·업종은 공개하지 않는다. `closedOn` 은 API(A05)가 줄 때만 있다 */
+  | { id: string; status: "closed_1y"; closedOn?: string; x: number; y: number };
 
 export type RadiusStats = { activeCount: number; open1yCount: number; close1yCount: number };
 
