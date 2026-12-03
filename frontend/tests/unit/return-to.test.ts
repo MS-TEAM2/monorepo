@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { exploreHref, parseExploreQuery, type ExploreSelection } from "@/lib/explore";
 import {
+  DIAGNOSE_PREVIEW_PATH,
   isLoginRequired,
   isGuestPreviewPath,
   isLoginGatedPath,
@@ -9,6 +10,8 @@ import {
   LOGIN_REQUIRED_HREF,
   lastPublicPath,
   loginRequiredHref,
+  menuHref,
+  needsLoginPrompt,
   rememberPublicPath,
   safeReturnPath,
   saveLoginReturn,
@@ -80,6 +83,41 @@ describe("로그인 없이 여는 예시 화면 (SCRUM-325)", () => {
     expect(lastPublicPath({ storage })).toBe("/contract");
     rememberPublicPath("/contract/review?id=c1", { storage });
     expect(lastPublicPath({ storage })).toBe("/contract");
+  });
+});
+
+describe("메뉴 창업 진단의 로그아웃 미리보기 (SCRUM-328)", () => {
+  it.each(["/diagnose", "/diagnose/", "/diagnose.html"])(
+    "로그아웃 상태로 메뉴 %s 를 누르면 미리보기로 간다",
+    (href) => {
+      expect(menuHref(href, "logged_out")).toBe(DIAGNOSE_PREVIEW_PATH);
+    },
+  );
+
+  it("미리보기는 로그아웃 상태로 열리는 예시 화면이라 로그인 창을 띄우지 않는다", () => {
+    expect(needsLoginPrompt(menuHref("/diagnose", "logged_out"), "logged_out")).toBe(false);
+  });
+
+  it("로그인 상태면 지금처럼 진단 입력으로 간다", () => {
+    expect(menuHref("/diagnose", "logged_in")).toBe("/diagnose");
+  });
+
+  it.each([
+    "/diagnose?dong=11440565&category=korean",
+    "/diagnose#top",
+    "/diagnose/preview",
+    "/contract",
+    "/guide",
+    "/my",
+    "/explore",
+  ])("%s 는 바꾸지 않는다", (href) => {
+    expect(menuHref(href, "logged_out")).toBe(href);
+  });
+
+  it("지도·결과 화면의 진단 진입과 /diagnose 직접 접근은 지금처럼 로그인을 요구한다", () => {
+    expect(needsLoginPrompt("/diagnose", "logged_out")).toBe(true);
+    expect(needsLoginPrompt("/diagnose?dong=11440565", "logged_out")).toBe(true);
+    expect(isProtectedPath("/diagnose")).toBe(true);
   });
 });
 

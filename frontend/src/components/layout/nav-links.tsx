@@ -2,10 +2,12 @@
 
 import { motion } from "motion/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { isNavActive, type NavItem } from "@/lib/navigation";
+import { menuHref } from "@/lib/return-to";
+import { getSessionStatus } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 type NavLinksProps = {
@@ -18,6 +20,7 @@ type NavLinksProps = {
  */
 export function NavLinks({ items }: NavLinksProps) {
   const pathname = usePathname() ?? "/";
+  const router = useRouter();
   const { prompt } = useRequireLogin();
 
   return (
@@ -29,8 +32,15 @@ export function NavLinks({ items }: NavLinksProps) {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
             onClick={(event) => {
+              // 로그아웃 상태의 창업 진단은 예시 결과 미리보기로 간다 (SCRUM-328)
+              const target = menuHref(item.href, getSessionStatus());
+              if (target !== item.href) {
+                event.preventDefault();
+                if (!isNavActive(pathname, target)) router.push(target);
+                return;
+              }
+              // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
               if (prompt(item.href)) event.preventDefault();
             }}
             className={cn(
