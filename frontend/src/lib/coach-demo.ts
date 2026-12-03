@@ -101,7 +101,7 @@ function exploreMapSteps(variant: CoachVariant): DemoStep[] {
       path: "/explore",
       target: "explore-panel",
       title: "예시 상권을 미리 골라 뒀어요",
-      body: `예시 상권(${DEMO_PLACE_TOKEN})으로 ${panel}의 관심 상권·업종·반경을 채웠어요. 직접 쓸 때는 여기서 고르면 돼요. 끝나면 원래 선택으로 되돌려 놓을게요.`,
+      body: `예시 상권(${DEMO_PLACE_TOKEN})으로 ${panel}의 관심 상권·분석 범위·업종을 채웠어요. 직접 쓸 때는 여기서 고르면 돼요. 끝나면 원래 선택으로 되돌려 놓을게요.`,
       placement: "auto",
     },
     {
@@ -119,7 +119,7 @@ function exploreMapSteps(variant: CoachVariant): DemoStep[] {
       path: "/explore",
       target: "explore-summary",
       title: "상권 요약이 나왔어요",
-      body: "고른 반경 안의 매장 수와 폐업, 행정동 기준 유동인구·개업률·폐업률을 볼 수 있어요. 탭을 바꿔 기준을 비교해 보세요.",
+      body: "고른 기준의 매장 수와 개업·폐업을 먼저 보여 줘요. 아래에서 다른 기준(반경 매장 수·행정동 상권 지표)도 펼쳐 볼 수 있어요.",
       placement: "auto",
       waitMs: 4000,
     },

@@ -43,8 +43,10 @@ import {
   isCompleteDraft,
   mapLayers,
   opensSummary,
+  type AreaBasis,
   type EntryDraft,
 } from "@/lib/entry-draft";
+import { clearExploreResume, parseExploreResume, readExploreResumeRaw, saveExploreResume } from "@/lib/explore-resume";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE, pickedCoords, toPinCoords } from "@/lib/map-region";
@@ -75,18 +77,47 @@ export function ExploreScreen() {
   const session = useSessionStatus();
 
   const applied: EntryDraft | null = s.hasSelection
-    ? { neighborhood: s.neighborhood, categories: s.categories, radiusM: s.radiusM, pin: s.pinCenter }
+    ? {
+        neighborhood: s.neighborhood,
+        categories: s.categories,
+        radiusM: s.radiusM,
+        areaBasis: "radius",
+        pin: s.pinCenter,
+      }
     : null;
   // 관심 상권을 고르기 전에 바꾼 업종·반경만 여기에 둔다. 관심 상권이 정해지면 바로 반영하고 비운다
   const [edited, setEdited] = useState<EntryDraft | null>(null);
-  const draft = edited ?? applied ?? EMPTY_DRAFT;
+  // 분석 범위 기준(반경·행정동)은 지도 화면 안에서만 쓴다. 공통 선택값(StartupProvider)에는 넣지 않는다
+  const [areaBasis, setAreaBasis] = useState<AreaBasis>("radius");
+  const draft: EntryDraft = { ...(edited ?? applied ?? EMPTY_DRAFT), areaBasis };
   const [analyzed, setAnalyzed] = useState(false);
+  // 로그인하러 가기 전에 남긴 분석 상태. 선택값(위치·반경·업종)이 되살아나면 한 번 반영하고 지운다
+  const resumeRaw = useSyncExternalStore(
+    noSubscribe,
+    () => readExploreResumeRaw(),
+    () => null,
+  );
+  const [resumeDone, setResumeDone] = useState(false);
   const [picking, setPicking] = useState(false);
   // 처음 반영하기 전에 업종·반경을 직접 골랐는지. 관심 상권까지 셋 다 고르면 패널을 접는다
   const [touched, setTouched] = useState({ category: false, radius: false });
   const [collapseKey, setCollapseKey] = useState(0);
   // 분석하기를 누를 때마다 바뀌어 상권 요약 창을 다시 펼친다
   const [summaryKey, setSummaryKey] = useState(0);
+  if (!resumeDone && resumeRaw !== null && s.hasSelection) {
+    setResumeDone(true);
+    const resume = parseExploreResume(resumeRaw);
+    if (resume) {
+      setAreaBasis(resume.areaBasis);
+      if (resume.analyzed) {
+        setAnalyzed(true);
+        setSummaryKey((n) => n + 1);
+      }
+    }
+  }
+  useEffect(() => {
+    if (resumeDone) clearExploreResume();
+  }, [resumeDone]);
   // 조건 패널을 펼칠 때마다 바뀌어 상권 요약 창을 접는다
   const [summaryFoldKey, setSummaryFoldKey] = useState(0);
   // 초기화하면 패널을 새로 그려 처음처럼 펼친다
@@ -119,6 +150,7 @@ export function ExploreScreen() {
 
   function change(patch: Partial<EntryDraft>, step: StepId) {
     const next = { ...draft, ...patch };
+    if (patch.areaBasis) setAreaBasis(patch.areaBasis);
     const nextTouched = {
       category: touched.category || step === "category",
       radius: touched.radius || step === "radius",
@@ -252,6 +284,7 @@ export function ExploreScreen() {
     setAnalyzed(false);
     setPicking(false);
     setTouched({ category: false, radius: false });
+    setAreaBasis("radius");
     setViewNeighborhood(null);
     setPanelKey((n) => n + 1);
   }
@@ -336,12 +369,17 @@ export function ExploreScreen() {
         }}
         dongLocked={session !== "logged_in"}
         // 선택값은 StartupProvider 가 탭 저장소에 두므로 지금 화면 주소만 기억하면 된다
-        onLogin={() => openLogin(pathname)}
+        onLogin={() => {
+          // 로그인하고 돌아오면 지금 보던 기준(행정동 등)과 분석 결과를 그대로 다시 펼친다
+          saveExploreResume({ areaBasis, analyzed });
+          openLogin(pathname);
+        }}
         summaryKey={summaryKey}
         summaryFoldKey={summaryFoldKey}
         // 요약 창을 펼치면 조건 패널을 접어 겹치지 않게 한다
         onSummaryExpand={() => setCollapseKey((n) => n + 1)}
         resultSlot={resultSlot}
+        area={areaBasis}
       />
       <EntryModal
         key={panelKey}
@@ -373,6 +411,7 @@ export function ExploreScreen() {
         resultsKey={summaryKey}
         hasResults={layers.summary}
         resultSlotRef={setResultSlot}
+        dongLocked={session !== "logged_in"}
       />
       <CoachMarks page="explore" />
     </main>
