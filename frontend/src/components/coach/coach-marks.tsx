@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleHelp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { CoachIntro } from "@/components/coach/coach-intro";
@@ -114,9 +115,15 @@ export function CoachMarks({ page }: { page: CoachPage }) {
         hideCoach(page, local());
         setPhase("idle");
         notify.info("이 화면 안내를 더 띄우지 않을게요", {
-          description: isInApp()
-            ? "왼쪽 위 메뉴의 ‘이 화면 사용법’에서 언제든 다시 볼 수 있어요."
-            : "위쪽 ? 버튼에서 언제든 다시 볼 수 있어요.",
+          description: isInApp() ? (
+            "왼쪽 위 메뉴의 ‘이 화면 사용법’에서 언제든 다시 볼 수 있어요."
+          ) : (
+            <>
+              위쪽{" "}
+              <CircleHelp className="inline-block size-4 -translate-y-px align-middle" role="img" aria-label="물음표" />{" "}
+              버튼에서 언제든 다시 볼 수 있어요.
+            </>
+          ),
         });
       }}
       onStart={() => {
