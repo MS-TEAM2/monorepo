@@ -48,6 +48,7 @@ RETRY_DELAYS_SECONDS = (2.0, 5.0)  # 처음을 포함해 3번
 MAX_RETRY_AFTER_SECONDS = 20.0
 RETRY_STATUSES = (429, 500, 502, 503, 504)
 UPLOAD_BATCH = 100
+KEY_PAGE = 1000  # 문서 키를 한 번에 받는 수. 서비스의 top 상한(1000)과 같다
 
 _ARTICLE_FIELDS = tuple(item.name for item in fields(LawArticle))
 _TEXT_FIELDS = ("title", "text")
@@ -57,7 +58,8 @@ _VECTOR_FIELD = "vector"
 class LawServiceError(Exception):
     """호출 실패. 코드만 담고 요청·응답 내용은 담지 않는다.
 
-    코드: unavailable(연결 실패·시간 초과), http_<상태>, bad_response, upload_failed
+    코드: unavailable(연결 실패·시간 초과), http_<상태>, bad_response, upload_failed,
+    delete_failed
     """
 
     def __init__(self, code: str):
@@ -237,7 +239,7 @@ class AzureLawIndex(_RestClient):
     async def upload(
         self, articles: Sequence[LawArticle], vectors: Sequence[Sequence[float]]
     ) -> None:
-        """조문을 넣거나 덮어쓴다. 목록에서 빠진 예전 문서는 지우지 않는다.
+        """조문을 넣거나 덮어쓴다. 목록에서 빠진 예전 문서는 지우지 않는다(`delete` 를 쓴다).
 
         하나라도 실패하면 LawServiceError 를 낸다. 그때까지 넣은 문서는 색인에 남는다.
         """
@@ -263,6 +265,45 @@ class AzureLawIndex(_RestClient):
             if succeeded != len(batch):
                 logger.error("조문 적재 실패 failed=%d", len(batch) - succeeded)
                 raise LawServiceError("upload_failed")
+
+    async def keys(self) -> set[str]:
+        """색인에 있는 문서 키 전체. 키 순서로 정렬해 쪽마다 받는다.
+
+        적재 직후에는 새 문서가 아직 안 보일 수 있다. 빠진 문서를 찾는 데만 쓰므로 괜찮다.
+        """
+        found: set[str] = set()
+        offset = 0
+        while True:
+            response = await self._send(
+                "POST",
+                self._path("/docs/search"),
+                {"search": "*", "select": "id", "orderby": "id", "top": KEY_PAGE, "skip": offset},
+            )
+            page = _values(response, "value")
+            for item in page:
+                key = item.get("id") if isinstance(item, dict) else None
+                if not isinstance(key, str) or not key:
+                    raise LawServiceError("bad_response")
+                found.add(key)
+            if len(page) < KEY_PAGE:
+                return found
+            offset += len(page)
+
+    async def delete(self, keys: Sequence[str]) -> None:
+        """키로 문서를 지운다. 하나라도 실패하면 LawServiceError 를 낸다."""
+        documents = [{"@search.action": "delete", "id": key} for key in keys]
+        for start in range(0, len(documents), UPLOAD_BATCH):
+            batch = documents[start : start + UPLOAD_BATCH]
+            response = await self._send(
+                "POST", self._path("/docs/index"), {"value": batch}, ok=(200, 207)
+            )
+            results = _values(response, "value")
+            succeeded = sum(
+                isinstance(item, dict) and item.get("status") is True for item in results
+            )
+            if succeeded != len(batch):
+                logger.error("조문 삭제 실패 failed=%d", len(batch) - succeeded)
+                raise LawServiceError("delete_failed")
 
     async def search(self, text: str, vector: Sequence[float], top: int) -> list[LawHit]:
         """키워드와 벡터를 함께 쓴다."""

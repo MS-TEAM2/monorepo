@@ -64,3 +64,24 @@ describe("체크리스트 단계 표시 (SCRUM-246)", () => {
     expect(markup).toContain("한식 체크리스트");
   });
 });
+
+describe("체크리스트 진행 표시 (SCRUM-282)", () => {
+  const markupWith = (done: string[]) =>
+    render({ savedRecord: { category: "korean", reportType: null, conditions: [], done } });
+
+  it("진행률 링·완료 수·다음 할 일과 누를 수 있는 시기 막대를 보여 준다", () => {
+    const markup = markupWith([]);
+    expect(markup).toContain("전체 진행");
+    expect(markup).toMatch(/0\/\d+개 완료/);
+    expect(markup).toContain("다음 할 일 · ");
+    expect(markup).toContain("stroke-primary");
+    expect(markup).toContain('data-ring-fade=""');
+    expect(markup).toContain('aria-label="체크리스트 시기"');
+    expect(markup).toMatch(/aria-pressed="true"/);
+  });
+
+  it("체크한 항목이 있으면 체크 지우기를 보여 준다", () => {
+    expect(markupWith([])).not.toContain("체크 지우기");
+    expect(markupWith(["building-use"])).toContain("체크 지우기");
+  });
+});

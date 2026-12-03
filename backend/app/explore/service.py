@@ -27,12 +27,14 @@ from app.explore.models import (
 from app.explore.schemas import (
     AreaRegion,
     AreaSummaryResponse,
+    BoundaryGeometry,
     CategoryCount,
     CategoryItem,
     CategoryListResponse,
     CountValue,
     DongStats,
     RadiusStats,
+    RegionBoundaryResponse,
     RegionResolveResponse,
     SourceRegion,
     StoreItem,
@@ -101,6 +103,54 @@ async def resolve_region(db: AsyncSession, lat: float, lng: float) -> RegionReso
     )
 
 
+# A38 경계를 화면에 그릴 수 있게 줄이는 허용 오차(도). 약 4m이며 프로토타입이 쓰던 값이다.
+# 실제 경계의 응답 크기를 재고 필요하면 조정한다(SCRUM-303).
+BOUNDARY_TOLERANCE_DEG = 0.00004
+# 좌표 소수 자릿수. 6자리는 약 0.1m다.
+BOUNDARY_DECIMALS = 6
+
+
+def boundary_source(version: date) -> str:
+    """경계 기준일로 출처 표시 문구를 만든다(CC BY 4.0).
+
+    경계 적재(`ai_core.ingest.boundaries`)는 파일 이름의 `ver20XXXXXX`를 기준일로 읽으므로 둘은
+    같은 날이다. `regions`에는 문구 컬럼이 없어 기준일에서 만든다.
+    """
+    return f"통계청 SGIS 행정동 경계 (vuski/admdongkor ver{version:%Y%m%d} 가공, CC BY 4.0)"
+
+
+async def get_region_boundary(db: AsyncSession, dong_code: str) -> RegionBoundaryResponse:
+    """A38. 현재 행정동의 경계를 화면에 그릴 수 있게 줄여서 준다. 없거나 현재 경계가 아니면 404.
+
+    PostGIS에서 줄이고(`ST_SimplifyPreserveTopology`) 좌표를 줄여 GeoJSON으로 받는다. 줄이면 단일
+    다각형이 될 수 있어 `ST_Multi`로 항상 MultiPolygon으로 맞춘다.
+    """
+    simplified = func.ST_Multi(
+        func.ST_SimplifyPreserveTopology(Region.boundary, BOUNDARY_TOLERANCE_DEG)
+    )
+    query = select(
+        Region.dong_code,
+        Region.dong_name,
+        Region.gu_name,
+        Region.boundary_version,
+        func.ST_AsGeoJSON(simplified, BOUNDARY_DECIMALS).label("geojson"),
+    ).where(Region.dong_code == dong_code, Region.is_active)
+    try:
+        row = (await db.execute(query)).first()
+    except SQLAlchemyError:
+        raise _database_error() from None
+    if row is None:
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
+    return RegionBoundaryResponse(
+        dong_code=row.dong_code,
+        dong_name=row.dong_name,
+        gu_name=row.gu_name,
+        boundary_version=row.boundary_version,
+        source=boundary_source(row.boundary_version),
+        boundary=BoundaryGeometry.model_validate_json(row.geojson),
+    )
+
+
 def _point(lat: float, lng: float):
     return func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
 
@@ -112,6 +162,23 @@ def _within_radius(lat: float, lng: float, radius: int):
     location = cast(Store.location, Geography())
     conditions = (Store.location.is_not(None), func.ST_DWithin(location, center, radius))
     return conditions, func.ST_Distance(location, center)
+
+
+def _within_dong(lat: float, lng: float, dong_code: str):
+    """좌표가 있고 그 행정동 경계 안인 매장 조건과 거리 식. 거리 기준은 반경 조회와 같다."""
+    center = cast(_point(lat, lng), Geography())
+    boundary = select(Region.boundary).where(Region.dong_code == dong_code).scalar_subquery()
+    conditions = (Store.location.is_not(None), func.ST_Covers(boundary, Store.location))
+    return conditions, func.ST_Distance(cast(Store.location, Geography()), center)
+
+
+async def _require_active_dong(db: AsyncSession, dong_code: str) -> None:
+    """현재 경계인 행정동이 아니면 404."""
+    found = await db.execute(
+        select(Region.dong_code).where(Region.dong_code == dong_code, Region.is_active)
+    )
+    if found.first() is None:
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
 
 
 async def requested_categories(db: AsyncSession, requested: list[str] | None) -> list[str]:
@@ -201,6 +268,39 @@ async def licenses_near(
     return [dict(row) for row in rows.mappings().all()]
 
 
+# 폐업 매장은 영업 중 매장과 달리 `limit`이 없다. 지도에 한꺼번에 그릴 수 있는 수로 막는다.
+MAX_CLOSED_ITEMS = 500
+
+
+def _store_columns(distance):
+    return (
+        Store.source,
+        Store.management_no,
+        Store.name,
+        Store.category_id,
+        cast(extract("year", Store.licensed_on), Integer).label("licensed_year"),
+        func.ST_Y(Store.location).label("lat"),
+        func.ST_X(Store.location).label("lng"),
+        # double의 round는 동률 처리가 플랫폼마다 달라 numeric으로 바꿔 반올림한다.
+        cast(func.round(cast(distance, Numeric)), Integer).label("distance_m"),
+        Store.closed_on,
+    )
+
+
+def _store_item(row, status: str) -> StoreItem:
+    return StoreItem(
+        id=f"{row.source}:{row.management_no}",
+        name=row.name,
+        category_id=row.category_id,
+        licensed_year=row.licensed_year,
+        lat=row.lat,
+        lng=row.lng,
+        distance_m=row.distance_m,
+        status=status,
+        closed_on=row.closed_on if status == "closed" else None,
+    )
+
+
 async def list_stores(
     db: AsyncSession,
     lat: float,
@@ -208,18 +308,26 @@ async def list_stores(
     radius: int,
     categories: list[str] | None,
     limit: int,
+    dong_code: str | None = None,
 ) -> StoreListResponse:
-    """A05. 영업 중이고 업종이 매핑됐으며 좌표가 있는 반경 안 매장을 가까운 순으로 준다.
+    """A05. 영업 중 매장과 최근 1년 폐업 매장을 가까운 순으로 준다.
 
-    `total`과 `category_counts`는 `limit`으로 자르기 전 전체 기준이다.
+    범위는 `dong_code`가 있으면 그 행정동 경계 안, 없으면 반경 안이다. 둘 다 업종이 매핑되고
+    좌표가 있는 매장만 본다. `total`과 `category_counts`는 영업 중 매장의 `limit`으로 자르기 전
+    기준이다. 폐업은 `base_date`를 포함해 거슬러 1년 안에 폐업한 매장이며, 5건 미만이면 값과
+    목록을 모두 숨긴다.
     """
     if await find_region(db, lat, lng) is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
 
     try:
+        if dong_code is not None:
+            await _require_active_dong(db, dong_code)
+            in_area, distance = _within_dong(lat, lng, dong_code)
+        else:
+            in_area, distance = _within_radius(lat, lng, radius)
         requested = await requested_categories(db, categories)
-        in_radius, distance = _within_radius(lat, lng, radius)
-        conditions = (Store.status == "open", Store.category_id.in_(requested), *in_radius)
+        conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
 
         counted = dict(
             (
@@ -232,38 +340,40 @@ async def list_stores(
         )
         rows = (
             await db.execute(
-                select(
-                    Store.source,
-                    Store.management_no,
-                    Store.name,
-                    Store.category_id,
-                    cast(extract("year", Store.licensed_on), Integer).label("licensed_year"),
-                    func.ST_Y(Store.location).label("lat"),
-                    func.ST_X(Store.location).label("lng"),
-                    # double의 round는 동률 처리가 플랫폼마다 달라 numeric으로 바꿔 반올림한다.
-                    cast(func.round(cast(distance, Numeric)), Integer).label("distance_m"),
-                )
+                select(*_store_columns(distance))
                 .where(*conditions)
                 .order_by(distance, Store.source, Store.management_no)
                 .limit(limit)
             )
         ).all()
         base_date = await _stores_base_date(db, requested)
+
+        closed_rows = []
+        closed_count = 0
+        if base_date is not None:
+            closed_conditions = (
+                Store.status == "closed",
+                Store.category_id.in_(requested),
+                Store.closed_on > one_year_before(base_date),
+                Store.closed_on <= base_date,
+                *in_area,
+            )
+            closed_count = (
+                await db.execute(select(func.count()).where(*closed_conditions))
+            ).scalar_one()
+            if closed_count >= MIN_EXACT_COUNT:
+                closed_rows = (
+                    await db.execute(
+                        select(*_store_columns(distance))
+                        .where(*closed_conditions)
+                        .order_by(distance, Store.source, Store.management_no)
+                        .limit(MAX_CLOSED_ITEMS)
+                    )
+                ).all()
     except SQLAlchemyError:
         raise _database_error() from None
 
-    items = [
-        StoreItem(
-            id=f"{row.source}:{row.management_no}",
-            name=row.name,
-            category_id=row.category_id,
-            licensed_year=row.licensed_year,
-            lat=row.lat,
-            lng=row.lng,
-            distance_m=row.distance_m,
-        )
-        for row in rows
-    ]
+    items = [_store_item(row, "open") for row in rows]
     total = sum(counted.values())
     return StoreListResponse(
         total=total,
@@ -273,8 +383,9 @@ async def list_stores(
             CategoryCount(category_id=category_id, count=counted.get(category_id, 0))
             for category_id in requested
         ],
+        closed_1y=count_value(closed_count, base_date),
         base_date=base_date,
-        items=items,
+        items=[*items, *(_store_item(row, "closed") for row in closed_rows)],
     )
 
 
@@ -300,18 +411,21 @@ def one_year_before(day: date) -> date:
 
 
 async def radius_stats(
-    db: AsyncSession, lat: float, lng: float, radius: int, category: str
+    db: AsyncSession, lat: float, lng: float, radius: int, categories: list[str]
 ) -> RadiusStats:
-    """A07 `radius_stats`. 같은 업종의 반경 안 매장 수와 최근 1년 개업·폐업 수.
+    """A07 `radius_stats`. 선택한 업종의 반경 안 영업 중 매장 수와 최근 1년 개업·폐업 수.
+
+    업종이 여러 개면 업종 전체의 합계다. 5건 미만 마스킹도 합계에 적용하고, 기준일은 선택한
+    업종의 자료 기준일 중 가장 이른 날이다.
 
     최근 1년은 `base_date`를 포함해 거슬러 센다(1년 전 같은 날은 포함하지 않는다). 개업 수는
     지금 폐업했어도 세고, 폐업 수는 폐업일로 센다. 서울 밖 판정은 요약 API(SCRUM-113)가 한다.
     """
     try:
-        (category,) = await requested_categories(db, [category])
+        requested = await requested_categories(db, categories)
         in_radius, _ = _within_radius(lat, lng, radius)
-        same_category = (Store.category_id == category, *in_radius)
-        base_date = await _stores_base_date(db, [category])
+        same_category = (Store.category_id.in_(requested), *in_radius)
+        base_date = await _stores_base_date(db, requested)
 
         open_count = func.count().filter(Store.status == "open")
         if base_date is None:
@@ -507,9 +621,11 @@ def _float(value) -> float | None:
 
 
 async def dong_stats(
-    db: AsyncSession, dong_code: str, category: str, *, population_suspended: bool
+    db: AsyncSession, dong_code: str, categories: list[str], *, population_suspended: bool
 ) -> DongStats | None:
     """A07 `dong_stats`. 현재 행정동을 매핑표로 상권 자료의 동에 연결해 계산한다.
+
+    업종이 여러 개면 업종 전체의 점포·매출을 더하고 비율은 합계로 다시 계산한다.
 
     고를 분기가 없거나, 매핑이 없거나, 그 분기에 이 동의 자료가 전혀 없으면 None이다.
     나뉜 동(split)은 분동 전 통합 값을 그대로 준다.
@@ -549,7 +665,7 @@ async def dong_stats(
                 select(RegionStoreStat).where(
                     RegionStoreStat.quarter == quarter,
                     RegionStoreStat.source_code.in_(codes),
-                    RegionStoreStat.category_id == category,
+                    RegionStoreStat.category_id.in_(categories),
                 )
             )
         ]
@@ -558,7 +674,7 @@ async def dong_stats(
                 select(RegionSale.raw_sales_amount).where(
                     RegionSale.quarter == quarter,
                     RegionSale.source_code.in_(codes),
-                    RegionSale.category_id == category,
+                    RegionSale.category_id.in_(categories),
                 )
             )
         )
@@ -598,19 +714,26 @@ async def get_area_summary(
     lat: float,
     lng: float,
     radius: int,
-    category: str,
+    categories: list[str],
     *,
     logged_in: bool,
     population_suspended: bool | None = None,
 ) -> AreaSummaryResponse:
     """A07. 반경 값과 행정동 값을 단위별로 나눠 담는다.
 
-    로그인 전에는 행정동 값을 계산하지 않는다.
+    로그인 전에는 행정동 값을 계산하지 않는다. 업종이 여러 개면 선택한 업종 전체를 합산한다.
     """
     region = await find_region(db, lat, lng)
     if region is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
-    radius_result = await radius_stats(db, lat, lng, radius, category)
+    try:
+        # 비어 있으면 요청 업종이 없는 것이다. 업종 전체로 넓히지 않고 422로 막는다.
+        if not categories:
+            raise AppError(422, "validation_error", "업종을 한 개 이상 보내야 합니다")
+        categories = await requested_categories(db, categories)
+    except SQLAlchemyError:
+        raise _database_error() from None
+    radius_result = await radius_stats(db, lat, lng, radius, categories)
     area_region = AreaRegion(
         dong_code=region.dong_code, dong_name=region.dong_name, gu_name=region.gu_name
     )
@@ -626,7 +749,7 @@ async def get_area_summary(
     if population_suspended is None:
         population_suspended = settings.population_suspended
     stats = await dong_stats(
-        db, region.dong_code, category, population_suspended=population_suspended
+        db, region.dong_code, categories, population_suspended=population_suspended
     )
     return AreaSummaryResponse(
         region=area_region,

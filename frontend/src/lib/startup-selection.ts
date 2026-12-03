@@ -26,6 +26,9 @@ export type StartupSelection = {
   address?: string;
   /** 검색 후보로 고른 관심 상권 이름. 예전 저장값에는 없다 (SCRUM-94) */
   label?: string;
+  /** 지도·검색·현재 위치로 고른 위치의 위경도. 진단(A09)에 보낸다. 예전 저장값에는 없다 (SCRUM-298) */
+  lat?: number;
+  lng?: number;
 };
 
 function defaultStorage(): SessionStorageLike | null {
@@ -57,10 +60,8 @@ export function parseSelection(raw: string | null): StartupSelection | null {
 /** 읽어 온 값이 선택값 모양인지 확인한다. 분석기록에 저장한 선택값도 이것으로 확인한다 (SCRUM-208) */
 export function toSelection(value: unknown): StartupSelection | null {
   if (typeof value !== "object" || value === null) return null;
-  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName, address, label } = value as Record<
-    string,
-    unknown
-  >;
+  const { dongCode, categoryId, categoryIds, radiusM, pin, dongName, guName, address, label, lat, lng } =
+    value as Record<string, unknown>;
   if (typeof dongCode !== "string" || typeof categoryId !== "string") return null;
   const radius = RADII.find((r) => r === radiusM);
   if (radius === undefined) return null;
@@ -77,6 +78,11 @@ export function toSelection(value: unknown): StartupSelection | null {
   }
   if (typeof address === "string" && address.length > 0) selection.address = address;
   if (typeof label === "string" && label.length > 0) selection.label = label;
+  // 위경도는 둘 다 있고 범위 안일 때만 되살린다
+  if (isFiniteNumber(lat) && isFiniteNumber(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    selection.lat = lat;
+    selection.lng = lng;
+  }
   return selection;
 }
 

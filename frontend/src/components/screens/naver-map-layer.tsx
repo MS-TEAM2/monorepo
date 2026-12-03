@@ -1,5 +1,8 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PressRing } from "@/components/screens/press-ring";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import { ZOOM_FOR_RADIUS } from "@/components/explore/naver-explore-map";
@@ -36,6 +39,7 @@ import {
   clusterBubbleHtml,
   myLocationHtml,
   planStoreMarkers,
+  shouldListCluster,
   storeIconHtml,
   storeLabelHtml,
   zoomAfterClusterClick,
@@ -43,8 +47,14 @@ import {
 
 export type MapLayerStore = Store & { inside: boolean };
 
-/** 이만큼 누르고 있으면 길게 누르기로 본다 */
-const LONG_PRESS_MS = 550;
+/** 이만큼 누르고 있으면 길게 누르기로 본다 (0.5~0.7초) */
+const LONG_PRESS_MS = 600;
+/** 누르고 이 시간(ms)이 지나서야 진행 링을 보여 준다. 그냥 누르는 클릭에는 링이 번쩍이지 않게 한다 */
+const PRESS_RING_DELAY_MS = 150;
+/** 누른 채로 이만큼(px) 넘게 움직이면 길게 누르기를 취소하고 지도 이동으로 본다 */
+const PRESS_SLOP_PX = 8;
+/** 마커에서 시작한 누르기를 가려내는 시간(ms) */
+const MARKER_PRESS_GUARD_MS = 120;
 
 const DRAFT_PIN = `<div aria-hidden="true" style="transform:translate(-50%,-100%);opacity:.6"><svg width="30" height="38" viewBox="-15 -38 30 38"><path d="${PIN_PATH}" class="fill-brand-light stroke-card" stroke-width="2"/><circle cy="-25" r="5" class="fill-card"/></svg></div>`;
 
@@ -169,6 +179,14 @@ export function NaverMapLayer({
   const drawn = useRef<DrawnState | null>(null);
   /** 마지막으로 마커를 누른 때. 같은 누르기로 따라오는 지도 click 을 걸러 낸다 */
   const markerClickAt = useRef(0);
+  /** 마지막으로 마커를 누르기 시작한 때. 마커 위에서 시작한 길게 누르기는 반경을 옮기지 않는다 */
+  const markerDownAt = useRef(0);
+  /** 길게 누르는 중인 지점(지도 영역 안 좌표). 진행 링을 그린다 */
+  const [press, setPress] = useState<{ x: number; y: number; id: number } | null>(null);
+  /** 최대 확대에도 풀리지 않는 묶음(같은 건물 등)의 매장 목록 창 */
+  const [groupList, setGroupList] = useState<MapLayerStore[] | null>(null);
+  /** 길게 누르기가 끝난 자리. 링이 퍼지며 사라지는 마무리 효과를 잠깐 그린다 */
+  const [burst, setBurst] = useState<{ x: number; y: number } | null>(null);
   /** 지도에서 마커를 눌러 고른 매장. 이미 보이는 곳이라 목록에서 고를 때처럼 지도를 옮기지 않는다 */
   const pickedOnMap = useRef<string | null>(null);
   /**
@@ -320,6 +338,12 @@ export function NaverMapLayer({
           });
           const state = { look, hovered: false };
           const listeners = [
+            maps.Event.addListener(marker, "mousedown", () => {
+              markerDownAt.current = performance.now();
+            }),
+            maps.Event.addListener(marker, "touchstart", () => {
+              markerDownAt.current = performance.now();
+            }),
             maps.Event.addListener(marker, "click", () => {
               markerClickAt.current = performance.now();
               state.look.onClick();
@@ -398,7 +422,10 @@ export function NaverMapLayer({
                   : `매장 ${items.length}곳. 눌러서 확대`,
               lat,
               lng,
-              onClick: zoomTo(lat, lng, zoomAfterClusterClick),
+              // 더 확대해도 풀리지 않는 묶음(같은 건물 등)은 확대 대신 목록 창으로 보여 준다
+              onClick: shouldListCluster(zoom, items)
+                ? () => setGroupList(items.map((p) => p.store))
+                : zoomTo(lat, lng, zoomAfterClusterClick),
             });
             continue;
           }
@@ -517,27 +544,70 @@ export function NaverMapLayer({
           if (!latest.current.showPin) pin.setMap(null);
           naver.current = { maps, map, circle, pin };
           setReady((count) => count + 1);
-          // 길게 누르기: 누른 채로 LONG_PRESS_MS 가 지나면 그 지점을 고른다. 지도를 끌면 취소한다
+          // 길게 누르기(마우스 왼쪽 버튼·터치): 누른 채로 LONG_PRESS_MS 가 지나면 그 지점을 고른다.
+          // 누른 채로 PRESS_SLOP_PX 넘게 움직이거나 지도를 끌면 취소하고, 마커 위에서 시작한 누르기는 무시한다
+          type PressEvent = { coord?: NLatLng; pointerEvent?: MouseEvent | TouchEvent };
           let pressTimer: number | null = null;
+          let ringTimer: number | null = null;
+          let pressFrom: { x: number; y: number } | null = null;
+          let ringAt: { x: number; y: number } | null = null;
           let suppressClick = false;
           const cancelPress = () => {
             if (pressTimer !== null) window.clearTimeout(pressTimer);
+            if (ringTimer !== null) window.clearTimeout(ringTimer);
             pressTimer = null;
+            ringTimer = null;
+            pressFrom = null;
+            ringAt = null;
+            if (!disposed) setPress(null);
           };
-          const startPress = (event: { coord?: NLatLng }) => {
+          const clientPoint = (event: PressEvent) => {
+            const source = event.pointerEvent;
+            if (!source) return null;
+            const touch = "touches" in source ? (source.touches[0] ?? source.changedTouches[0]) : source;
+            return touch ? { x: touch.clientX, y: touch.clientY } : null;
+          };
+          const startPress = (event: PressEvent) => {
             cancelPress();
             const coord = event.coord;
             if (!coord || !latest.current.onLongPressMap) return;
+            if (event.pointerEvent && "button" in event.pointerEvent && event.pointerEvent.button !== 0) return;
+            const startedAt = performance.now();
+            const from = clientPoint(event);
+            pressFrom = from;
+            ringTimer = window.setTimeout(() => {
+              ringTimer = null;
+              const box = element.current?.getBoundingClientRect();
+              if (disposed || !from || !box || markerDownAt.current >= startedAt - MARKER_PRESS_GUARD_MS) return;
+              ringAt = { x: from.x - box.left, y: from.y - box.top };
+              setPress({ ...ringAt, id: startedAt });
+            }, PRESS_RING_DELAY_MS);
             pressTimer = window.setTimeout(() => {
               pressTimer = null;
               if (disposed) return;
+              setPress(null);
+              if (markerDownAt.current >= startedAt - MARKER_PRESS_GUARD_MS) return;
+              // 휴대폰에서는 짧게 진동해 골라졌음을 알린다 (지원하지 않는 기기는 무시)
+              navigator.vibrate?.(10);
+              if (ringAt) {
+                setBurst(ringAt);
+                window.setTimeout(() => !disposed && setBurst(null), 500);
+              }
               suppressClick = true;
               const point = { lat: coord.lat(), lng: coord.lng() };
               latest.current.onLongPressMap?.(latLngToMapPoint(point, latest.current.origin));
             }, LONG_PRESS_MS);
           };
+          const movePress = (event: PressEvent) => {
+            if (pressTimer === null || !pressFrom) return;
+            const now = clientPoint(event);
+            if (now && Math.hypot(now.x - pressFrom.x, now.y - pressFrom.y) > PRESS_SLOP_PX) cancelPress();
+          };
           for (const name of ["mousedown", "touchstart"]) {
             listeners.push(maps.Event.addListener(map, name, startPress));
+          }
+          for (const name of ["mousemove", "touchmove"]) {
+            listeners.push(maps.Event.addListener(map, name, movePress));
           }
           for (const name of ["mouseup", "touchend", "dragstart", "zoom_changed"]) {
             listeners.push(maps.Event.addListener(map, name, cancelPress));
@@ -844,8 +914,56 @@ export function NaverMapLayer({
         ref={element}
         className="size-full"
         role="application"
-        aria-label="네이버지도. 지도를 누르면 그 위치로 중심 핀을 옮깁니다"
+        aria-label="네이버지도. 지도를 길게 누르면 그 위치로 중심 핀을 옮깁니다"
       />
+      <Dialog open={groupList !== null} onOpenChange={(open) => !open && setGroupList(null)}>
+        <DialogContent className="max-h-[70dvh] gap-3 overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>같은 자리 매장 {groupList?.length ?? 0}곳</DialogTitle>
+            <DialogDescription>매장을 누르면 정보를 볼 수 있어요.</DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-1.5">
+            {groupList?.map((store) => (
+              <li key={store.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-line-strong bg-card px-3 py-2.5 text-left text-sm font-bold"
+                  onClick={() => {
+                    setGroupList(null);
+                    pickedOnMap.current = store.id;
+                    latest.current.onSelectStore(store.id);
+                  }}
+                >
+                  {store.status === "active" ? (
+                    <>
+                      <span className="truncate">{store.name}</span>
+                      <span className="shrink-0 text-xs font-medium text-ink-500">{store.categoryLabel}</span>
+                    </>
+                  ) : (
+                    <span className="text-ink-500">1년 내 폐업한 자리</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
+      <AnimatePresence>
+        {press && (
+          <PressRing key={press.id} x={press.x} y={press.y} duration={(LONG_PRESS_MS - PRESS_RING_DELAY_MS) / 1000} />
+        )}
+      </AnimatePresence>
+      {burst && (
+        // 다 차면 링이 한 번 퍼지며 사라진다
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 size-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand"
+          style={{ left: burst.x, top: burst.y }}
+          initial={{ opacity: 0.7, scale: 1 }}
+          animate={{ opacity: 0, scale: 2 }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
+        />
+      )}
     </div>
   );
 }

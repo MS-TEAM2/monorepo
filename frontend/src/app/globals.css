@@ -585,6 +585,22 @@ html[data-navigating]
   }
 }
 
+@media (hover: hover) {
+  /*
+   * 네이버지도 마커 바깥 상자는 -translate 로 옮긴 마커 모양과 자리가 달라, 앞 마커의 빈 상자가 뒤 마커의 보이는 부분을 덮어
+   * 마우스가 뒤 마커에 닿지 않는다. 상자는 마우스를 통과시키고 마커 모양만 받게 한다. 올린 마커는 상자째 맨 위로 올린다
+   */
+  div:has(> [data-map-marker]) {
+    pointer-events: none;
+  }
+  div:has(> [data-map-marker]) > [data-map-marker] {
+    pointer-events: auto;
+  }
+  div:has(> [data-map-marker]:hover) {
+    z-index: 1000 !important;
+  }
+}
+
 /*
  * 서브 화면 바탕 (PageShell). 가운데 좁은 본문 양옆이 비어 보이지 않게, 상권 지도의 골목을 닮은 옅은 격자를 깔고
  * 위쪽에 주황 빛을 둔다. 화면에 고정해 스크롤해도 따라오며, 아래로 갈수록 투명해진다. 누르기·읽기에는 관여하지 않는다.

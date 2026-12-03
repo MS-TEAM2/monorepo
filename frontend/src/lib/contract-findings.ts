@@ -7,6 +7,9 @@ import type { ContractDetail } from "@/lib/api/contracts";
 import type { RiskClause } from "@/lib/mock/startup/types";
 
 export type ContractFinding = ContractDetail["findings"][number];
+export type ContractLawCheck = NonNullable<ContractDetail["law_check"]>;
+export type AdditionalCheck = ContractLawCheck["items"][number];
+export type LawCitation = AdditionalCheck["laws"][number];
 export type FindingSeverity = ContractFinding["severity"];
 
 /**
@@ -79,6 +82,38 @@ export function exampleFindingCard(clause: RiskClause): FindingCard {
     suggestion: null,
     law: null,
   };
+}
+
+/** 추가 확인 항목 카드. R01–R08 밖이라 규칙 이름과 중요도가 없다 (SCRUM-267) */
+export type AdditionalCheckCard = {
+  id: string;
+  pageNo: number;
+  evidence: string;
+  reason: string;
+  checkPoints: readonly string[];
+  question: string;
+  laws: readonly LawCitation[];
+};
+
+/** 서버가 준 순서(쪽 → 줄)를 그대로 둔다 */
+export function additionalCheckCards(items: readonly AdditionalCheck[]): AdditionalCheckCard[] {
+  return items.map((item) => ({
+    id: item.id,
+    pageNo: item.page_no,
+    evidence: item.evidence_text,
+    reason: item.reason,
+    checkPoints: item.check_points,
+    question: item.question,
+    laws: item.laws,
+  }));
+}
+
+/** 조문 번호 표기. `10` → `제10조`, `19의2` → `제19조의2`. 형식이 다르면 받은 값을 그대로 쓴다 */
+export function articleLabel(articleNo: string): string {
+  const match = /^(\d+)(?:의(\d+))?$/.exec(articleNo.trim());
+  if (!match) return articleNo;
+  const [, main, branch] = match;
+  return `제${main}조${branch ? `의${branch}` : ""}`;
 }
 
 /** 법령 원문 링크. 웹 주소가 아니면 링크를 만들지 않는다 */

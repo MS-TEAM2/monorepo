@@ -42,6 +42,7 @@ PUBLIC_ROUTES = {
     ("GET", "/auth/{provider}/callback"),
     ("GET", "/categories"),
     ("GET", "/regions/resolve"),
+    ("GET", "/regions/{dong_code}/boundary"),
     ("GET", "/stores"),
     ("GET", "/areas/summary"),
     ("GET", "/data-status"),

@@ -65,7 +65,7 @@ az containerapp show -n ${PREFIX}-api -g $RG --query properties.configuration.in
   - API 관리 ID(`id-jjcs-api`)에는 `Search Index Data Reader`와 `Cognitive Services OpenAI User`가 필요하다. 조문을 적재하는 계정에는 `Search Index Data Contributor`가 필요하고, 색인을 만들거나 바꾸려면 `Search Service Contributor`도 필요하다.
   - API에는 검색 API 키를 넣지 않는다.
   - 2026-12-01에 `az containerapp exec -n ca-jjcs-api -g rg-jjcs-prod-krc --command sh`로 컨테이너에 들어가 `AzureEmbeddingClient`와 `AzureLawIndex.search`를 한 번씩 불러, API 관리 ID의 키 없는 호출을 확인했다. 검색어는 계약서 글이 아닌 일반 문구를 쓴다.
-  - 법령 확인은 계약서 분석이 켜져 있고 법령 검색 변수 3개(`AZURE_SEARCH_ENDPOINT`·`AZURE_SEARCH_INDEX`·`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`)가 모두 있을 때만 실행한다(SCRUM-237). 하나라도 없으면 이 확인만 끄고 A16의 `law_check`는 null이다. 배포할 때는 마이그레이션 `0008`을 새 코드보다 먼저 적용한다.
+  - 법령 확인은 계약서 분석이 켜져 있고 법령 검색 변수 3개(`AZURE_SEARCH_ENDPOINT`·`AZURE_SEARCH_INDEX`·`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`)가 모두 있을 때만 실행한다(SCRUM-237). 하나라도 없으면 이 확인만 끄고 A16의 `law_check`는 null이다. 마이그레이션 `0008`은 새 코드보다 먼저 적용돼야 하며, 배포 워크플로가 이를 먼저 적용한다(5-4).
 
 ## 3. DB — PostgreSQL Flexible Server (B1MS, 32GB)
 
@@ -322,12 +322,12 @@ az containerapp job start  -n job-jjcs-cleanup -g $RG      # 바로 한 번 실�
 
 변수가 비어 있으면 생존 모델 없이 배포하고 사용 모델 지정은 건너뛴다.
 
-**자리 이력은 끈 채로 배포한다(SCRUM-272).** API의 환경 변수 `SURVIVAL_LOCATION_HISTORY`는 기본값이 꺼짐이라 넣지 않으면 된다. 끄면 12·24·36개월이 모두 서울 업종별 Kaplan-Meier 기준선이고, 좌표 주변 매장을 읽지 않으며, A24의 `model`은 사용 모델을 지정해도 null이다. 이 상태의 배포는 좌표 확인(SCRUM-254)을 기다리지 않는다.
+**처음 배포는 자리 이력을 끈 채로 했다(SCRUM-272).** API의 환경 변수 `SURVIVAL_LOCATION_HISTORY`는 기본값이 꺼짐이라 넣지 않으면 된다. 끄면 12·24·36개월이 모두 서울 업종별 Kaplan-Meier 기준선이고, 좌표 주변 매장을 읽지 않으며, A24의 `model`은 사용 모델을 지정해도 null이다. 이 상태의 배포는 좌표 확인(SCRUM-254)을 기다리지 않는다.
 
-**자리 이력은 아래를 모두 끝낸 뒤에 켠다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다. 2026-12-02에는 팀 회의 결정과 AX 승인으로 1·2번 전에 **시험용으로 켰다**(SCRUM-273, `specs/survival-diagnosis/handoff.md`).
+**자리 이력은 아래를 모두 끝낸 뒤에 켜기로 했다.** Azure 리소스 설정 변경이라 AX 담당 승인 뒤에 한다. 2026-12-02에는 팀 회의 결정과 AX 승인으로 1·2번 전에 시험용으로 켰고(SCRUM-273), 같은 날 1·2번을 정리해 **정식으로 켠 상태**다. 이력을 세는 일치 범위는 2m에서 최대 10m로 넓히기로 했다(반경 변경 구현은 아직, `specs/survival-diagnosis/handoff.md`).
 
-1. 화면이 진단에 선택한 위치의 좌표를 보내도록 고친다.
-2. 화면 좌표와 인허가 좌표의 일치를 확인하고 팀이 켜기로 결정해 근거를 기록한다(SCRUM-254).
+1. 화면이 진단에 선택한 위치의 좌표를 보내도록 고친다. (SCRUM-298·301에서 완료)
+2. 화면 좌표와 인허가 좌표의 일치를 확인하고 팀이 켜기로 결정해 근거를 기록한다(SCRUM-254). (2026-12-02 팀 결정, 일치 범위 최대 10m)
 3. `az containerapp update -n ca-jjcs-api -g $RG --set-env-vars SURVIVAL_LOCATION_HISTORY=true`로 켠다. 끌 때는 값을 `false`로 넣는다. 이미지 배포로는 이 값이 바뀌지 않는다.
 
 ### 순서
@@ -398,7 +398,7 @@ az containerapp job create -n job-jjcs-model-activate -g $RG --yaml job-activate
 
 1. 배포할 파일 하나를 정한다. `model_versions`에 등록한다(`python -m ai_core.survival.registry register`, `specs/survival-diagnosis/handoff.md`). 등록하지 않은 파일은 서버가 로드하지 않는다.
    - 로컬에서 운영 DB에 등록하려면 `kv-jjcs`의 `database-url`을 읽을 권한이 필요하다. 2026-12-02에는 이 비밀 하나에만 `Key Vault Secrets User`를 잠시 부여하고 등록한 뒤 회수했다. 주소는 환경 변수로만 넘기고 출력하지 않는다.
-   - 등록 전에 운영 DB가 최신 마이그레이션인지 확인한다(`alembic current`). 배포는 마이그레이션을 적용하지 않는다(SCRUM-266).
+   - 등록 전에 운영 DB가 최신 마이그레이션인지 확인한다(`alembic current`). 마이그레이션은 배포 워크플로가 적용하므로(5-4) 새 마이그레이션이 든 PR이 머지·배포된 뒤여야 한다.
 2. **같은 파일**을 Azure ML 모델 레지스트리에 올린다. 파일 이름은 `survival.joblib`이어야 한다.
 
    - `az ml` 확장 설치가 `No module named pip`로 실패하면 azure-cli 환경에 pip이 없는 것이다. uv tool로 설치했다면 `uv pip install --python ~/.local/share/uv/tools/azure-cli/bin/python pip` 뒤 다시 설치한다.
@@ -442,6 +442,92 @@ az containerapp job create -n job-jjcs-model-activate -g $RG --yaml job-activate
 - 로드에 실패하는 파일처럼 새 리비전으로 넘어간 뒤에야 드러나는 문제는 자동으로 되돌리지 않는다.
 - 워크플로는 `gh run rerun <실행 ID>`로 다시 실행할 수 있다. 오래된 실행을 다시 돌리면 그때의 코드가 배포되므로, 그 뒤에 main이 바뀌었으면 `gh workflow run deploy.yml --ref main`을 쓴다.
 
+## 5-4. 배포 전 DB 마이그레이션 (SCRUM-266)
+
+`deploy.yml`의 backend 잡은 이미지를 빌드한 뒤, **그 이미지**로 Container Apps Job `job-jjcs-migrate`를 실행해 `alembic upgrade head`를 적용한다. 성공해야 새 리비전을 배포하고, 실패하면 워크플로가 멈춰 새 리비전이 만들어지지 않는다. 프론트(`frontend` 잡)는 backend 잡이 성공한 뒤에만 배포한다. 새 API에 의존할 수 있기 때문이다. 판정은 `backend/deploy/migrate_db.py`다.
+
+GitHub 러너는 DB 주소를 읽지 않는다. Job이 5-3의 활성화 Job처럼 `id-jjcs-api`와 Key Vault 참조로 `database-url`을 받는다. 배포 기록에는 Job 이름·이미지·실행 상태만 남는다. 이미 최신이면 DB를 바꾸지 않고 성공한다.
+
+`AZURE_MIGRATE_JOB`(7번)이 비어 있으면 경고만 남기고 이 단계를 건너뛴다. 그동안은 아래 "수동 실행"으로 직접 적용한다.
+
+### 한 번만: 마이그레이션 Job 만들기
+
+**Azure 리소스 생성이므로 AX 담당 승인 뒤에 만든다.** 5-3의 "활성화 Job 만들기"와 같은 변수(`$MI`·`$ENV_ID`·`$KV_DB`·`$IMAGE`)를 쓰고, 컨테이너의 명령만 다르다. 새 역할과 방화벽 규칙은 추가하지 않는다. 수동 실행이라 실행할 때만 과금된다.
+
+`job-migrate.yaml`:
+
+```yaml
+location: westus3
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    $MI: {}
+properties:
+  environmentId: $ENV_ID
+  configuration:
+    triggerType: Manual
+    replicaTimeout: 600         # 측정한 값이 아니라 시작값이다. migrate_db.py의 대기 시간(900초)보다 짧게 둔다
+    replicaRetryLimit: 0        # 실패하면 원인을 고치고 워크플로를 다시 실행한다
+    manualTriggerConfig:
+      parallelism: 1
+      replicaCompletionCount: 1
+    secrets:
+      - name: database-url
+        keyVaultUrl: $KV_DB
+        identity: $MI
+  template:
+    containers:
+      - name: migrate
+        image: $IMAGE
+        command: ["alembic"]
+        args: ["-c", "/app/backend/alembic.ini", "upgrade", "head"]
+        env:
+          - name: DATABASE_URL
+            secretRef: database-url
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+```
+
+```bash
+az containerapp job create -n job-jjcs-migrate -g $RG --yaml job-migrate.yaml
+gh variable set AZURE_MIGRATE_JOB --body job-jjcs-migrate
+```
+
+만들 때는 실행하지 않는다. 이미지는 매 배포에서 워크플로가 바꾼다.
+
+### 이전 코드와 호환되는 마이그레이션만 쓴다
+
+마이그레이션은 새 리비전보다 먼저 적용되므로, 적용 중과 직후에는 **이전 코드**가 새 스키마로 동작해야 한다. 한 PR에 이전 코드가 깨지는 변경을 넣지 않는다.
+
+| 하려는 일 | 이렇게 나눈다 |
+| --- | --- |
+| 열·테이블 추가 | 한 번에 가능. 새 열은 NULL 허용이거나 기본값이 있어야 한다 |
+| 열 삭제·이름 변경·타입 변경 | 1) 새 열을 추가하고 코드가 둘 다 쓰게 배포 2) 다음 PR에서 옛 열 삭제 |
+| NOT NULL·CHECK 추가 | 이전 코드가 넣는 값이 통과하는 경우만 한 번에. 아니면 코드를 먼저 배포한 뒤 제약을 건다 |
+
+되돌리기(`downgrade`)는 자동으로 하지 않는다. 배포가 실패해도 이미 적용된 마이그레이션은 그대로이며, 이전 코드와 호환되도록 쓰는 것이 복구 방법이다.
+
+### 수동 실행
+
+```bash
+# 배포하지 않고 지금 main의 이미지로 적용
+IMAGE=$(az containerapp show -n ca-jjcs-api -g $RG --query 'properties.template.containers[0].image' -o tsv)
+python3 backend/deploy/migrate_db.py --job job-jjcs-migrate --resource-group $RG --image "$IMAGE"
+```
+
+적용할 마이그레이션이 든 이미지로 실행해야 한다. 지금 API 이미지에는 아직 배포하지 않은 마이그레이션 파일이 없다.
+
+### 실패했을 때
+
+| 상황 | 상태 | 할 일 |
+| --- | --- | --- |
+| 마이그레이션 단계 실패 | 새 리비전은 없고 이전 리비전이 응답한다. 프론트도 배포되지 않는다. 일부 변경은 적용됐을 수 있다 | `az containerapp job execution list -n job-jjcs-migrate -g $RG`로 실행 이름을 찾고 `az containerapp job logs show`로 로그를 읽는다. 원인을 고친 새 PR을 머지하거나 `gh run rerun <실행 ID>`로 다시 실행한다 |
+| 대기 시간 초과 | Job은 계속 돌고 있을 수 있다 | Job 실행 상태를 확인한 뒤, 끝났으면 워크플로를 다시 실행한다. 이미 적용됐으면 그대로 성공한다 |
+| 마이그레이션은 성공했는데 뒤 단계 실패 | DB만 새 스키마이고 이전 코드가 응답한다 | 위 호환 규칙을 지켰다면 서비스에 영향이 없다. 워크플로를 다시 실행한다 |
+
+- 오래된 실행을 다시 돌리면 그때의 이미지·마이그레이션이 쓰이므로, 그 뒤에 main이 바뀌었으면 `gh workflow run deploy.yml --ref main`을 쓴다.
+
 ## 6. GitHub Actions OIDC
 
 ```bash
@@ -480,6 +566,7 @@ Settings → Secrets and variables → Actions → **Variables** (비밀이 아�
 | `AML_WORKSPACE` | `<PREFIX>-ml` |
 | `AML_MODEL_NAME` | 등록할 모델 이름. 비워 두면 배포 때 샘플 모델을 학습해 넣는다 |
 | `SURVIVAL_AML_MODEL_NAME` / `SURVIVAL_AML_MODEL_VERSION` / `SURVIVAL_MODEL_SHA256` / `AZURE_ACTIVATE_JOB` | 생존 모델 배포(5-3). 비워 두면 생존 모델 없이 배포한다 |
+| `AZURE_MIGRATE_JOB` | 마이그레이션 Job 이름 `job-jjcs-migrate`(5-4). 비워 두면 경고만 남기고 마이그레이션을 건너뛴다 |
 
 `AZURE_CLIENT_ID`를 넣기 전까지 `deploy.yml`은 모든 잡을 건너뛴다.
 

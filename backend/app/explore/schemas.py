@@ -2,7 +2,7 @@ from datetime import date
 from enum import IntEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Radius(IntEnum):
@@ -32,6 +32,47 @@ class RegionResolveResponse(BaseModel):
     supported: bool
 
 
+# API 명세서 A38 응답 예시. 좌표는 [경도, 위도]이고 수치는 예시다.
+REGION_BOUNDARY_EXAMPLE: dict[str, Any] = {
+    "dong_code": "11110515",
+    "dong_name": "청운효자동",
+    "gu_name": "종로구",
+    "boundary_version": "2026-10-01",
+    "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)",
+    "boundary": {
+        "type": "MultiPolygon",
+        "coordinates": [
+            [[[126.969, 37.584], [126.975, 37.584], [126.975, 37.589], [126.969, 37.584]]]
+        ],
+    },
+}
+
+
+class BoundaryGeometry(BaseModel):
+    """GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다."""
+
+    type: Literal["MultiPolygon"]
+    coordinates: list[list[list[list[float]]]] = Field(
+        description="다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. "
+        "각 고리는 첫 점으로 닫힌다"
+    )
+
+
+class RegionBoundaryResponse(BaseModel):
+    """화면에 그릴 수 있게 꼭짓점을 줄인 현재 행정동 경계."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [REGION_BOUNDARY_EXAMPLE]})
+
+    dong_code: str = Field(examples=["11110515"])
+    dong_name: str = Field(examples=["청운효자동"])
+    gu_name: str = Field(examples=["종로구"])
+    boundary_version: date = Field(description="경계 기준일", examples=["2026-10-01"])
+    source: str = Field(
+        description="출처 표시 문구(CC BY 4.0). 경계를 화면에 보일 때 함께 표시한다"
+    )
+    boundary: BoundaryGeometry
+
+
 class CategoryCount(BaseModel):
     category_id: str = Field(examples=["cafe"])
     count: int = Field(examples=[320])
@@ -45,26 +86,12 @@ class StoreItem(BaseModel):
     lat: float = Field(examples=[37.5665])
     lng: float = Field(examples=[126.978])
     distance_m: int = Field(examples=[120])
-
-
-class StoreListResponse(BaseModel):
-    total: int = Field(description="잘리기 전 전체 건수", examples=[1280])
-    returned: int = Field(examples=[1000])
-    truncated: bool
-    category_counts: list[CategoryCount] = Field(
-        description="잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다"
+    status: Literal["open", "closed"] = Field(
+        description="영업 중이면 open, 최근 1년 안에 폐업했으면 closed"
     )
-    base_date: date | None = Field(
-        description="조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null",
-        examples=["2026-11-22"],
+    closed_on: date | None = Field(
+        description="폐업일. 영업 중이면 null", examples=[None, "2026-08-20"]
     )
-    items: list[StoreItem] = Field(description="가까운 순, 같으면 ID 순")
-
-
-class AreaRegion(BaseModel):
-    dong_code: str = Field(examples=["11110515"])
-    dong_name: str = Field(examples=["청운효자동"])
-    gu_name: str = Field(examples=["종로구"])
 
 
 class CountValue(BaseModel):
@@ -81,9 +108,37 @@ class CountValue(BaseModel):
     )
 
 
+class StoreListResponse(BaseModel):
+    total: int = Field(description="영업 중 매장의 잘리기 전 전체 건수", examples=[1280])
+    returned: int = Field(examples=[1000])
+    truncated: bool
+    category_counts: list[CategoryCount] = Field(
+        description="영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다"
+    )
+    closed_1y: CountValue = Field(
+        description="조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). "
+        "5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다"
+    )
+    base_date: date | None = Field(
+        description="조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null",
+        examples=["2026-11-22"],
+    )
+    items: list[StoreItem] = Field(
+        description="영업 중 매장을 가까운 순(같으면 ID 순)으로, 뒤이어 폐업 매장을 같은 순으로"
+    )
+
+
+class AreaRegion(BaseModel):
+    dong_code: str = Field(examples=["11110515"])
+    dong_name: str = Field(examples=["청운효자동"])
+    gu_name: str = Field(examples=["종로구"])
+
+
 class RadiusStats(BaseModel):
     radius_m: int = Field(examples=[500])
-    same_category_count: int = Field(description="반경 안 같은 업종 영업 매장 수", examples=[24])
+    same_category_count: int = Field(
+        description="반경 안 선택한 업종의 영업 매장 수. 업종이 여러 개면 합계", examples=[24]
+    )
     opened_1y: CountValue
     closed_1y: CountValue
     base_date: date | None = Field(

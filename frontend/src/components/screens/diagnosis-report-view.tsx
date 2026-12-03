@@ -6,19 +6,22 @@ import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
+import { useAppInfo } from "@/hooks/use-app-info";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
-import type { Category, FormState, Neighborhood, RadiusM, Report } from "@/lib/mock/startup/types";
+import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { sliderAffordableMan } from "@/lib/rent-slider";
 
 type DiagnosisReportViewProps = {
+  /** 진단 때 위치·업종. 반경은 진단에 쓰지 않아 제목에 넣지 않는다 (SCRUM-242) */
   neighborhood: Neighborhood;
   category: Category;
-  radiusM: RadiusM;
+  /** 지금 지도에서 고른 위치·업종이 진단 때와 다르면 그 값과 다시 진단하기. 제목 아래에 안내를 띄운다 */
+  changedSelection?: { neighborhood: Neighborhood; category: Category; onRediagnose: () => void } | null;
   report: Report;
   /** 면적을 넣었는지. 한 줄 결론의 안내 문구에만 쓴다. 산출 방법은 서버 값을 따른다 */
   areaProvided: boolean;
@@ -48,7 +51,7 @@ const ASSUMPTION_NOTE = "가정해서 계산해 보는 값이에요. 저장된 �
 export function DiagnosisReportView({
   neighborhood,
   category,
-  radiusM,
+  changedSelection = null,
   report,
   areaProvided,
   formState,
@@ -67,6 +70,7 @@ export function DiagnosisReportView({
   const { profit } = report;
   const year1 = firstYearRow(report.survival);
   const conclusion = buildConclusion({ areaProvided, report });
+  const inApp = useAppInfo() !== null;
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
@@ -78,13 +82,14 @@ export function DiagnosisReportView({
           <Mascot mood="default" className="size-16" />
           <div className="min-w-0 flex-1">
             <p className="text-sm text-ink-500">
-              {neighborhood.name} · {category.label} · 반경 {radiusM >= 1000 ? "1km" : `${radiusM}m`}
+              {neighborhood.name} · {category.label}
             </p>
             <h2 className="mt-1 text-base leading-relaxed font-bold text-foreground">{conclusion.summary}</h2>
             <p className="mt-1 text-sm font-semibold text-primary">{conclusion.next}</p>
             {report.dataAsOf && <p className="mt-1 text-xs text-ink-400 tabular-nums">자료 기준일 {report.dataAsOf}</p>}
           </div>
         </div>
+        {changedSelection && <ChangedSelectionNotice {...changedSelection} />}
         <dl className="mt-4 grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl bg-secondary p-3.5">
             <dt className="text-sm text-ink-500">1년 생존추정</dt>
@@ -157,32 +162,52 @@ export function DiagnosisReportView({
           <p className="mt-1 text-sm text-ink-600">
             관리비, 월세 인상률, 위약금이 입력값과 다르면 손익과 예상 손실이 달라져요.
           </p>
-          {/* 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
-              휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓고,
-              주요 행동인 계약서 검토를 엄지가 닿는 아래쪽에 둔다 (SCRUM-253) */}
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={onGoGuide}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
-            >
-              <ClipboardCheck className="size-4" aria-hidden="true" />
-              체크리스트
-            </button>
-            <button
-              type="button"
-              onClick={onGoContract}
-              className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
-            >
-              <FileText className="size-4" aria-hidden="true" />
-              임대차 계약서 검토하기
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </button>
-          </div>
+          <ContractCtaButtons inApp={inApp} onGoGuide={onGoGuide} onGoContract={onGoContract} />
         </section>
       )}
     </div>
   );
+}
+
+/**
+ * 계약서 안내의 버튼 줄. 계약서 검토 결과의 `체크리스트 · 지원정책` 버튼 줄과 같은 구성이다.
+ * 휴대폰 폭(앱 웹뷰 포함)에서는 한 줄에 들어가지 않아 글자가 꺾이므로 위아래로 쌓는다 (SCRUM-253).
+ * 앱에서는 체크리스트가 먼저 눈에 띄어 그쪽을 누르게 되므로, 주요 행동인 계약서 검토를 맨 위에 둔다.
+ * 화면 읽기 순서도 같게 하려고 CSS order 가 아니라 요소 순서를 바꾼다. 웹은 그대로다.
+ */
+export function ContractCtaButtons({
+  inApp,
+  onGoGuide,
+  onGoContract,
+}: {
+  inApp: boolean;
+  onGoGuide: () => void;
+  onGoContract: () => void;
+}) {
+  const guide = (
+    <button
+      key="guide"
+      type="button"
+      onClick={onGoGuide}
+      className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 font-bold whitespace-nowrap text-ink-700"
+    >
+      <ClipboardCheck className="size-4" aria-hidden="true" />
+      체크리스트
+    </button>
+  );
+  const contract = (
+    <button
+      key="contract"
+      type="button"
+      onClick={onGoContract}
+      className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover"
+    >
+      <FileText className="size-4" aria-hidden="true" />
+      임대차 계약서 검토하기
+      <ArrowRight className="size-4" aria-hidden="true" />
+    </button>
+  );
+  return <div className="mt-4 flex flex-col gap-2 sm:flex-row">{inApp ? [contract, guide] : [guide, contract]}</div>;
 }
 
 const SURVIVAL_STATUS_LABEL: Record<SurvivalView["status"], string> = {
@@ -477,13 +502,14 @@ function LossSection({
   }
 
   return (
-    <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+    // 좁은 폰은 카드와 접기 영역의 여백이 겹쳐 입력 칸이 좁아지므로 안쪽 여백을 줄인다. 넓은 화면은 그대로
+    <section className="space-y-3 rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <div className="space-y-0.5">
         <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
         <p className="text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
       </div>
-      {/* 휴대폰 폭은 문구 아래에 금액을 둬서 둘 다 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝 */}
-      <div className="flex flex-col gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 sm:flex-row sm:items-baseline sm:justify-between">
+      {/* 휴대폰 폭은 문구 아래에 금액을 가운데로 크게 둔다. 넓은 화면은 한 줄 양 끝 */}
+      <div className="flex flex-col items-center gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 text-center sm:flex-row sm:items-baseline sm:justify-between sm:text-left">
         <span className="text-sm whitespace-nowrap text-destructive-700">
           {Math.max(1, Number(formState.exitMonth) || 12)}개월 차에 그만두면
         </span>
@@ -491,7 +517,8 @@ function LossSection({
           {formatMan(loss.totalConservativeLossKrw)}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 text-sm">
+      {/* 휴대폰 폭은 1열 목록(이름 왼쪽, 금액 오른쪽)이라 칸이 좁아 금액이 줄바꿈되지 않는다. 넓은 화면은 2열 */}
+      <dl className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2 sm:gap-2">
         <LossRow label="권리금+시설비" value={formatMan(loss.sunkInitialKrw)} />
         <LossRow label="누적 영업손실" value={formatMan(loss.cumulativeOperatingLossKrw)} />
         <LossRow label="남은 월세·관리비" value={formatMan(loss.postExitRentBurdenKrw)} />
@@ -503,11 +530,12 @@ function LossSection({
       </p>
 
       <details className="group rounded-2xl border border-border bg-secondary">
-        <summary className="flex min-h-11 cursor-pointer items-center justify-between px-4 text-sm font-bold text-ink-700">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between px-3 text-sm font-bold text-ink-700 sm:px-4">
           그만두는 조건 바꿔 보기
           <ChevronDown className="size-4 text-ink-400 transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
-        <div className="grid gap-4 px-4 pb-4">
+        {/* grid-cols-1(minmax(0,1fr)): 칸의 최소 폭 때문에 열이 카드보다 넓어지지 않게 한다 */}
+        <div className="grid grid-cols-1 gap-4 px-3 pb-4 sm:px-4">
           <NumberField
             label="그만두는 시점"
             unit="개월 차"
@@ -601,10 +629,10 @@ function ProfitStat({
 
 function LossRow({ label, value }: { label: string; value: string }) {
   return (
-    // 휴대폰 폭은 항목 이름 아래에 금액을 둬서 칸이 좁아도 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝
-    <div className="flex flex-col gap-0.5 rounded-xl bg-secondary p-2.5 sm:flex-row sm:justify-between sm:gap-2">
-      <dt className="text-xs whitespace-nowrap text-ink-500 sm:text-sm sm:whitespace-normal">{label}</dt>
-      <dd className="font-bold whitespace-nowrap tabular-nums sm:whitespace-normal">{value}</dd>
+    // 한 줄 양 끝에 이름과 금액을 둔다. 금액은 끊지 않고, 칸이 모자라면 이름 쪽이 줄바꿈한다
+    <div className="flex items-baseline justify-between gap-3 rounded-xl bg-secondary px-3 py-2.5">
+      <dt className="min-w-0 text-ink-500 break-keep">{label}</dt>
+      <dd className="shrink-0 font-bold whitespace-nowrap text-foreground tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -616,5 +644,45 @@ function SectionLabel({ children }: { children: ReactNode }) {
       <span className="h-4 w-1 rounded-full bg-primary" aria-hidden="true" />
       {children}
     </h2>
+  );
+}
+
+/**
+ * 진단한 뒤 지도에서 위치·업종을 바꿨을 때의 안내 (SCRUM-242). 결과는 그대로 두고, 지금 고른 조건으로 다시 진단하게 한다.
+ * 값을 진단 때로 되돌리면 사라진다
+ */
+export function ChangedSelectionNotice({
+  neighborhood,
+  category,
+  onRediagnose,
+}: {
+  neighborhood: Neighborhood;
+  category: Category;
+  onRediagnose: () => void;
+}) {
+  return (
+    <div
+      role="note"
+      data-changed-selection=""
+      className="mt-4 rounded-2xl border border-brand-200 bg-primary-soft px-4 py-3 text-sm text-foreground"
+    >
+      <p className="flex items-start gap-2">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span>
+          지도에서 고른 조건(
+          <b>
+            {neighborhood.name} · {category.label}
+          </b>
+          )과 다른 진단 결과예요.
+        </span>
+      </p>
+      <button
+        type="button"
+        onClick={onRediagnose}
+        className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-1 font-bold text-primary hover:text-primary-hover"
+      >
+        <RefreshCw className="size-4" aria-hidden="true" />이 조건으로 다시 진단
+      </button>
+    </div>
   );
 }

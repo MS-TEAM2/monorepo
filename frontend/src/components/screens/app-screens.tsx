@@ -47,10 +47,16 @@ import {
 } from "@/lib/entry-draft";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
-import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
+import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE, pickedCoords, toPinCoords } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
-import type { Neighborhood, Point } from "@/lib/mock/startup/types";
-import { loadChecklistRecord } from "@/lib/checklist/progress";
+import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
+import {
+  accountSyncEnabled,
+  checklistSync,
+  loadAccountChecklistRecord,
+  sameChecklistRecord,
+} from "@/lib/checklist/account";
+import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -140,10 +146,19 @@ export function ExploreScreen() {
    * 매장·요약은 지금 보던 예시 동 데이터를 그대로 쓴다. 서울 밖이면 옮기지 않고 안내한다.
    * A04 를 부르지 못하면 이름은 그대로 두고 핀만 옮긴다.
    */
-  function placeAt(base: Neighborhood, pin: Point, address?: string, label?: string, onPlaced?: () => void) {
+  function placeAt(
+    base: Neighborhood,
+    pin: Point,
+    {
+      address,
+      label,
+      coords,
+      onPlaced,
+    }: { address?: string; label?: string; coords?: { lat: number; lng: number }; onPlaced?: () => void } = {},
+  ) {
     const request = ++regionRequest.current;
     setLocateError(null);
-    void lookupRegion(base, pin, { address, label }).then((result) => {
+    void lookupRegion(base, pin, { address, label, coords }).then((result) => {
       if (request !== regionRequest.current) return;
       if (result.kind === "outside") {
         setLocateError(OUTSIDE_REGION_MESSAGE);
@@ -152,8 +167,13 @@ export function ExploreScreen() {
       const neighborhood =
         result.kind === "found"
           ? result.neighborhood
-          : // A04 를 부르지 못해도 고른 위치이므로 주소를 붙인다 (추천 상권 칩을 켜지 않는다)
-            { ...base, pinAddress: address ?? fallbackPinAddress(base), pinLabel: label };
+          : // A04 를 부르지 못해도 고른 위치이므로 주소와 좌표를 붙인다 (추천 상권 칩을 켜지 않는다)
+            {
+              ...base,
+              pinAddress: address ?? fallbackPinAddress(base),
+              pinLabel: label,
+              ...toPinCoords(pickedCoords(base, pin, coords)),
+            };
       changeRef.current({ neighborhood, pin }, "neighborhood");
       // 핀을 옮기는 그리기와 같은 때에 알려야 지도가 순간 이동하지 않고 움직여 옮겨 간다
       onPlaced?.();
@@ -180,12 +200,9 @@ export function ExploreScreen() {
   }
 
   function onMapClick(point: Point) {
-    if (picking) {
-      pickOnMap(point);
-      return;
-    }
-    // 반영한 조건을 보고 있을 때는 누른 곳으로 중심을 옮기고 관심 상권 이름도 그곳 행정동으로 바꾼다
-    if (layers.stores) placeAt(shownNeighborhood, point);
+    // `지도에서 선택`을 누른 동안에만 누른 곳을 고른다. 그 밖에는 지도를 눌러도 반경이 옮겨지지 않는다
+    // (길게 눌러 고르는 것은 onLongPress 가 따로 처리한다)
+    if (picking) pickOnMap(point);
   }
 
   // 위치 응답은 권한을 묻는 동안 늦게 온다. 그사이 저장된 선택이 되살아났거나
@@ -204,13 +221,17 @@ export function ExploreScreen() {
     void locateCurrent().then((result) => {
       if (cancelled || latest.current.skip || result.kind !== "found") return;
       // 관심 상권 이름은 A04 로 찾은 행정동으로 보여 준다. 찾지 못하면 가까운 예시 동 이름을 쓴다
-      return lookupRegion(result.neighborhood, result.pin).then((region) => {
+      return lookupRegion(result.neighborhood, result.pin, { coords: result.coords }).then((region) => {
         if (cancelled || latest.current.skip || region.kind === "outside") return;
         latest.current.applySelection({
           neighborhood:
             region.kind === "found"
               ? region.neighborhood
-              : { ...result.neighborhood, pinAddress: fallbackPinAddress(result.neighborhood) },
+              : {
+                  ...result.neighborhood,
+                  pinAddress: fallbackPinAddress(result.neighborhood),
+                  ...toPinCoords(result.coords),
+                },
           categories: [],
           radiusM: DEFAULT_RADIUS_M,
           pinCenter: result.pin,
@@ -277,7 +298,7 @@ export function ExploreScreen() {
         return;
       }
       // 동이 바뀌면 지도가 바로 옮겨 가지 않고, 같은 그리기에서 바뀐 flyTo 로 부드럽게 날아간다
-      placeAt(result.neighborhood, result.pin, undefined, undefined, fly);
+      placeAt(result.neighborhood, result.pin, { coords: result.coords, onPlaced: fly });
     });
   }
 
@@ -298,7 +319,7 @@ export function ExploreScreen() {
         onReset={resetAll}
         radiusStats={s.radiusStats}
         layers={layers}
-        pinMovable={picking || layers.stores}
+        pinMovable={picking}
         picking={picking}
         onLocate={locateOnMap}
         locating={locating}
@@ -338,7 +359,13 @@ export function ExploreScreen() {
         applied={applied !== null}
         picking={picking}
         onPickingChange={changePicking}
-        onLocate={(location) => placeAt(location.neighborhood, location.pin, location.address, location.label)}
+        onLocate={(location) =>
+          placeAt(location.neighborhood, location.pin, {
+            address: location.address,
+            label: location.label,
+            coords: location.coords,
+          })
+        }
         collapseKey={collapseKey}
         // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
         onExpand={() => setSummaryFoldKey((n) => n + 1)}
@@ -380,7 +407,7 @@ export function DiagnosisInputScreen() {
     setRunError(null);
     const startedAt = Date.now();
     try {
-      await s.runDiagnosis({ record: true });
+      await s.runDiagnosis();
     } catch (error) {
       setIsRunning(false);
       setRunError(toErrorKind(error));
@@ -561,9 +588,14 @@ export function DiagnosisReportScreen() {
     <PageShell>
       {report && (
         <DiagnosisReportView
-          neighborhood={s.neighborhood}
-          category={s.category}
-          radiusM={s.radiusM}
+          // 제목은 진단 때 위치·업종이다. 지도에서 바꿨으면 지금 고른 값과 다시 진단하기를 안내한다 (SCRUM-242)
+          neighborhood={s.reportPlace.neighborhood}
+          category={s.reportPlace.category}
+          changedSelection={
+            s.reportPlace.changed
+              ? { neighborhood: s.neighborhood, category: s.category, onRediagnose: () => go("diagnose") }
+              : null
+          }
           report={{ ...report, loss }}
           areaProvided={Number(s.formState.areaM2) > 0}
           formState={s.formState}
@@ -581,42 +613,65 @@ export function DiagnosisReportScreen() {
           onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
       )}
-      <AlertDialog open={inputsOpen && s.diagnosedForm !== null} onOpenChange={setInputsOpen}>
-        <AlertDialogContent className="sm:max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogIcon>
-              <ClipboardList />
-            </AlertDialogIcon>
-            <AlertDialogTitle>진단에 쓴 입력값</AlertDialogTitle>
-            <AlertDialogDescription>
-              진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {s.diagnosedForm && (
-            <DiagnosisInputSummary
-              className="min-h-0 overflow-y-auto"
-              groups={diagnosisInputSummary({
-                address: s.neighborhood.pinAddress ?? s.neighborhood.addr,
-                categoryName: s.category.label,
-                form: s.diagnosedForm,
-              })}
-            />
-          )}
-          {/* 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253) */}
-          <AlertDialogFooter>
-            <AlertDialogAction
-              onClick={() => {
-                s.startNewDiagnosis();
-                go("diagnose");
-              }}
-            >
-              새로 진단하기
-            </AlertDialogAction>
-            <AlertDialogCancel>닫기</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {s.diagnosedForm && (
+        <DiagnosisInputsDialog
+          open={inputsOpen}
+          onOpenChange={setInputsOpen}
+          description="진단한 뒤에는 바꿀 수 없어요. 다른 값으로 보려면 새로 진단해 주세요."
+          address={s.neighborhood.pinAddress ?? s.neighborhood.addr}
+          categoryName={s.category.label}
+          form={s.diagnosedForm}
+          onNewDiagnosis={() => {
+            s.startNewDiagnosis();
+            go("diagnose");
+          }}
+        />
+      )}
     </PageShell>
+  );
+}
+
+/**
+ * 진단에 쓴 입력값을 읽기 전용으로 보여 주는 팝업. 결과 화면과 결과 미리보기가 함께 쓴다.
+ * `onNewDiagnosis`가 있으면 새로 진단하기를 왼쪽, 닫기를 오른쪽에 둔다 (SCRUM-253)
+ */
+function DiagnosisInputsDialog({
+  open,
+  onOpenChange,
+  description,
+  address,
+  categoryName,
+  form,
+  onNewDiagnosis,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  description: string;
+  address: string;
+  categoryName: string;
+  form: FormState;
+  onNewDiagnosis?: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogIcon>
+            <ClipboardList />
+          </AlertDialogIcon>
+          <AlertDialogTitle>진단에 쓴 입력값</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <DiagnosisInputSummary
+          className="min-h-0 overflow-y-auto"
+          groups={diagnosisInputSummary({ address, categoryName, form })}
+        />
+        <AlertDialogFooter>
+          {onNewDiagnosis && <AlertDialogAction onClick={onNewDiagnosis}>새로 진단하기</AlertDialogAction>}
+          <AlertDialogCancel>닫기</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -634,6 +689,7 @@ export function DiagnosisPreviewScreen() {
   const [rentMan, setRentMan] = useState(initialRentMan);
   const [form, setForm] = useState(initial.form);
   const preview = useMemo(() => buildDiagnosisPreview(form, rentMan), [form, rentMan]);
+  const [inputsOpen, setInputsOpen] = useState(false);
   return (
     <PageShell>
       <div className="mx-auto max-w-xl space-y-4">
@@ -650,7 +706,6 @@ export function DiagnosisPreviewScreen() {
           preview
           neighborhood={preview.neighborhood}
           category={preview.category}
-          radiusM={preview.radiusM}
           report={preview.report}
           areaProvided
           formState={form}
@@ -659,8 +714,8 @@ export function DiagnosisPreviewScreen() {
           initialRentMan={initialRentMan}
           onSliderRentChange={setRentMan}
           isSliderSyncing={false}
-          onViewInputs={() => {}}
-          canViewInputs={false}
+          onViewInputs={() => setInputsOpen(true)}
+          canViewInputs
           onGoContract={() => {}}
           onGoGuide={() => {}}
         />
@@ -673,6 +728,16 @@ export function DiagnosisPreviewScreen() {
           진단 입력으로 돌아가기
         </button>
       </div>
+      {/* 예시 결과에 쓴 값이다. 결과 화면에서 바꿔 본 중도 종료 조건이 아니라 처음 예시 값을 보여 준다.
+          실제 진단 상태를 바꾸지 않도록 새로 진단하기는 두지 않는다 */}
+      <DiagnosisInputsDialog
+        open={inputsOpen}
+        onOpenChange={setInputsOpen}
+        description="미리보기 예시에 쓴 값이에요. 진단하면 직접 입력한 값으로 계산해요."
+        address={initial.neighborhood.pinAddress ?? initial.neighborhood.addr}
+        categoryName={initial.category.label}
+        form={initial.form}
+      />
     </PageShell>
   );
 }
@@ -709,7 +774,8 @@ export function ContractScreen() {
 
 /**
  * S12 체크리스트. /guide?category= (guideHref)로 오면 그 업종을 미리 고른다. 정적 HTML은 쿼리 없이 그린다.
- * 이 브라우저에 남은 기록(1업종)이 있으면 그 체크리스트부터 보여 준다 (SCRUM-166).
+ * 남은 기록(1업종)이 있으면 그 체크리스트부터 보여 준다 (SCRUM-166).
+ * 로그인했으면 계정 기록을 불러온다(A35, SCRUM-277). 불러오는 동안과 실패했을 때는 이 브라우저 기록으로 보여 준다.
  */
 export function GuideScreen() {
   const go = useGoScreen();
@@ -724,13 +790,42 @@ export function GuideScreen() {
     () => true,
     () => false,
   );
-  const savedRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated]);
+  const loggedIn = useSessionStatus() === "logged_in";
+  // 로그인·로그아웃하면 그때의 이 브라우저 기록을 다시 읽는다
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loggedIn 은 다시 읽을 때를 알리려고 넣는다
+  const localRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated, loggedIn]);
+  // 계정에서 불러온 기록. 이 브라우저 기록과 같으면 두지 않는다(화면을 다시 그리지 않는다)
+  const [account, setAccount] = useState<{ record: ChecklistRecord | null } | null>(null);
+  useEffect(() => {
+    if (!hydrated || !loggedIn || !accountSyncEnabled()) return;
+    const controller = new AbortController();
+    const startRevision = checklistSync.revision();
+    // 불러오는 동안 체크하면 예전 기록으로 이 브라우저 기록을 덮지 않는다 (SCRUM-287)
+    const isStale = () => controller.signal.aborted || checklistSync.revision() !== startRevision;
+    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal, isStale }).then((result) => {
+      // 불러오는 동안 사용자가 체크했으면 지금 화면의 값이 더 새롭다
+      if (isStale()) return;
+      if (result.status === "failed") {
+        // 로그인이 끝나 실패한 것이면(401) 로그인 전처럼 이 브라우저 기록만 쓰면 되므로 알리지 않는다
+        if (accountSyncEnabled()) {
+          notify.info("계정에 저장한 체크리스트를 불러오지 못했어요", {
+            description: "이 기기에 남은 기록으로 보여 줘요.",
+          });
+        }
+        return;
+      }
+      if (!sameChecklistRecord(result.record, localRecord)) setAccount({ record: result.record });
+    });
+    return () => controller.abort();
+  }, [hydrated, loggedIn, localRecord]);
+  const fromAccount = loggedIn && account !== null;
+  const savedRecord = fromAccount ? account.record : localRecord;
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
       <CoachMarks page="guide" />
       <GuideView
-        key={`${search}|${hydrated}`}
+        key={`${search}|${hydrated}|${loggedIn}|${fromAccount}`}
         initialCategory={category}
         savedRecord={savedRecord}
         onGoMap={() => go("map")}

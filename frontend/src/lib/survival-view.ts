@@ -18,8 +18,8 @@ export type SurvivalRow = {
   high: number | null;
   /** 서울 같은 업종 기준선. 없으면 null */
   baseline: number | null;
-  /** 산출 방법과 단위. 예: "서울 같은 업종 · Kaplan-Meier 기준선" */
-  method: string;
+  /** 산출 단위. 예: "서울 같은 업종". 모델 이름은 보여 주지 않는다 (SCRUM-308) */
+  scope: string;
   /** 업종 기준선(Kaplan-Meier) 값인지 */
   usesBaseline: boolean;
 };
@@ -45,12 +45,6 @@ export type SurvivalView =
 /** 방향마다 보여 줄 요인 수 (스펙 R2, ai_core MAX_FACTORS_PER_DIRECTION) */
 export const MAX_FACTORS = 3;
 
-const METHOD_LABEL: Record<SurvivalPoint["method"], string> = {
-  km_baseline: "Kaplan-Meier 기준선",
-  logistic: "로지스틱 모델",
-  lightgbm: "LightGBM 모델",
-};
-
 const SCOPE_LABEL: Record<SurvivalPoint["scope"], string> = {
   location_category: "이 위치 · 같은 업종",
   dong_category: "같은 동 · 같은 업종",
@@ -66,8 +60,7 @@ const DEFAULT_REASON = "생존확률을 계산할 근거가 부족해 보여 드
 /** 0~1 확률을 % 소수 첫째 자리로 */
 export const toPct = (value: number): number => Math.round(value * 1000) / 10;
 
-export const methodLabel = (point: Pick<SurvivalPoint, "method" | "scope">): string =>
-  `${SCOPE_LABEL[point.scope]} · ${METHOD_LABEL[point.method]}`;
+export const scopeLabel = (point: Pick<SurvivalPoint, "scope">): string => SCOPE_LABEL[point.scope];
 
 export const reasonText = (reason: string | null): string => (reason && REASON_TEXT[reason]) || DEFAULT_REASON;
 
@@ -78,7 +71,7 @@ function toRow(point: SurvivalPoint): SurvivalRow {
     low: point.lower === null ? null : toPct(point.lower),
     high: point.upper === null ? null : toPct(point.upper),
     baseline: point.baseline === null ? null : toPct(point.baseline),
-    method: methodLabel(point),
+    scope: scopeLabel(point),
     usesBaseline: point.method === "km_baseline",
   };
 }

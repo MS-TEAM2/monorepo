@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { toDiagnosisCreateRequest } from "@/lib/diagnosis-costs";
 import { EXAMPLE_FORM, INITIAL_FORM } from "@/lib/mock/startup/data";
-import { toDiagnosisSnapshot } from "@/lib/my-report";
 import { saveSession, type SessionStorageLike } from "@/lib/session";
 import { firstYearRow, survivalSummary, toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 
@@ -82,7 +81,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: 80,
         high: 91,
         baseline: 84,
-        method: "이 위치 · 같은 업종 · 로지스틱 모델",
+        scope: "이 위치 · 같은 업종",
         usesBaseline: false,
       },
       {
@@ -91,7 +90,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: null,
         high: null,
         baseline: 69,
-        method: "서울 같은 업종 · Kaplan-Meier 기준선",
+        scope: "서울 같은 업종",
         usesBaseline: true,
       },
       {
@@ -100,7 +99,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: 45,
         high: 62,
         baseline: 54,
-        method: "서울 같은 업종 · Kaplan-Meier 기준선",
+        scope: "서울 같은 업종",
         usesBaseline: true,
       },
     ]);
@@ -205,19 +204,5 @@ describe("A09 요청과 예시 응답", () => {
     );
     expect(noArea.survival.points[0]).toMatchObject({ month: 12, method: "km_baseline", scope: "seoul_category" });
     expect(noArea.factors).toEqual([]);
-  });
-});
-
-describe("분석기록 진단 ID", () => {
-  it("저장한 진단 ID 를 다시 읽고, 예전 기록(ID 없음)도 그대로 읽는다", () => {
-    const base = {
-      selection: { dongCode: "1", categoryId: "cafe", categoryIds: [], radiusM: 500, pin: { x: 0, y: 0 } },
-      form: INITIAL_FORM,
-      rentMan: 250,
-    };
-    expect(toDiagnosisSnapshot({ ...base, diagnosisId: "abc" })?.diagnosisId).toBe("abc");
-    const old = toDiagnosisSnapshot(base);
-    expect(old).not.toBeNull();
-    expect(old?.diagnosisId).toBeUndefined();
   });
 });

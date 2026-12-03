@@ -146,7 +146,14 @@ type SearchState =
   { kind: "idle" } | { kind: "searching" } | { kind: "results"; items: Neighborhood[] } | { kind: "error" };
 
 /** 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소 */
-export type LocatedArea = { neighborhood: Neighborhood; pin: Point; address?: string; label?: string };
+/** coords 는 검색 후보(카카오)의 정확한 좌표다. 진단에 그대로 보낸다 (SCRUM-298) */
+export type LocatedArea = {
+  neighborhood: Neighborhood;
+  pin: Point;
+  address?: string;
+  label?: string;
+  coords?: { lat: number; lng: number };
+};
 
 /** 검색 결과가 모두 서울 밖일 때 */
 export const SEOUL_ONLY_MESSAGE =
@@ -175,7 +182,15 @@ export function locateCandidate(
   if (!isSeoulAddress(item.address)) return { kind: "outside" };
   const found = locateInSample({ lat: item.lat, lng: item.lng });
   if (!found) return { kind: "sample_outside" };
-  return { kind: "found", location: { ...found, address: item.address, label: candidateLabel(item) } };
+  return {
+    kind: "found",
+    location: {
+      ...found,
+      address: item.address,
+      label: candidateLabel(item),
+      coords: { lat: item.lat, lng: item.lng },
+    },
+  };
 }
 
 /**
@@ -210,10 +225,12 @@ function SampleAreaSearch({
   const inputId = useId();
   const [query, setQuery] = useState("");
   const [state, setState] = useState<SearchState>({ kind: "idle" });
+  // 후보에서 고른 이름이 입력창에 들어간 상태면 다시 찾지 않는다
+  const [pickedQuery, setPickedQuery] = useState<string | null>(null);
   const trimmed = query.trim();
 
   useEffect(() => {
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0 || trimmed === pickedQuery) return;
     const controller = new AbortController();
     // 글자를 칠 때마다 부르지 않도록 잠깐 기다린다
     const timer = window.setTimeout(() => {
@@ -231,7 +248,7 @@ function SampleAreaSearch({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed, searcher]);
+  }, [trimmed, pickedQuery, searcher]);
 
   return (
     <div className="space-y-2.5 app:space-y-2">
@@ -250,6 +267,7 @@ function SampleAreaSearch({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setPickedQuery(null);
               if (e.target.value.trim().length === 0) setState({ kind: "idle" });
             }}
             placeholder="동 이름으로 검색 (예: 공덕동)"
@@ -284,6 +302,9 @@ function SampleAreaSearch({
                   onClick={() => {
                     onPicked?.({ type: "area", label: area.name, dongCode: area.dongCode });
                     onSelect(area);
+                    setQuery(area.name);
+                    setPickedQuery(area.name.trim());
+                    setState({ kind: "idle" });
                   }}
                   aria-current={isRecommendedPick(selected, area) || undefined}
                   className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm font-bold text-foreground transition-colors hover:bg-primary-soft"
@@ -327,9 +348,12 @@ function KakaoAreaSearch({
   const open = state.kind === "results" && items.length > 0;
 
   function choose(item: GeocodeResult) {
-    setClosedQuery(trimmed);
     const result = locateCandidate(item);
     if (result.kind === "found") {
+      // 고른 이름을 입력창에 보여 준다. 같은 값으로 후보가 다시 열리지 않게 닫아 둔다
+      const label = candidateLabel(item);
+      setQuery(label);
+      setClosedQuery(label.trim());
       setNotice(null);
       const { kind, name, address, lat, lng } = item;
       onPicked?.({
@@ -339,6 +363,7 @@ function KakaoAreaSearch({
       });
       onLocate(result.location);
     } else {
+      setClosedQuery(trimmed);
       setNotice(result.kind === "outside" ? OUTSIDE_REGION_MESSAGE : SAMPLE_MAP_OUTSIDE_MESSAGE);
     }
   }
@@ -594,7 +619,9 @@ function AreaSearchStep({
         </button>
       </div>
       {error}
-      <p className="text-xs text-ink-400">지도를 길게 눌러도 그 자리를 관심 상권으로 골라요.</p>
+      <p className="text-xs text-ink-400">
+        지도를 0.6초 길게 눌러도(마우스 왼쪽 버튼·터치) 그 자리를 관심 상권으로 골라요.
+      </p>
     </>
   );
 

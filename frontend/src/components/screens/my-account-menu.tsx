@@ -29,7 +29,14 @@ import { useSessionStatus } from "@/lib/use-session";
  * 마이페이지 맨 위 프로필. 누가 로그인했는지와 기록 수를 한눈에 보여 준다.
  * 로그인 전에는 로그인 버튼을 둔다.
  */
-export function MyProfileCard({ diagnosisCount, contractCount }: { diagnosisCount: number; contractCount: number }) {
+/** 기록 수는 `3건`·`100건+` 꼴이다(lib/record-pages). 처음 불러오는 중이면 null 이라 `…` 로 둔다 */
+export function MyProfileCard({
+  diagnosisCount,
+  contractCount,
+}: {
+  diagnosisCount: string | null;
+  contractCount: string | null;
+}) {
   const session = useSessionStatus();
   const { openLogin } = useRequireLogin();
   const me = useMe(session === "logged_in");
@@ -62,10 +69,10 @@ export function MyProfileCard({ diagnosisCount, contractCount }: { diagnosisCoun
         )}
         <p className="flex gap-1.5 pt-1 text-xs">
           <a href="#my-diagnoses" className="rounded-full bg-secondary px-2.5 py-1 font-bold text-ink-600">
-            진단 <span className="text-primary tabular-nums">{diagnosisCount}건</span>
+            진단 <span className="text-primary tabular-nums">{diagnosisCount ?? "…"}</span>
           </a>
           <a href="#my-contracts" className="rounded-full bg-secondary px-2.5 py-1 font-bold text-ink-600">
-            계약서 <span className="text-primary tabular-nums">{contractCount}건</span>
+            계약서 <span className="text-primary tabular-nums">{contractCount ?? "…"}</span>
           </a>
         </p>
       </div>
@@ -104,12 +111,9 @@ type Result =
  */
 export function MyAccountMenu({
   onCleared,
-  onClearRecords,
 }: {
   /** 로그아웃·삭제·탈퇴 뒤 이 브라우저의 화면 상태(진단 입력·계약서 단계)를 비운다 */
   onCleared: () => void;
-  /** 삭제·탈퇴를 접수한 뒤 이 브라우저에 남은 기록을 지운다 */
-  onClearRecords: () => void;
 }) {
   const session = useSessionStatus();
   const [busy, setBusy] = useState<"logout" | "delete" | "withdraw" | null>(null);
@@ -133,13 +137,11 @@ export function MyAccountMenu({
       if (action === "delete") {
         const outcome = await deleteMyData();
         onCleared();
-        onClearRecords();
         setResult({ kind: "deleted", outcome });
         notify.success(outcome === "deleting" ? "데이터 삭제를 요청했어요" : "데이터를 삭제했어요");
       } else {
         const outcome = await withdraw();
         onCleared();
-        onClearRecords();
         setResult({ kind: "withdrawn", outcome });
         notify.success("회원 탈퇴를 마쳤어요");
       }

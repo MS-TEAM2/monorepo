@@ -11,6 +11,7 @@ import {
   CONTRACT_PAGE_SIZE,
   contractListFailure,
   contractRecordHref,
+  contractStageAfterNavigation,
   failContractPage,
   findProcessingContract,
   INITIAL_CONTRACT_LIST,
@@ -23,6 +24,7 @@ import { SAMPLE_PROGRESS_IDS } from "@/lib/mock/contract-progress";
 import { resetSampleContracts, SAMPLE_CONTRACT_ID, SAMPLE_UNLINKED_CONTRACT_ID } from "@/lib/mock/contracts";
 import { SAMPLE_OTHER_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
+import type { ContractStage } from "@/lib/mock/startup/types";
 import { daysLeft } from "@/lib/my-report-view";
 
 const apiError = (status: number, code: string | null = null) =>
@@ -66,6 +68,54 @@ describe("목록을 보여 주는 때", () => {
 
   it.each(["review", "result"] as const)("%s 단계에서는 보던 화면을 둔다", (stage) => {
     expect(showsContractRecords(stage, "")).toBe(false);
+  });
+});
+
+describe("계약서 화면을 떠났다 돌아올 때의 단계", () => {
+  /** 한 번의 이동 뒤 단계와, 그 단계로 하단 탭(/contract) 에 돌아왔을 때 기록 목록이 보이는지 */
+  const leaveAndReturn = (stage: ContractStage, to: string) => {
+    const left = contractStageAfterNavigation(stage, "/contract", to);
+    const back = contractStageAfterNavigation(left, to, "/contract");
+    return { left, back, listShown: showsContractRecords(back, "") };
+  };
+
+  it("기록을 다시 열어 본 결과·조건 확인은 다른 탭으로 가면 올리기로 돌아가 목록이 보인다", () => {
+    for (const stage of ["result", "review"] as const) {
+      expect(leaveAndReturn(stage, "/explore")).toEqual({ left: "upload", back: "upload", listShown: true });
+      expect(leaveAndReturn(stage, "/saved").listShown).toBe(true);
+    }
+  });
+
+  it("올리기 단계(분석 중·실패 포함)는 다른 탭에 다녀와도 그대로다", () => {
+    expect(leaveAndReturn("upload", "/explore")).toEqual({ left: "upload", back: "upload", listShown: true });
+  });
+
+  it("다른 화면에서 단계를 정하고 들어오면 그 단계를 둔다 (분석기록 다시 열기·예시 보기)", () => {
+    expect(contractStageAfterNavigation("result", "/explore", "/contract")).toBe("result");
+    expect(contractStageAfterNavigation("review", "/contract/review", "/contract")).toBe("review");
+    expect(contractStageAfterNavigation("result", "/contract/result", "/contract/")).toBe("result");
+  });
+
+  it("계약서 화면 안에서는 바꾸지 않는다 (끝의 / 는 같은 화면)", () => {
+    expect(contractStageAfterNavigation("result", "/contract", "/contract")).toBe("result");
+    expect(contractStageAfterNavigation("review", "/contract/", "/contract")).toBe("review");
+  });
+
+  it("계약서 화면에서 조건 확인(S07)·결과(S08) 주소로 가도 떠난 것으로 본다", () => {
+    expect(contractStageAfterNavigation("result", "/contract", "/contract/review")).toBe("upload");
+    expect(contractStageAfterNavigation("review", "/contract/", "/contract/result")).toBe("upload");
+  });
+
+  it("첫 렌더(직접 진입·새로고침)는 바꾸지 않고, 처음 단계인 올리기에서 목록을 보여 준다", () => {
+    expect(contractStageAfterNavigation("upload", null, "/contract")).toBe("upload");
+    expect(contractStageAfterNavigation("result", null, "/contract")).toBe("result");
+    expect(showsContractRecords("upload", "")).toBe(true);
+  });
+
+  it("진단 ID 를 갖고 돌아오면 단계가 올리기여도 목록은 보이지 않는다", () => {
+    const { back } = leaveAndReturn("result", "/report");
+    expect(back).toBe("upload");
+    expect(showsContractRecords(back, "?diagnosis=diag_1")).toBe(false);
   });
 });
 

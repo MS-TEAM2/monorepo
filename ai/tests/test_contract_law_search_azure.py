@@ -271,6 +271,90 @@ def test_partly_failed_upload_is_an_error(response):
     assert caught.value.code == "upload_failed"
 
 
+ARTICLE_KEY = document_key(ARTICLE)
+OLD_KEY = document_key(LawArticle(**{**asdict(ARTICLE), "article_no": "640"}))
+
+
+def keys(*values, code=200):
+    return FakeResponse(code, {"value": [{"id": value} for value in values]})
+
+
+def test_keys_are_read_page_by_page_in_key_order(monkeypatch):
+    monkeypatch.setattr(law_search_azure, "KEY_PAGE", 2)
+    client, sent = index_client([keys("a", "b"), keys("c")])
+    assert run(client.keys()) == {"a", "b", "c"}
+    bodies = [json.loads(request.content) for request in sent]
+    assert [(b["skip"], b["top"], b["orderby"], b["select"]) for b in bodies] == [
+        (0, 2, "id", "id"),
+        (2, 2, "id", "id"),
+    ]
+
+
+def test_empty_index_has_no_keys():
+    client, sent = index_client([keys()])
+    assert run(client.keys()) == set()
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("body", [{"value": [{"id": ""}]}, {"value": [{}]}, {"value": ["a"]}, {}])
+def test_bad_key_responses(body):
+    client, _ = index_client([FakeResponse(200, body)])
+    with pytest.raises(LawServiceError) as caught:
+        run(client.keys())
+    assert caught.value.code == "bad_response"
+
+
+def test_delete_is_batched_and_sends_keys_only(monkeypatch):
+    monkeypatch.setattr(law_search_azure, "UPLOAD_BATCH", 2)
+    client, sent = index_client([uploaded(True, True), uploaded(True)])
+    run(client.delete(["a", "b", "c"]))
+    assert [json.loads(request.content)["value"] for request in sent] == [
+        [{"@search.action": "delete", "id": "a"}, {"@search.action": "delete", "id": "b"}],
+        [{"@search.action": "delete", "id": "c"}],
+    ]
+
+
+@pytest.mark.parametrize("response", [uploaded(True, False, code=207), uploaded(True)])
+def test_partly_failed_delete_is_an_error(response):
+    client, _ = index_client([response])
+    with pytest.raises(LawServiceError) as caught:
+        run(client.delete(["a", "b"]))
+    assert caught.value.code == "delete_failed"
+
+
+def test_index_articles_removes_articles_left_out_of_file():
+    responses = [FakeResponse(204), uploaded(True), keys(ARTICLE_KEY, OLD_KEY), uploaded(True)]
+    client, sent = index_client(responses)
+    assert run(law_index.index_articles([ARTICLE], FakeEmbedder(), client)) == (1, 1)
+    assert json.loads(sent[-1].content)["value"] == [{"@search.action": "delete", "id": OLD_KEY}]
+
+
+def test_failed_upload_removes_nothing():
+    client, sent = index_client([FakeResponse(204), uploaded(False)])
+    with pytest.raises(LawServiceError):
+        run(law_index.index_articles([ARTICLE], FakeEmbedder(), client))
+    assert len(sent) == 2  # 색인 준비와 적재만. 키 조회와 삭제는 없다
+
+
+def test_new_article_not_yet_visible_is_not_removed():
+    """적재 직후 키 조회에 새 문서가 안 보여도 입력에 있는 조문은 지우지 않는다."""
+    client, sent = index_client([FakeResponse(204), uploaded(True), keys()])
+    assert run(law_index.index_articles([ARTICLE], FakeEmbedder(), client)) == (1, 0)
+    assert len(sent) == 3
+
+
+def test_main_reports_removed_documents(tmp_path, monkeypatch, capsys):
+    for name in law_index._ENVS:
+        monkeypatch.setenv(name, "https://example.invalid")
+
+    async def fake_run(articles, settings):
+        return len(articles), 2
+
+    monkeypatch.setattr(law_index, "_run", fake_run)
+    assert law_index.main([str(write(tmp_path, asdict(ARTICLE)))]) == 0
+    assert "조문 1개, 목록에 없어 지운 문서 2개" in capsys.readouterr().out
+
+
 def write(tmp_path, *items):
     path = tmp_path / "laws.jsonl"
     lines = [
@@ -313,9 +397,9 @@ def test_empty_broken_or_duplicate_file_is_rejected(tmp_path, lines):
 
 
 def test_index_articles_uses_vector_size_from_embedder():
-    client, sent = index_client([FakeResponse(204), uploaded(True)])
+    client, sent = index_client([FakeResponse(204), uploaded(True), keys(ARTICLE_KEY)])
     embedder = FakeEmbedder()
-    assert run(law_index.index_articles([ARTICLE], embedder, client)) == 1
+    assert run(law_index.index_articles([ARTICLE], embedder, client)) == (1, 0)
     assert embedder.batches == [["가상 임대차법 제19조의2 가상 제목\n가상 본문"]]
     assert json.loads(sent[0].content)["fields"][-1]["dimensions"] == 2
     assert sent[1].url.startswith("https://search.invalid/indexes/laws/docs/index?")

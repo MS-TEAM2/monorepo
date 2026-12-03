@@ -40,7 +40,7 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from ai_core.survival.baseline import kaplan_meier
+from ai_core.survival.baseline import has_area, kaplan_meier
 from ai_core.survival.contract import CATEGORY_IDS
 from ai_core.survival.features import ADDR_SPOT_COLUMNS, RADIUS_COLUMNS, SPOT_COLUMNS
 
@@ -125,12 +125,16 @@ def model_rows(data: pd.DataFrame, years: tuple[int, ...], cutoff=None) -> pd.Da
 
 
 def baseline_rows(data: pd.DataFrame, years: tuple[int, ...], cutoff) -> pd.DataFrame:
-    """검증용 Kaplan-Meier 표본. `cutoff` 뒤의 일은 모르는 것으로 만든다."""
+    """검증용 Kaplan-Meier 표본. `cutoff` 뒤의 일은 모르는 것으로 만든다.
+
+    서비스 기준선과 같게 확정 팝업과 면적 없는 매장을 뺀다(SCRUM-278).
+    """
     cutoff = pd.Timestamp(cutoff)
     keep = (
         data["cohort_year"].isin(years)
         & ~data["m12_exclude_reason"].isin(COMMON_EXCLUSIONS)
         & ~data["popup_confirmed"]
+        & has_area(data["area_sqm"])  # 서비스 기준선과 같은 표본 규칙(SCRUM-278)
         & (data["licensed_on"] <= cutoff)
     )
     rows = data[keep].copy()
@@ -370,7 +374,7 @@ def sample_data(rows_per_year: int = 1800, seed: int = SEED) -> tuple[pd.DataFra
     event = closed <= obs_end
     twelve = licensed + pd.DateOffset(months=12)
     survived = ~(event & (closed < twelve))
-    sample = event | (obs_end >= twelve)
+    sample = obs_end >= twelve
     keys = {"source": "general", "management_no": np.arange(n).astype(str)}
     labels = pd.DataFrame(
         {

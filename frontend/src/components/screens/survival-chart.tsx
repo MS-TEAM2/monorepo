@@ -73,8 +73,9 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs tabular-nums">
-        <span className="text-ink-500">
+      {/* 배지는 항상 오른쪽 끝. 왼쪽 범위 문구가 길면 문구만 자기 칸 안에서 줄바꿈한다 */}
+      <div className="flex items-start justify-between gap-3 text-xs tabular-nums">
+        <span className="min-w-0 flex-1 text-ink-500">
           {[
             row.low !== null && row.high !== null ? `범위 ${row.low}~${row.high}%` : null,
             !row.usesBaseline && row.baseline !== null ? `서울 같은 업종 ${row.baseline}%` : null,
@@ -84,11 +85,11 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         </span>
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 font-bold",
+            "shrink-0 rounded-full px-2 py-0.5 font-bold whitespace-nowrap",
             row.usesBaseline ? "bg-muted text-ink-600" : "bg-primary-soft text-primary",
           )}
         >
-          {row.method}
+          {row.scope}
         </span>
       </div>
     </li>

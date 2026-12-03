@@ -1,6 +1,7 @@
-"""상권 탐색 API 명세(A03–A05, A07)와 라우트의 동작. 실제 쿼리는 test_service_db.py에서 확인한다."""
+"""상권 탐색 API 명세(A03–A05, A07, A38)와 라우트의 동작. 쿼리는 test_service_db.py에서 확인한다."""
 
 import uuid
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +15,9 @@ from app.explore.schemas import (
     AreaSummaryResponse,
     CategoryItem,
     CategoryListResponse,
+    CountValue,
     RegionResolveResponse,
+    StoreItem,
     StoreListResponse,
 )
 from app.main import app
@@ -56,7 +59,7 @@ def is_nullable(schema: dict) -> bool:
     [
         (CATEGORIES, {"200", "429", "503"}),
         (RESOLVE, {"200", "422", "429", "503"}),
-        (STORES, {"200", "400", "422", "429", "503"}),
+        (STORES, {"200", "400", "404", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_without_login(url, statuses):
@@ -77,12 +80,30 @@ def test_spec_lists_status_codes_without_login(url, statuses):
         ("CategoryCount", {"category_id", "count"}, set()),
         (
             "StoreItem",
-            {"id", "name", "category_id", "licensed_year", "lat", "lng", "distance_m"},
-            {"name", "licensed_year"},
+            {
+                "id",
+                "name",
+                "category_id",
+                "licensed_year",
+                "lat",
+                "lng",
+                "distance_m",
+                "status",
+                "closed_on",
+            },
+            {"name", "licensed_year", "closed_on"},
         ),
         (
             "StoreListResponse",
-            {"total", "returned", "truncated", "category_counts", "base_date", "items"},
+            {
+                "total",
+                "returned",
+                "truncated",
+                "category_counts",
+                "closed_1y",
+                "base_date",
+                "items",
+            },
             {"base_date"},
         ),
     ],
@@ -110,13 +131,16 @@ def test_store_filter_parameters():
     radius = found["radius"]["schema"]
     radius = app.openapi()["components"]["schemas"][radius["$ref"].split("/")[-1]] | radius
 
-    assert set(found) == {"lat", "lng", "radius", "category", "limit"}
+    assert set(found) == {"lat", "lng", "radius", "category", "limit", "dong_code"}
     assert radius["enum"] == [150, 300, 500, 1000]
     assert radius["default"] == 500
     assert found["category"]["required"] is False
     assert {"type": "array", "items": {"type": "string"}} in found["category"]["schema"]["anyOf"]
     limit = found["limit"]["schema"]
     assert (limit["minimum"], limit["maximum"], limit["default"]) == (1, 1000, 1000)
+    dong = found["dong_code"]
+    assert dong["required"] is False
+    assert {"type": "string", "pattern": r"^\d{8}$"} in dong["schema"]["anyOf"]
 
 
 @pytest.mark.parametrize(
@@ -196,9 +220,14 @@ def test_summary_parameters():
     assert set(found) == {"lat", "lng", "radius", "category"}
     assert found["lat"]["required"] is True
     assert found["lng"]["required"] is True
-    # 업종은 1개 필수다(A05와 달리 반복하지 않는다).
+    # 업종은 1개 이상 필수이고 A05처럼 여러 번 보낼 수 있다.
     assert found["category"]["required"] is True
-    assert found["category"]["schema"]["type"] == "string"
+    assert found["category"]["schema"] == {
+        "type": "array",
+        "items": {"type": "string"},
+        "title": "Category",
+        "description": "업종 ID. 1개 이상, 여러 번 보내면 합산한다",
+    }
     assert radius["enum"] == [150, 300, 500, 1000]
     assert radius["default"] == 500
 
@@ -308,8 +337,16 @@ def test_summary_passes_query_and_is_logged_out_without_token(db_client, summary
     # 로그인 선택이므로 토큰이 없어도 401이 아니고, 로그인 전 응답이다.
     assert response.status_code == 200
     assert response.json() == LOGGED_OUT_SUMMARY.model_dump(mode="json")
-    assert summary_calls == [(37.5665, 126.978, radius, "cafe", False)]
+    assert summary_calls == [(37.5665, 126.978, radius, ["cafe"], False)]
     assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_summary_passes_repeated_categories_in_order(db_client, summary_calls):
+    response = db_client.get(f"{SUMMARY}?{HERE}&category=cafe&category=korean&category=cafe")
+
+    assert response.status_code == 200
+    # 중복 제거와 검증은 서비스가 한다. 라우트는 보낸 순서대로 넘긴다.
+    assert summary_calls == [(37.5665, 126.978, 500, ["cafe", "korean", "cafe"], False)]
 
 
 @pytest.mark.parametrize(
@@ -488,25 +525,32 @@ def test_resolve_rejects_invalid_location_without_querying(db_client):
 # A05: service를 바꿔 끼워 쿼리 값이 그대로 넘어가고 오류가 명세대로 나오는지 본다.
 
 EMPTY_STORES = StoreListResponse(
-    total=0, returned=0, truncated=False, category_counts=[], base_date=None, items=[]
+    total=0,
+    returned=0,
+    truncated=False,
+    category_counts=[],
+    closed_1y=CountValue(status="unavailable", count=None, display="자료 없음"),
+    base_date=None,
+    items=[],
 )
 
 
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        (HERE, (37.5665, 126.978, 500, None, 1000)),
+        (HERE, (37.5665, 126.978, 500, None, 1000, None)),
         (
             f"{HERE}&radius=150&category=cafe&category=korean&limit=10",
-            (37.5665, 126.978, 150, ["cafe", "korean"], 10),
+            (37.5665, 126.978, 150, ["cafe", "korean"], 10, None),
         ),
+        (f"{HERE}&dong_code=11110515", (37.5665, 126.978, 500, None, 1000, "11110515")),
     ],
 )
 def test_stores_passes_query_to_service(db_client, monkeypatch, query, expected):
     calls = []
 
-    async def fake(db, lat, lng, radius, categories, limit):
-        calls.append((lat, lng, radius, categories, limit))
+    async def fake(db, lat, lng, radius, categories, limit, dong_code):
+        calls.append((lat, lng, radius, categories, limit, dong_code))
         return EMPTY_STORES
 
     monkeypatch.setattr(service, "list_stores", fake)
@@ -522,6 +566,7 @@ def test_stores_passes_query_to_service(db_client, monkeypatch, query, expected)
     "error",
     [
         AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다"),
+        AppError(404, "not_found", "행정동을 찾을 수 없습니다"),
         AppError(422, "validation_error", "지원하지 않는 업종이 있습니다"),
     ],
 )
@@ -535,3 +580,170 @@ def test_stores_errors_follow_spec(db_client, monkeypatch, error):
 
     assert response.status_code == error.status
     assert response.json() == {"detail": error.detail, "code": error.code}
+
+
+@pytest.mark.parametrize("dong_code", ["1111051", "111105150", "abcdefgh", ""])
+def test_stores_rejects_malformed_dong_code_without_querying(db_client, dong_code):
+    # FakeSession에는 execute가 없어 쿼리를 보내면 500이 난다. 422면 쿼리 전에 막힌 것이다.
+    response = db_client.get(f"{STORES}?{HERE}&dong_code={dong_code}")
+
+    assert response.status_code == 422
+
+
+def test_stores_response_has_closed_fields(db_client, monkeypatch):
+    item = StoreItem(
+        id="general:X",
+        name=None,
+        category_id="cafe",
+        licensed_year=None,
+        lat=37.5,
+        lng=126.9,
+        distance_m=10,
+        status="closed",
+        closed_on=date(2026, 8, 20),
+    )
+    body = EMPTY_STORES.model_copy(
+        update={
+            "items": [item],
+            "closed_1y": CountValue(status="exact", count=6, display="6"),
+        }
+    )
+
+    async def fake(*args):
+        return body
+
+    monkeypatch.setattr(service, "list_stores", fake)
+
+    data = db_client.get(f"{STORES}?{HERE}").json()
+
+    assert data["closed_1y"] == {"status": "exact", "count": 6, "display": "6"}
+    assert data["items"][0]["status"] == "closed"
+    assert data["items"][0]["closed_on"] == "2026-08-20"
+
+
+# A38 행정동 경계 (명세: SCRUM-302, 구현: SCRUM-303)
+
+BOUNDARY_PATH = "/api/v1/regions/{dong_code}/boundary"
+BOUNDARY = BOUNDARY_PATH.format(dong_code="11110515")
+CACHE_CONTROL = "public, max-age=86400"
+
+# API 명세서 A38 응답 예시. 좌표는 [경도, 위도]이고 수치는 예시다.
+BOUNDARY_EXAMPLE = {
+    "dong_code": "11110515",
+    "dong_name": "청운효자동",
+    "gu_name": "종로구",
+    "boundary_version": "2026-10-01",
+    "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)",
+    "boundary": {
+        "type": "MultiPolygon",
+        "coordinates": [
+            [[[126.969, 37.584], [126.975, 37.584], [126.975, 37.589], [126.969, 37.584]]]
+        ],
+    },
+}
+
+
+def test_boundary_spec_lists_status_codes_without_login():
+    assert set(operation(BOUNDARY_PATH)["responses"]) == {"200", "404", "422", "429", "503"}
+    assert "security" not in operation(BOUNDARY_PATH)
+
+
+def test_boundary_success_response_model():
+    schema = operation(BOUNDARY_PATH)["responses"]["200"]["content"]["application/json"]["schema"]
+
+    assert schema == {"$ref": "#/components/schemas/RegionBoundaryResponse"}
+
+
+def test_boundary_path_parameter_is_eight_digits():
+    found = parameters(BOUNDARY_PATH)
+
+    assert set(found) == {"dong_code"}
+    assert found["dong_code"]["in"] == "path"
+    assert found["dong_code"]["required"] is True
+    assert found["dong_code"]["schema"]["pattern"] == r"^\d{8}$"
+
+
+def test_boundary_fields_are_always_present():
+    response = component("RegionBoundaryResponse")
+    fields = {"dong_code", "dong_name", "gu_name", "boundary_version", "source", "boundary"}
+
+    assert set(response["properties"]) == fields
+    assert set(response["required"]) == fields
+    assert not any(is_nullable(prop) for prop in response["properties"].values())
+    geometry = component("BoundaryGeometry")
+    assert set(geometry["required"]) == {"type", "coordinates"}
+    assert geometry["properties"]["type"]["const"] == "MultiPolygon"
+
+
+def test_boundary_documents_the_cache_header():
+    header = operation(BOUNDARY_PATH)["responses"]["200"]["headers"]["Cache-Control"]
+
+    assert CACHE_CONTROL in header["description"]
+    assert header["schema"]["example"] == CACHE_CONTROL
+    # 하루 동안 이전 경계가 보일 수 있다는 점을 명세에 적는다.
+    assert "하루" in operation(BOUNDARY_PATH)["description"]
+
+
+def test_boundary_example_fits_the_response_model_and_is_shown_in_the_spec():
+    from app.explore.schemas import RegionBoundaryResponse
+
+    model = RegionBoundaryResponse.model_validate(BOUNDARY_EXAMPLE)
+
+    assert model.model_dump(mode="json") == BOUNDARY_EXAMPLE
+    assert component("RegionBoundaryResponse")["examples"] == [BOUNDARY_EXAMPLE]
+
+
+def test_boundary_without_database_is_503(client):
+    response = client.get(BOUNDARY)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize("dong_code", ["1111051", "111105150", "abcdefgh", "1111051a", "1111 515"])
+def test_boundary_rejects_malformed_dong_code_without_querying(db_client, dong_code, monkeypatch):
+    calls = []
+
+    async def fake(db, code):
+        calls.append(code)
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY_PATH.format(dong_code=dong_code))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert calls == []
+    assert dong_code not in response.text
+
+
+def test_boundary_returns_service_result_with_cache_header(db_client, monkeypatch):
+    from app.explore.schemas import RegionBoundaryResponse
+
+    calls = []
+
+    async def fake(db, dong_code):
+        calls.append(dong_code)
+        return RegionBoundaryResponse.model_validate(BOUNDARY_EXAMPLE)
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY)
+
+    assert response.status_code == 200
+    assert response.json() == BOUNDARY_EXAMPLE
+    assert response.headers["Cache-Control"] == CACHE_CONTROL
+    assert calls == ["11110515"]
+
+
+def test_boundary_not_found_follows_spec_and_is_not_cached(db_client, monkeypatch):
+    async def fake(db, dong_code):
+        raise AppError(404, "not_found", "행정동을 찾을 수 없습니다")
+
+    monkeypatch.setattr(service, "get_region_boundary", fake)
+
+    response = db_client.get(BOUNDARY)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "행정동을 찾을 수 없습니다", "code": "not_found"}
+    assert response.headers.get("Cache-Control") != CACHE_CONTROL

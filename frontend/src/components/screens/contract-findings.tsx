@@ -1,14 +1,18 @@
-import { CircleAlert, Info, Scale, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleAlert, Info, ListChecks, Scale, TriangleAlert, type LucideIcon } from "lucide-react";
 
 import { Reveal } from "@/components/motion";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { isMockMode } from "@/lib/api/mock";
 import {
+  additionalCheckCards,
+  articleLabel,
   findingCards,
   koreanDate,
   lawSourceHref,
   SEVERITY_LABELS,
+  type AdditionalCheckCard,
   type ContractFinding,
+  type ContractLawCheck,
   type FindingCard,
   type FindingSeverity,
 } from "@/lib/contract-findings";
@@ -21,26 +25,44 @@ const SEVERITY_STYLES: Record<FindingSeverity, { icon: LucideIcon; card: string;
   low: { icon: Info, card: "border-border", badge: "bg-secondary text-ink-600" },
 };
 
-/** S08 올린 계약서의 위험 특약 (A16 `findings`) */
-export function ContractFindings({ findings }: { findings: readonly ContractFinding[] }) {
+/**
+ * S08 올린 계약서의 위험 특약 (A16 `findings`)과 그 밖의 추가 확인 항목 (A16 `law_check`, SCRUM-267).
+ * 추가 확인 항목은 R01–R08 과 섞지 않고 아래에 따로 둔다.
+ */
+export function ContractFindings({
+  findings,
+  lawCheck = null,
+}: {
+  findings: readonly ContractFinding[];
+  lawCheck?: ContractLawCheck | null;
+}) {
   const cards = findingCards(findings);
+  const hasAdditional = lawCheck?.status === "ok" && lawCheck.items.length > 0;
   return (
-    <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-      <h2 className="font-extrabold text-foreground">
-        {cards.length > 0 ? `꼭 확인할 특약 ${cards.length}건` : "위험 특약 검토 결과"}
-      </h2>
-      <FindingsDisclaimer />
-      {cards.length > 0 ? (
-        <>
-          <ContractQuestionActions cards={cards} sample={isMockMode()} />
-          <ContractFindingList cards={cards} />
-        </>
-      ) : (
-        <p className="text-sm text-ink-600">
-          자동 검토에서 찾은 항목이 없어요. 위험이 없다는 뜻은 아니니 계약서 전체를 직접 확인해 주세요.
-        </p>
-      )}
-    </section>
+    <>
+      <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+        <h2 className="font-extrabold text-foreground">
+          {cards.length > 0 ? `꼭 확인할 특약 ${cards.length}건` : "위험 특약 검토 결과"}
+        </h2>
+        <FindingsDisclaimer />
+        {cards.length > 0 ? (
+          <>
+            {/* 추가 확인 항목의 질문은 "이 조항은"으로 시작하는 고정 문구라 원문 없는 공유 글에 넣지 않는다 */}
+            <ContractQuestionActions cards={cards} sample={isMockMode()} />
+            <ContractFindingList cards={cards} />
+          </>
+        ) : hasAdditional ? (
+          <p className="text-sm text-ink-600">
+            8가지 위험 특약 규칙에 해당하는 특약은 찾지 못했어요. 아래 추가 확인 항목도 함께 살펴보세요.
+          </p>
+        ) : (
+          <p className="text-sm text-ink-600">
+            자동 검토에서 찾은 항목이 없어요. 위험이 없다는 뜻은 아니니 계약서 전체를 직접 확인해 주세요.
+          </p>
+        )}
+      </section>
+      {lawCheck && <AdditionalChecks lawCheck={lawCheck} />}
+    </>
   );
 }
 
@@ -136,5 +158,101 @@ function FindingLaw({ law }: { law: NonNullable<FindingCard["law"]> }) {
         )}
       </dd>
     </div>
+  );
+}
+
+/** R01–R08 밖의 추가 확인 항목. `failed` 는 확인하지 못한 것이라 "항목 없음"과 다르게 알린다 */
+function AdditionalChecks({ lawCheck }: { lawCheck: ContractLawCheck }) {
+  const cards = lawCheck.status === "ok" ? additionalCheckCards(lawCheck.items) : [];
+  return (
+    <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <h2 className="font-extrabold text-foreground">
+        {cards.length > 0 ? `추가 확인 항목 ${cards.length}건` : "추가 확인 항목"}
+      </h2>
+      {lawCheck.status === "failed" ? (
+        <p className="text-sm text-ink-600">
+          추가 확인 항목은 이번에 확인하지 못했어요. 위 위험 특약 결과는 그대로예요.
+        </p>
+      ) : cards.length === 0 ? (
+        <p className="text-sm text-ink-600">추가로 확인할 조항은 찾지 못했어요. 계약서 전체는 직접 확인해 주세요.</p>
+      ) : (
+        <>
+          <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-xs text-ink-500">
+            <ListChecks className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            8가지 위험 특약 규칙에는 해당하지 않지만, 검색된 법령과 함께 확인해 볼 조항이에요. 표시한 조문이 이 조항에
+            적용되거나 위법이라는 뜻은 아니에요.
+          </p>
+          <ul className="space-y-3">
+            {cards.map((card, index) => (
+              <AdditionalCheckItem key={card.id} card={card} delay={index * 80} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function AdditionalCheckItem({ card, delay }: { card: AdditionalCheckCard; delay: number }) {
+  return (
+    <Reveal as="li" delay={delay} className="space-y-2.5 rounded-2xl border border-border p-4">
+      <p className="text-xs font-bold text-ink-500">계약서 {card.pageNo}쪽</p>
+      <p className="rounded-xl bg-secondary px-3 py-2 text-sm break-words whitespace-pre-line text-ink-600">
+        “{card.evidence}”
+      </p>
+      <dl className="space-y-1.5 text-sm">
+        <div>
+          <dt className="text-xs font-bold text-ink-400">왜 확인해야 하나요</dt>
+          <dd className="text-foreground">{card.reason}</dd>
+        </div>
+        {card.checkPoints.length > 0 && (
+          <div>
+            <dt className="text-xs font-bold text-ink-400">확인할 내용</dt>
+            <dd className="text-foreground">
+              <ul className={cn(card.checkPoints.length > 1 && "list-disc pl-4")}>
+                {card.checkPoints.map((point) => (
+                  <li key={point}>{point}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
+        <div className="rounded-xl bg-primary-soft px-3 py-2">
+          <dt className="text-xs font-bold text-primary">중개사에게 물어볼 질문</dt>
+          <dd className="font-bold text-foreground">{card.question}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-bold text-ink-400">함께 검색된 법령</dt>
+          <dd>
+            <ul className="divide-y divide-border">
+              {card.laws.map((law) => (
+                <LawCitationItem key={`${law.law_name}-${law.article_no}`} law={law} />
+              ))}
+            </ul>
+          </dd>
+        </div>
+      </dl>
+    </Reveal>
+  );
+}
+
+function LawCitationItem({ law }: { law: AdditionalCheckCard["laws"][number] }) {
+  const href = lawSourceHref(law.source_url);
+  return (
+    <li className="py-1.5 break-words text-foreground first:pt-0 last:pb-0">
+      {law.law_name} {articleLabel(law.article_no)}
+      {law.title && <span className="text-ink-600"> ({law.title})</span>}
+      <span className="block text-xs text-ink-500">시행일 {law.effective_on}</span>
+      {href && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center text-sm font-bold text-primary underline underline-offset-2"
+        >
+          법령 원문 보기
+        </a>
+      )}
+    </li>
   );
 }

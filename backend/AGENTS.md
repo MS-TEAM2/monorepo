@@ -26,7 +26,7 @@ backend/
 | --- | --- | --- |
 | `auth` | 로그인, 로그아웃, 세션 | A01, A26, A27, A29 |
 | `users` | 내 정보, 탈퇴, 내 데이터 삭제 | A02, A28, A30 |
-| `explore` | 업종, 행정동, 매장, 상권 요약 | A03–A07 |
+| `explore` | 업종, 행정동, 행정동 경계, 매장, 상권 요약 | A03–A07, A38 |
 | `diagnoses` | 진단, 손익, 대안 동네, 비교 | A09–A14, A23 |
 | `contracts` | 계약서 분석, 조건 반영 | A15–A19 |
 | `places` | 저장한 자리 (P1) | A20–A22 |
@@ -116,6 +116,7 @@ backend/
 
 - 테이블은 공통 `app.models.Base`를 상속한다. 제약 이름은 Base의 규칙을 따르고 CHECK에는 이름을 직접 붙인다.
 - 마이그레이션은 되돌릴 수 있게 쓰고 머지된 리비전은 고치지 않는다. BE 담당만 만든다.
+- 배포 워크플로가 새 리비전보다 먼저 `alembic upgrade head`를 적용한다. 그래서 이전 코드가 새 스키마로 동작해야 한다. 열 삭제·이름 변경은 코드를 먼저 배포한 뒤 다음 PR에서 한다(`infra/README.md` 5-4).
 - DB에는 PostGIS가 필요하다. Azure Database for PostgreSQL은 마이그레이션 전에 서버 매개변수 `azure.extensions`에 `POSTGIS`를 허용해야 한다(AX 담당 승인 필요).
 - 쿼리의 실제 동작은 가짜 세션으로 확인할 수 없다. 마이그레이션·제약·공간 쿼리는 `TEST_DATABASE_URL`의 PostGIS 서버에서 테스트한다(예: `tests/test_migrations.py`). 테스트는 임시 DB를 만들어 쓰고 지운다. 값이 없으면 건너뛰며 CI는 항상 실행한다.
 - 그 밖의 테스트는 외부 DB를 쓰지 않는다. `app.dependency_overrides[get_db]`로 가짜 세션을 넣거나, 앱을 시작하기 전에 `settings.database_url`을 monkeypatch 한다(엔진은 시작할 때 만들어진다).

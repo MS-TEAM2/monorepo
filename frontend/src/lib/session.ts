@@ -7,6 +7,8 @@
  * 바꿀 때는 SessionStorageLike 구현만 바꾼다. 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 로그아웃 상태로 동작한다.
  */
 
+import { clearChecklistRecord } from "@/lib/checklist/progress";
+
 export type TokenResponse = { token: string; expires_at: string };
 
 export type SessionStatus = "logged_in" | "logged_out";
@@ -73,10 +75,19 @@ export function saveSession(
   return true;
 }
 
-/** 로그아웃·탈퇴·401 응답에서 부른다 */
+/**
+ * 로그아웃·탈퇴·401 응답·토큰 만료에서 부른다.
+ *
+ * 로그인이 끝나면 이 브라우저의 체크리스트 기록도 지운다(스펙 specs/opening-checklist 결정 2026-12-02, SCRUM-288).
+ * 남겨 두면 같은 기기에서 계정 기록이 없는 다른 계정이 로그인할 때 그 기록이 다른 계정에 올라간다.
+ * 계정에 저장된 기록은 다시 로그인하면 돌아온다.
+ * 세션이 있었을 때만 지운다. 로그인 전 요청이 401을 받아 여기로 와도 로그인 전 기록은 남는다.
+ */
 export function clearSession({ storage = defaultStorage() }: { storage?: SessionStorageLike | null } = {}): void {
   try {
+    const hadSession = storage?.getItem(SESSION_STORAGE_KEY) != null;
     storage?.removeItem(SESSION_STORAGE_KEY);
+    if (hadSession) clearChecklistRecord({ storage });
   } catch {
     // 저장소를 못 쓰면 지울 것도 없다
   }

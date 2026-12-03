@@ -78,7 +78,7 @@ describe("계정 화면", () => {
       }),
     );
     expect(markup).toContain("카카오");
-    expect(markup).toContain("가입 2026-11-25");
+    expect(markup).toContain("가입일 2026-11-25");
   });
 
   it("탈퇴 완료·처리 중과 함께 구글·카카오 연결 해제 방법을 안내한다", () => {

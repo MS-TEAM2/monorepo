@@ -56,13 +56,16 @@ export function WithdrawResult({ outcome }: { outcome: DeletionOutcome }) {
   );
 }
 
-/** 로그인 수단 표시 (A28) */
+/** 로그인 수단 표시 (A28). 좁은 폭에서 문장 중간이 끊기지 않게 로그인 수단과 가입일을 두 줄로 나눈다 */
 export function SignedInAs({ me }: { me: Me }) {
   const joined = me.created_at ? me.created_at.slice(0, 10) : null;
   return (
-    <p className="text-sm text-foreground">
-      <strong>{PROVIDER_LABEL[me.provider]}</strong>로 로그인했어요{joined ? ` · 가입 ${joined}` : ""}
-    </p>
+    <div className="space-y-0.5">
+      <p className="text-sm whitespace-nowrap text-foreground">
+        <strong>{PROVIDER_LABEL[me.provider]}</strong>로 로그인했어요
+      </p>
+      {joined && <p className="text-xs whitespace-nowrap text-ink-500 tabular-nums">가입일 {joined}</p>}
+    </div>
   );
 }
 
