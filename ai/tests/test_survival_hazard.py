@@ -148,6 +148,7 @@ def query(**changes):
         as_of=date(2026, 12, 1),
         area_sqm=33.0,
         location_history=WindowHistory(3, 1),
+        dong_code="11110515",
     )
     return replace(base, **changes)
 
@@ -170,6 +171,8 @@ def test_model_predicts_three_logistic_points_in_order(sample_model):
         {"area_sqm": None},
         {"location_history": None},
         {"location_history": LocationHistory(1, 1, 0)},
+        {"dong_code": None},
+        {"dong_code": "41135550"},  # 서울 밖 구 코드
     ],
 )
 def test_model_falls_back_to_baseline_without_inputs(sample_model, changes):
@@ -185,6 +188,15 @@ def test_more_history_changes_probability(sample_model):
     a = predict_survival(model, query(location_history=WindowHistory(0, 0))).points[2]
     b = predict_survival(model, query(location_history=WindowHistory(30, 20))).points[2]
     assert a.probability != b.probability
+
+
+def test_gu_changes_probability_for_all_years(sample_model):
+    """같은 업종·면적·자리 이력이어도 자치구가 다르면 1·2·3년 확률이 다르다."""
+    _, model = sample_model
+    assert model.region and set(hazard.GU_COLUMNS) <= set(model.columns)
+    a = predict_survival(model, query(dong_code="11110515")).points
+    b = predict_survival(model, query(dong_code="11680640")).points
+    assert all(x.probability != y.probability for x, y in zip(a, b, strict=True))
 
 
 def test_final_requires_dev_report_and_runs_once(tmp_path, monkeypatch):

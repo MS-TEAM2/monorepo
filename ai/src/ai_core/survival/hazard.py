@@ -4,7 +4,9 @@
 12·24·36개월 생존확률을 낸다. 곱이라 12 ≥ 24 ≥ 36개월 순서가 뒤집히지 않는다.
 
 - 자료: 2022–2025년 개업만 쓴다(2021년 이전은 코로나 폐업이 많아 제외, 2026-11-25 결정).
-- 피처: 업종(원-핫), log1p(면적), 자리 이력 2개의 log1p. 자리 이력은 좌표 반경 안에서 개업일 직전
+- 피처: 업종(원-핫), log1p(면적), 자치구(원-핫, 넓은 범위의 위치), 자리 이력 2개의 log1p.
+  자치구는 보강 시험에서 36개월 구별 보정이 업종 KM보다 낫지 않은 것을 본 뒤 추가했다(사후 후보).
+  자리 이력은 좌표 반경 안에서 개업일 직전
   창 안에 인허가된 외식 매장 수와 그중 개업일 전에 폐업한 수다(`features.window_counts`).
   반경·창은 모델 파일(`history_spec`)에 담겨 서버가 같은 값으로 센다. 창이 2022년 앞으로 나가는
   매장은 학습에서 뺀다(12개월 창이면 2023년 개업부터).
@@ -75,11 +77,15 @@ COHORT_TRAIN_LAST, COHORT_TEST_YEAR = 2023, 2024
 DEV_REPORT = "hazard_dev_report.json"
 FINAL_REPORT = "hazard_final_report.json"
 SERVICE_METHOD = "logistic"
-TEST_USE = "2025년 시험 데이터 세 번째 사용(11-30 SCRUM-119, 12-02 SCRUM-278, 12-03 SCRUM-279)"
+TEST_USE = (
+    "2025년 시험 데이터 네 번째 사용(11-30 SCRUM-119, 12-02 SCRUM-278, "
+    "12-03 SCRUM-279 yearwise_10m_12, 12-03 SCRUM-279 yearwise_10m_12_gu)"
+)
 
-# 2026-12-03 개발 검증 뒤 시험 전에 고정한 후보
-SELECTED = "yearwise_10m_12"
+# 2026-12-03 보강 시험에서 36개월 자치구 보정 미달을 본 뒤 사용자 지시로 추가·고정한 후보
+SELECTED = "yearwise_10m_12_gu"
 # 이름 → (종류, 이력 셈). current = 12개월 로지스틱 + 24·36개월 업종 KM(지금 서비스 구조)
+# yearwise_gu = 연차별 로지스틱 + 자치구 원-핫(넓은 범위의 위치)
 CANDIDATES = {
     "current_2m_12": ("current", HistorySpec(2.0, 12)),
     "pooled_2m_6": ("pooled", HistorySpec(2.0, 6)),
@@ -88,8 +94,17 @@ CANDIDATES = {
     "pooled_10m_12": ("pooled", HistorySpec(10.0, 12)),
     "yearwise_2m_12": ("yearwise", HistorySpec(2.0, 12)),
     "yearwise_10m_12": ("yearwise", HistorySpec(10.0, 12)),
+    "yearwise_10m_12_gu": ("yearwise_gu", HistorySpec(10.0, 12)),
 }
+# 서울 25개 자치구(행정동 코드 앞 5자리). 고정 목록이라 데이터에 따라 열이 바뀌지 않는다
+SEOUL_GU = (
+    "11110", "11140", "11170", "11200", "11215", "11230", "11260", "11290", "11305",
+    "11320", "11350", "11380", "11410", "11440", "11470", "11500", "11530", "11545",
+    "11560", "11590", "11620", "11650", "11680", "11710", "11740",
+)  # fmt: skip
+GU_COLUMNS = tuple(f"gu_{g}" for g in SEOUL_GU)
 HISTORY = CANDIDATES[SELECTED][1]
+REGION = CANDIDATES[SELECTED][0] == "yearwise_gu"
 
 # 라벨의 제외 사유 중 이력으로 셀 매장이 아닌 것
 POOL_EXCLUSIONS = ("not_target", "missing_licensed_on", "date_inverted", "missing_coordinates")
@@ -99,6 +114,7 @@ HISTORY_COLUMNS = ("spot_open_window", "spot_close_window")
 FACTOR_GROUPS = {
     "매장 면적": ("log_area",),
     "같은 자리의 개업·폐업 이력": ("log_open", "log_close"),
+    "자치구": GU_COLUMNS,
 }
 LABEL_USED = (
     "source", "management_no", "category_id", "licensed_on", "closed_on", "obs_end",
@@ -148,8 +164,19 @@ def eligible(rows: pd.DataFrame, spec: HistorySpec) -> pd.DataFrame:
     return rows[rows["licensed_on"] >= first]
 
 
-def design(rows: pd.DataFrame, with_year: bool = False) -> pd.DataFrame:
-    """업종(원-핫), log1p(면적·이력 2개). 결측은 채우지 않고 멈춘다."""
+def gu_of(dong_code) -> str | None:
+    """행정동 코드 → 서울 자치구 코드. 모르면 None."""
+    if dong_code is None or pd.isna(dong_code):
+        return None
+    gu = str(dong_code)[:5]
+    return gu if gu in SEOUL_GU else None
+
+
+def design(rows: pd.DataFrame, with_year: bool = False, region: bool = False) -> pd.DataFrame:
+    """업종(원-핫), log1p(면적·이력 2개), `region`이면 자치구(원-핫). 결측은 채우지 않고 멈춘다.
+
+    자치구를 모르는 학습 행은 구 열이 모두 0이다. 추론은 구를 모르면 기준선으로 돌아간다.
+    """
     values = rows[["area_sqm", *HISTORY_COLUMNS]].astype(float)
     if values.isna().any().any() or (values["area_sqm"] <= 0).any():
         raise ValueError("면적·자리 이력에 빈 값이나 0 이하 면적이 있습니다")
@@ -160,6 +187,10 @@ def design(rows: pd.DataFrame, with_year: bool = False) -> pd.DataFrame:
     }
     for c in CATEGORY_IDS:
         columns[f"cat_{c}"] = (rows["category_id"] == c).astype(float)
+    if region:
+        gu = rows["dong_code"].map(gu_of)
+        for g, column in zip(SEOUL_GU, GU_COLUMNS, strict=True):
+            columns[column] = (gu == g).astype(float)
     if with_year:
         for k in YEARS[1:]:
             columns[f"year_{k}"] = (rows["k"] == k).astype(float)
@@ -192,19 +223,21 @@ def truth(rows: pd.DataFrame, month: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ---------- 학습과 예측 ----------
-def fit_yearwise(rows: pd.DataFrame) -> dict[int, Coefficients]:
+def fit_yearwise(rows: pd.DataFrame, region: bool = False) -> dict[int, Coefficients]:
     py = person_years(rows)
     out = {}
     for k in YEARS:
         part = py[py["k"] == k]
         if part["survived"].nunique() < 2:
             raise ValueError(f"{k}년차 학습 행에 생존·폐업이 모두 있어야 합니다")
-        out[k] = _fit(design(part).to_numpy(), part["survived"].to_numpy(int))
+        out[k] = _fit(design(part, region=region).to_numpy(), part["survived"].to_numpy(int))
     return out
 
 
-def predict_yearwise(coefs: dict[int, Coefficients], rows: pd.DataFrame) -> dict[int, np.ndarray]:
-    x = design(rows).to_numpy()
+def predict_yearwise(
+    coefs: dict[int, Coefficients], rows: pd.DataFrame, region: bool = False
+) -> dict[int, np.ndarray]:
+    x = design(rows, region=region).to_numpy()
     survival, out = np.ones(len(rows)), {}
     for k in YEARS:
         survival = survival * _sigmoid(coefs[k].intercept + x @ coefs[k].weights)
@@ -243,7 +276,8 @@ def predict_candidate(name: str, train, test, km) -> dict[int, np.ndarray]:
     train = eligible(train, spec)
     if kind == "pooled":
         return predict_pooled(train, test)
-    predicted = predict_yearwise(fit_yearwise(train), test)
+    region = kind == "yearwise_gu"
+    predicted = predict_yearwise(fit_yearwise(train, region), test, region)
     if kind == "current":
         return {12: predicted[12], 24: km[24], 36: km[36]}
     return predicted
@@ -375,7 +409,7 @@ def run_final(labels: pd.DataFrame) -> dict:
     train = eligible(rows[rows["cohort_year"] <= DEV_LAST_YEAR], HISTORY)
     test = rows[rows["cohort_year"] == FINAL_YEAR]
     km = predict_km(rows[rows["cohort_year"] <= DEV_LAST_YEAR], test)
-    predicted = predict_yearwise(fit_yearwise(train), test)
+    predicted = predict_yearwise(fit_yearwise(train, REGION), test, REGION)
     stage = stage_report(test, {"km": km, SELECTED: predicted}, (12,))
     return {"train_n": len(train), "test_year": FINAL_YEAR, "stage": stage}
 
@@ -397,6 +431,7 @@ def config() -> dict:
             for n, (k, s) in CANDIDATES.items()
         },
         "selected": SELECTED,
+        "seoul_gu": list(SEOUL_GU),
         "transform": "면적·이력은 log1p, 업종은 원-핫, 로지스틱은 표준화 후 원래 눈금 계수",
     }
 
@@ -416,6 +451,7 @@ class HazardSurvivalModel:
     boot_weights: np.ndarray  # (반복 수, 연차 수, 열 수)
     train_n: int  # 학습 매장 수
     train_rows: tuple[int, ...]  # 연차별 학습 행 수
+    region: bool = False  # 자치구 원-핫을 쓰는지
 
     def _design(self, query: SurvivalQuery) -> np.ndarray:
         history = query.location_history
@@ -424,14 +460,19 @@ class HazardSurvivalModel:
             "area_sqm": query.area_sqm,
             "spot_open_window": history.spot_open_window,
             "spot_close_window": history.spot_close_window,
+            "dong_code": query.dong_code,
         }
-        return design(pd.DataFrame([row]))[list(self.columns)].to_numpy()[0]
+        frame = design(pd.DataFrame([row]), region=self.region)
+        return frame[list(self.columns)].to_numpy()[0]
 
     def _factors(self, x: np.ndarray) -> tuple[Factor, ...]:
         contributions = self.coefficients[0].weights * (x - self.means)
         factors = []
         for name, columns in FACTOR_GROUPS.items():
-            total = round(float(sum(contributions[self.columns.index(c)] for c in columns)), 4)
+            used = [self.columns.index(c) for c in columns if c in self.columns]
+            if not used:
+                continue
+            total = round(float(sum(contributions[i] for i in used)), 4)
             if total:
                 direction = "positive" if total > 0 else "risk"
                 factors.append(Factor(name=name, direction=direction, contribution=abs(total)))
@@ -442,6 +483,8 @@ class HazardSurvivalModel:
         if not base.available:
             return base
         if query.area_sqm is None or not isinstance(query.location_history, WindowHistory):
+            return replace(base, model_version=self.version)
+        if self.region and gu_of(query.dong_code) is None:
             return replace(base, model_version=self.version)
 
         x = self._design(query)
@@ -488,29 +531,31 @@ def fit_model(
     rounds: int = BOOTSTRAP_ROUNDS,
 ) -> HazardSurvivalModel:
     rows = training_rows(labels).reset_index(drop=True)
-    coefs = fit_yearwise(rows)
+    coefs = fit_yearwise(rows, REGION)
     first = person_years(rows)
     first = first[first["k"] == 1]
-    columns = tuple(design(first).columns)
+    columns = tuple(design(first, region=REGION).columns)
     rng = np.random.default_rng(SEED)
     boot_intercepts, boot_weights = [], []
     for _ in range(rounds):
         sample = rows.iloc[rng.integers(0, len(rows), len(rows))]
-        c = fit_yearwise(sample)
+        c = fit_yearwise(sample, REGION)
         boot_intercepts.append([c[k].intercept for k in YEARS])
         boot_weights.append([c[k].weights for k in YEARS])
     py = person_years(rows)
     return HazardSurvivalModel(
-        version=version or f"hazard-{_key(HISTORY)}-{baseline.data_as_of:%Y%m%d}",
+        version=version
+        or f"hazard-{_key(HISTORY)}{'-gu' if REGION else ''}-{baseline.data_as_of:%Y%m%d}",
         baseline=baseline,
         history_spec=HISTORY,
         columns=columns,
-        means=design(first).to_numpy().mean(axis=0),
+        means=design(first, region=REGION).to_numpy().mean(axis=0),
         coefficients=tuple(coefs[k] for k in YEARS),
         boot_intercepts=np.array(boot_intercepts),
         boot_weights=np.array(boot_weights),
         train_n=len(rows),
         train_rows=tuple(int((py["k"] == k).sum()) for k in YEARS),
+        region=REGION,
     )
 
 
@@ -525,6 +570,7 @@ def model_report(model: HazardSurvivalModel, labels: pd.DataFrame) -> dict:
         },
         "train_n": model.train_n,
         "train_rows": list(model.train_rows),
+        "region": model.region,
         "logistic": evaluate.LOGISTIC_PARAMS,
         "bootstrap_rounds": len(model.boot_intercepts),
         "coefficients": [
@@ -568,7 +614,9 @@ def sample_labels(rows_per_year: int = 1500, seed: int = SEED) -> pd.DataFrame:
             "cohort_year": years,
             "duration_days": duration,
             "event": event,
-            "dong_code": rng.choice([f"1111{i:04d}" for i in range(40)], n),
+            "dong_code": rng.choice(
+                [f"{gu}{i:03d}" for gu in ("11110", "11680") for i in range(20)], n
+            ),
             "lat": lat,
             "lon": lon,
             "area_sqm": area,

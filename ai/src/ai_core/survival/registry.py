@@ -188,6 +188,7 @@ def _check_hazard(model: hazard.HazardSurvivalModel, report: dict, evaluation: d
         report["model_version"] == model.version
         and report["train_n"] == model.train_n
         and report["history_spec"] == spec
+        and report.get("region", False) == model.region
         and report["baseline"]["data_as_of"] == model.baseline.data_as_of.isoformat()
         and curves == _as_json({k: asdict(v) for k, v in model.baseline.curves.items()})
         and len(report["coefficients"]) == len(model.coefficients)
