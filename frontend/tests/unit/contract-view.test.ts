@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { ContractLoading } from "@/components/screens/contract-frame";
 import { ContractView } from "@/components/screens/contract-view";
 import { appliedFromFields } from "@/lib/contract-terms";
 import type { ContractDraft } from "@/lib/contract-upload";
@@ -71,6 +72,25 @@ const periodRow = (html: string) => html.slice(html.indexOf(">계약 기간<"), 
 const NO_LINK: ContractDraft = { files: [], diagnosisId: null, contractId: null };
 const LINKED: ContractDraft = { ...NO_LINK, diagnosisId: SAMPLE_DIAGNOSIS_ID };
 const COMPARISON_TEXTS = ["내 입력과 계약서 조건 비교", "손익 전후 변화", "손익분기 매출", "계산 가정"];
+
+describe("계약 불러오는 중", () => {
+  it("스켈레톤을 보이되 동작 줄이기에서는 멈추고 낭독기에는 한 번만 읽힌다", () => {
+    const html = renderToStaticMarkup(createElement(ContractLoading));
+    expect(html).toContain('role="status"');
+    expect(html).toContain("animate-pulse");
+    expect(html).toContain("motion-reduce:animate-none");
+    expect(html.match(/<[^>]*>[^<]*계약을 불러오는 중이에요…/g)).toHaveLength(2);
+    expect(html).toContain('aria-hidden="true"');
+  });
+});
+
+describe("진단 결과 버튼", () => {
+  it("진단이 연결된 계약에서만 보인다", () => {
+    expect(renderResult(LINKED)).toContain("진단 결과");
+    expect(renderResult(NO_LINK)).not.toContain(">진단 결과<");
+    expect(renderResult(null)).not.toContain(">진단 결과<");
+  });
+});
 
 describe("S08 예시 결과 화면", () => {
   it("연결이 없으면 화면의 선택값 대신 연결 없음을 상단에 보여 준다", () => {

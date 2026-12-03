@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CONTRACT_STAGE_LABELS } from "@/components/screens/contract-terms-form";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export type ContractFrameProps = { title: string; step: number };
 
@@ -50,5 +51,27 @@ export function ContractAction({ onClick, children }: { onClick: () => void; chi
     <button type="button" onClick={onClick} className={CONTRACT_ACTION_CLASS}>
       {children}
     </button>
+  );
+}
+
+/** 계약을 불러오는 동안 보여 주는 카드 모양 자리. 동작 줄이기 설정에서는 깜빡이지 않는다 */
+export function ContractLoading() {
+  const bar = "motion-reduce:animate-none";
+  return (
+    <div role="status" aria-live="polite" className="space-y-3">
+      <span className="sr-only">계약을 불러오는 중이에요…</span>
+      <div aria-hidden="true" className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+        <Skeleton className={`h-5 w-2/5 ${bar}`} />
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="space-y-2">
+            <Skeleton className={`h-4 w-1/4 ${bar}`} />
+            <Skeleton className={`h-12 w-full rounded-2xl ${bar}`} />
+          </div>
+        ))}
+      </div>
+      <p aria-hidden="true" className="text-center text-sm text-ink-500">
+        계약을 불러오는 중이에요…
+      </p>
+    </div>
   );
 }
