@@ -25,6 +25,8 @@ const MAX_LIMIT = 1000;
 export const SAMPLE_STORES_BASE_DATE = "2026-11-22";
 /** 영업 중 매장 대비 최근 1년 폐업 매장 비율(화면 확인용). 폐업 매장은 exact 일 때 최대 500건만 준다 */
 const CLOSED_RATE = 0.12;
+/** 최근 1년 개업 수를 영업 중 매장 수에서 어림잡는 비율(예시 응답용) */
+const OPENED_RATE = 0.15;
 const MAX_CLOSED_ITEMS = 500;
 /** 행정동 조회는 반경을 무시하므로 예시는 중심 1km 안에 만든 매장 중 경계 안만 남긴다 */
 const DONG_SAMPLE_RADIUS = 1000;
@@ -132,6 +134,7 @@ export function sampleStores(
   closed.sort(byDistance);
   const returned = open.slice(0, limit);
   const closed1y = toCountValue(closed.length);
+  const opened1y = toCountValue(Math.round(open.length * OPENED_RATE));
   return {
     total: open.length,
     returned: returned.length,
@@ -140,6 +143,7 @@ export function sampleStores(
       category_id: category,
       count: open.filter((item) => item.category_id === category).length,
     })),
+    opened_1y: opened1y,
     closed_1y: closed1y,
     base_date: SAMPLE_STORES_BASE_DATE,
     items: closed1y.status === "exact" ? [...returned, ...closed.slice(0, MAX_CLOSED_ITEMS)] : returned,

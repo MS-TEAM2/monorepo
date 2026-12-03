@@ -31,6 +31,8 @@ export type StoreList = {
   returned: number;
   truncated: boolean;
   category_counts: { category_id: string; count: number }[];
+  /** 조회 범위(`dong_code` 면 행정동 경계, 아니면 반경) 안 최근 1년 개업 수. 지금 폐업했어도 센다. 5건 미만이면 masked */
+  opened_1y: CountValue;
   closed_1y: CountValue;
   base_date: string | null;
   items: StoreItem[];

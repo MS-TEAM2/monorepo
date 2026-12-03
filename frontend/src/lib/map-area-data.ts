@@ -42,15 +42,16 @@ export function toMapStores(list: StoreList, origin: LatLng): Store[] {
 export type MapStats = {
   /** 영업 중 매장 수(A05 total). 업종을 여러 개 골랐으면 합계 */
   activeCount: number;
-  /** 최근 1년 개업(A07 opened_1y). 지도에서 거른 업종(없으면 9종 전체)을 합산한 값. 행정동 탭에는 없다 */
+  /** 최근 1년 개업. 반경 탭은 A07 opened_1y(거른 업종, 없으면 9종 전체를 합산), 행정동 탭은 A05 opened_1y(그 동 경계 안) */
   opened1y: CountValue | null;
   /** 최근 1년 폐업(A05 closed_1y) */
   closed1y: CountValue;
 };
 
 /**
- * 개수를 정한다. 영업·폐업은 A05(반경 또는 `dong_code` 기준)에서, 개업은 반경 기준 A07 에서만 온다.
- * `openedSummary` 는 지도에서 거른 업종 전체(없으면 9종 전체)로 부른 A07 응답이다. 행정동 탭에는 값이 없다.
+ * 개수를 정한다. 영업·폐업은 A05(반경 또는 `dong_code` 기준)에서 온다.
+ * 개업은 반경 탭이면 A07, 행정동 탭이면 A05 에서 온다. A07 값은 반경 기준이라 행정동 탭에는 쓰지 않는다.
+ * `openedSummary` 는 지도에서 거른 업종 전체(없으면 9종 전체)로 부른 A07 응답이다.
  */
 export function toMapStats(
   list: StoreList,
@@ -58,7 +59,7 @@ export function toMapStats(
 ): MapStats {
   return {
     activeCount: list.total,
-    opened1y: area === "radius" && openedSummary ? openedSummary.radius_stats.opened_1y : null,
+    opened1y: area === "dong" ? list.opened_1y : (openedSummary?.radius_stats.opened_1y ?? null),
     closed1y: list.closed_1y,
   };
 }

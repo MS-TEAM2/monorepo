@@ -28,6 +28,7 @@ function list(patch: Partial<StoreList> = {}): StoreList {
     returned: 2,
     truncated: false,
     category_counts: [{ category_id: "cafe", count: 2 }],
+    opened_1y: { status: "exact", count: 9, display: "9" },
     closed_1y: { status: "exact", count: 7, display: "7" },
     base_date: "2026-11-22",
     items: [item()],
@@ -92,8 +93,23 @@ describe("지도 개수 (SCRUM-294)", () => {
 
   it("개업 수는 반경 탭에서 업종 수와 상관없이 합산 A07 값을 쓴다", () => {
     expect(toMapStats(list(), { openedSummary: SUMMARY, area: "radius" }).opened1y?.display).toBe("6");
-    expect(toMapStats(list(), { openedSummary: SUMMARY, area: "dong" }).opened1y).toBeNull();
     expect(toMapStats(list(), { openedSummary: null, area: "radius" }).opened1y).toBeNull();
+  });
+
+  it("개업 수는 행정동 탭에서 A05 값을 쓰고 반경 A07 값을 섞지 않는다 (SCRUM-335)", () => {
+    expect(toMapStats(list(), { openedSummary: SUMMARY, area: "dong" }).opened1y).toEqual({
+      status: "exact",
+      count: 9,
+      display: "9",
+    });
+    expect(toMapStats(list(), { openedSummary: null, area: "dong" }).opened1y?.display).toBe("9");
+  });
+
+  it("행정동 개업이 masked 나 unavailable 이어도 A05 표시 문구를 그대로 쓴다 (SCRUM-335)", () => {
+    const masked = list({ opened_1y: { status: "masked", count: null, display: "5건 미만" } });
+    expect(toMapStats(masked, { openedSummary: SUMMARY, area: "dong" }).opened1y?.display).toBe("5건 미만");
+    const none = list({ opened_1y: { status: "unavailable", count: null, display: "자료 없음" } });
+    expect(toMapStats(none, { openedSummary: SUMMARY, area: "dong" }).opened1y?.display).toBe("자료 없음");
   });
 
   it("폐업이 masked 나 unavailable 이어도 A05 표시 문구를 그대로 쓴다", () => {
