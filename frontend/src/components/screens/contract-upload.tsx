@@ -156,7 +156,7 @@ export function ContractUpload({
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
     // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
-    if (picked.length === 0 || !allConsented || busy) return;
+    if (picked.length === 0 || !allConsented || guest || busy) return;
     // 큰 사진(iPhone 사진 보관함의 HEIC 등)은 글자 인식에 맞게 줄여 JPEG 로 다시 그린다 (SCRUM-306)
     setPreparing(true);
     try {
@@ -275,7 +275,7 @@ export function ContractUpload({
               type="button"
               onClick={scan}
               disabled={busy || scanning}
-              aria-disabled={!allConsented || undefined}
+              aria-disabled={!allConsented || guest || undefined}
               className={cn(
                 "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                 allConsented && !guest ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
@@ -297,9 +297,9 @@ export function ContractUpload({
               hint="종이 계약서"
               accept={CAMERA_TYPES}
               capture
-              locked={!allConsented}
+              locked={!allConsented || guest}
               disabled={busy}
-              onLocked={askConsent}
+              onLocked={lockedPick}
               onChange={pickFiles}
             />
           ) : null}
@@ -311,9 +311,9 @@ export function ContractUpload({
             hint="사진·PDF"
             accept={ACCEPTED_TYPES}
             multiple
-            locked={!allConsented}
+            locked={!allConsented || guest}
             disabled={busy}
-            onLocked={askConsent}
+            onLocked={lockedPick}
             onChange={pickFiles}
           />
         </div>
@@ -394,7 +394,13 @@ export function ContractUpload({
               : "bg-muted text-ink-400 shadow-none",
           )}
         >
-          {submitting ? "올리는 중이에요…" : preparing ? "사진을 준비하고 있어요…" : "계약서 올리기"}
+          {submitting
+            ? "올리는 중이에요…"
+            : preparing
+              ? "사진을 준비하고 있어요…"
+              : guest
+                ? "로그인하고 계약서 올리기"
+                : "계약서 올리기"}
         </button>
       </StickyActions>
 
