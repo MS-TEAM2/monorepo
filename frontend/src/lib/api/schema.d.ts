@@ -259,7 +259,7 @@ export interface paths {
         };
         /**
          * 주변 매장 조회 (A05)
-         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장과, 최근 1년 안에 폐업한 같은 조건의 매장을 가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 `closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `dong_code`가 있으면 `radius`를 무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다.
+         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장과, 최근 1년 안에 폐업한 같은 조건의 매장을 가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 `closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `opened_1y`는 같은 범위의 최근 1년 개업 수(인허가일 기준, 지금 폐업했어도 센다)이며 5건 미만 표시는 같다. `dong_code`가 있으면 `radius`를 무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다.
          */
         get: operations["list_stores_api_v1_stores_get"];
         put?: never;
@@ -2084,6 +2084,8 @@ export interface components {
              * @description 영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다
              */
             category_counts: components["schemas"]["CategoryCount"][];
+            /** @description 조회 범위 안 최근 1년 개업 매장 수(인허가일 기준, 좌표 있는 것만). 지금 폐업했어도 센다. 5건 미만이면 masked */
+            opened_1y: components["schemas"]["CountValue"];
             /** @description 조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). 5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다 */
             closed_1y: components["schemas"]["CountValue"];
             /**

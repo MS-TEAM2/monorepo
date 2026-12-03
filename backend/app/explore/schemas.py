@@ -115,6 +115,10 @@ class StoreListResponse(BaseModel):
     category_counts: list[CategoryCount] = Field(
         description="영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다"
     )
+    opened_1y: CountValue = Field(
+        description="조회 범위 안 최근 1년 개업 매장 수(인허가일 기준, 좌표 있는 것만). "
+        "지금 폐업했어도 센다. 5건 미만이면 masked"
+    )
     closed_1y: CountValue = Field(
         description="조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). "
         "5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다"

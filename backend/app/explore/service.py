@@ -349,23 +349,23 @@ async def list_stores(
         base_date = await _stores_base_date(db, requested)
 
         closed_rows = []
-        closed_count = 0
+        opened_count = closed_count = 0
         if base_date is not None:
-            closed_conditions = (
-                Store.status == "closed",
-                Store.category_id.in_(requested),
-                Store.closed_on > one_year_before(base_date),
-                Store.closed_on <= base_date,
-                *in_area,
-            )
-            closed_count = (
-                await db.execute(select(func.count()).where(*closed_conditions))
-            ).scalar_one()
+            closed_filter = (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
+            # 개업은 인허가일 기준이며 지금 폐업했어도 센다(A07 `radius_stats`와 같다).
+            opened_count, closed_count = (
+                await db.execute(
+                    select(
+                        func.count().filter(_in_last_year(Store.licensed_on, base_date)),
+                        func.count().filter(closed_filter),
+                    ).where(Store.category_id.in_(requested), *in_area)
+                )
+            ).one()
             if closed_count >= MIN_EXACT_COUNT:
                 closed_rows = (
                     await db.execute(
                         select(*_store_columns(distance))
-                        .where(*closed_conditions)
+                        .where(closed_filter, Store.category_id.in_(requested), *in_area)
                         .order_by(distance, Store.source, Store.management_no)
                         .limit(MAX_CLOSED_ITEMS)
                     )
@@ -383,6 +383,7 @@ async def list_stores(
             CategoryCount(category_id=category_id, count=counted.get(category_id, 0))
             for category_id in requested
         ],
+        opened_1y=count_value(opened_count, base_date),
         closed_1y=count_value(closed_count, base_date),
         base_date=base_date,
         items=[*items, *(_store_item(row, "closed") for row in closed_rows)],
@@ -408,6 +409,11 @@ def one_year_before(day: date) -> date:
         return day.replace(year=day.year - 1)
     except ValueError:
         return day.replace(year=day.year - 1, day=28)
+
+
+def _in_last_year(column, base_date: date):
+    """`base_date`를 포함해 거슬러 1년 안(1년 전 같은 날은 제외)."""
+    return (column > one_year_before(base_date)) & (column <= base_date)
 
 
 async def radius_stats(
