@@ -605,8 +605,8 @@ export function ExploreMapView({
         >
           <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
           <span>
-            지도를 마우스 왼쪽 버튼으로 <b className="font-extrabold text-foreground">0.6초 길게 누르면</b> 그 자리로
-            반경이 옮겨져요
+            지도에서 마우스 <b className="font-extrabold text-foreground">왼쪽 버튼을 꾹 누르면</b> 그 자리로 반경이
+            옮겨져요
           </span>
           <button
             type="button"

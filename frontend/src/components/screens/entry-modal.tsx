@@ -834,7 +834,7 @@ export function EntryModal({
     if (pane === "conditions" && step === null) setStep(lastStepRef.current);
     setCollapsed(false);
   }
-  const { sheetRef, sheetHandleProps, takeSheetClick } = useSheetDrag({
+  const { sheetRef, sheetDragProps } = useSheetDrag({
     enabled: inApp,
     collapsed,
     onExpand: expandSheet,
@@ -898,6 +898,7 @@ export function EntryModal({
     <>
       <section
         ref={sheetRef}
+        {...sheetDragProps}
         aria-label="상권 · 업종 · 반경 선택"
         data-coach="explore-panel"
         data-entry-open={appOpen || undefined}
@@ -920,6 +921,8 @@ export function EntryModal({
           // 앱: 창을 자기 층(will-change)에 따로 둔다. 지도 위에 뜬 다른 요소(탭바 등)와 한 층으로 묶이면
           // 지도가 움직일 때마다 그 층이 다시 그려지며 창(분석하기 줄 포함)이 깜빡인다
           "app:will-change-transform",
+          // 앱: 접힌 창은 어디서 끌어도 펼친다(useSheetDrag). 끄는 손가락에 화면이 같이 움직이지 않게 막는다
+          inApp && collapsed && "touch-none",
         )}
       >
         {inApp && (
@@ -927,9 +930,8 @@ export function EntryModal({
           // 끌지 않고 누르거나 키보드로 눌러도 펼치고 접을 수 있게 버튼으로 둔다 (WCAG 2.5.7)
           <button
             type="button"
-            {...sheetHandleProps}
+            data-sheet-drag=""
             onClick={() => {
-              if (!takeSheetClick()) return;
               if (collapsed) expandSheet();
               else setCollapsed(true);
             }}
@@ -987,7 +989,8 @@ export function EntryModal({
           >
             {appOpen ? (
               // 앱: 펼치면 제목 줄 대신 단계 탭을 알약 모양 한 줄로 두어 옵션이 들어갈 자리를 넓힌다 (SCRUM-238)
-              <div className="flex h-11 shrink-0 items-center gap-2 px-3">
+              // 이 줄을 위아래로 끌어도 창을 접는다(useSheetDrag). 끄는 동안 화면이 같이 움직이지 않게 touch-none
+              <div data-sheet-drag="" className="flex h-11 shrink-0 touch-none items-center gap-2 px-3">
                 <h2 className="sr-only">상권 · 업종 · 반경 선택</h2>
                 {STEPS.map((e) => {
                   const active = step === e.id;
