@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldStayOpen } from "@/hooks/use-sheet-drag";
+import { canStartDrag, shouldStayOpen } from "@/hooks/use-sheet-drag";
 
 describe("shouldStayOpen (앱 하단 분석창 끌기)", () => {
   it("접힌 창은 충분히 끌어 올려야 펼친다", () => {
@@ -21,5 +21,17 @@ describe("shouldStayOpen (앱 하단 분석창 끌기)", () => {
 
   it("펼친 창을 위로 끌면 펼친 채로 둔다", () => {
     expect(shouldStayOpen(false, 60)).toBe(true);
+  });
+});
+
+describe("canStartDrag (끌기를 시작할 자리)", () => {
+  it("접힌 창은 어디서 눌러도 끌 수 있다", () => {
+    expect(canStartDrag(true, false)).toBe(true);
+    expect(canStartDrag(true, true)).toBe(true);
+  });
+
+  it("펼친 창은 손잡이·단계 탭 줄에서만 끈다", () => {
+    expect(canStartDrag(false, true)).toBe(true);
+    expect(canStartDrag(false, false)).toBe(false);
   });
 });
