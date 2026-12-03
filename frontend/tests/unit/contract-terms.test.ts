@@ -667,7 +667,10 @@ describe("조건 확인 화면", () => {
   });
 
   it("확인 팝업은 저장 버튼을 누르기 전에는 그리지 않는다", () => {
-    expect(renderForm(createContractFields())).not.toContain("이 조건으로 저장할까요?");
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain("이 값으로 저장할까요?");
+    expect(html).not.toContain("이대로 저장하기");
   });
 
   it("두 날짜의 신뢰도와 근거가 같으면 한 번만 보여 준다", () => {

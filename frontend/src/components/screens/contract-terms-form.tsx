@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowRight, CalendarDays, ChevronLeft, ClipboardCheck } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useId, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
+import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import {
@@ -22,8 +23,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { termsConfirmSummary } from "@/lib/contract-apply";
 import {
-  confirmationProgress,
+  buildTermsRequest,
   contractPeriod,
   dateFromInput,
   detailSummary,
@@ -38,6 +40,7 @@ import {
   termCards,
   termsToSave,
 } from "@/lib/contract-terms";
+import { NOT_ENTERED } from "@/lib/diagnosis-summary";
 import type { ContractField, ContractFieldDetail, YesNo } from "@/lib/mock/startup/types";
 import { sanitizeNumber } from "@/lib/number-input";
 import { cn } from "@/lib/utils";
@@ -117,7 +120,8 @@ export function ContractTermsForm({
     onChange((previous) => previous.map((field) => (field.key === key ? { ...field, ...patch } : field)));
   /** 확인 팝업에 올린 조건. 팝업에서 저장하면 이 값을 넘긴다 */
   const [pending, setPending] = useState<ContractField[] | null>(null);
-  const pendingCount = pending ? confirmationProgress(pending) : null;
+  // 저장할 A17 본문 그대로 요약해, 팝업에 보이는 값과 저장되는 값이 같다
+  const pendingSummary = pending ? termsConfirmSummary(buildTermsRequest(pending).body?.terms ?? []) : [];
 
   const submit = () => {
     const { confirmed, error: invalid, field } = termsToSave(fields);
@@ -208,20 +212,29 @@ export function ContractTermsForm({
           if (!open) setPending(null);
         }}
       >
-        <AlertDialogContent>
+        {/* 창업진단의 진단 전 최종 확인(SCRUM-247)과 같은 모양. 값 요약이 들어가 넓게 두고, 아주 작은 화면에서만 요약 칸 안에서 스크롤한다 */}
+        <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogIcon>
               <ClipboardCheck />
             </AlertDialogIcon>
-            <AlertDialogTitle>이 조건으로 저장할까요?</AlertDialogTitle>
-            <AlertDialogDescription>
-              값이 있는 항목 {pendingCount?.total ?? 0}개를 확인한 조건으로 저장해요.
-              {pendingCount && pendingCount.empty > 0 && ` 비어 있는 항목 ${pendingCount.empty}개는 저장하지 않아요.`}
-              {confirmSave?.resaving && " 다시 저장하면 이전에 계산한 손익 반영 결과는 지워져요."}
-            </AlertDialogDescription>
+            <AlertDialogTitle>이 값으로 저장할까요?</AlertDialogTitle>
+            {confirmSave?.resaving ? (
+              <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft px-3 py-2 text-left text-[13px] text-warning-700 sm:text-sm">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <b>다시 저장하면 이전에 계산한 손익 반영 결과는 지워져요.</b> 계약서 원문과 같은지 확인해 주세요.
+                </span>
+              </AlertDialogDescription>
+            ) : (
+              <AlertDialogDescription>
+                계약서 원문과 같은지 마지막으로 확인해 주세요. ‘{NOT_ENTERED}’ 항목은 저장하지 않아요.
+              </AlertDialogDescription>
+            )}
           </AlertDialogHeader>
+          <DiagnosisInputSummary className="min-h-0 overflow-y-auto" groups={pendingSummary} />
           <AlertDialogFooter>
-            <AlertDialogCancel>다시 볼게요</AlertDialogCancel>
+            <AlertDialogCancel>다시 보기</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const confirmed = pending;
@@ -229,7 +242,7 @@ export function ContractTermsForm({
                 if (confirmed) onSubmit(confirmed);
               }}
             >
-              저장하기
+              이대로 저장하기
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
