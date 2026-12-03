@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 
 import { CoachIntro } from "@/components/coach/coach-intro";
+import { notify } from "@/components/feedback/toast";
+import { isInApp } from "@/lib/bridge";
 import { COACH_EVENT, isCoachEvent, startCoachDemo } from "@/components/coach/coach-events";
 import {
   COACH_GUIDES,
   consumeDemoEnded,
   hideCoach,
-  isCoachHidden,
+  postponeCoach,
   shouldOfferCoach,
-  unhideCoach,
   type CoachPage,
   type CoachStorage,
 } from "@/lib/coach-marks";
@@ -58,32 +59,34 @@ type Phase = "idle" | "intro" | "gap";
 /**
  * 화면 사용법 안내 (상권 지도·창업 진단·계약서 검토·체크리스트).
  * 화면에 들어오면 안내 창을 먼저 띄우고, `둘러보기`를 누르면 예시로 실제 화면을 오가며 따라 해 본다(CoachDemo).
- * `다시 보지 않기`를 체크해야만 더 묻지 않는다. 체크하지 않으면 닫거나 끝까지 봐도 들어올 때마다 계속 묻는다.
+ * 버튼마다 하는 일이 하나다 (SCRUM-333). `나중에`(닫기 포함)는 이번 방문 동안만 접고, `다시 보지 않기`는 이 화면 안내를 끈다.
+ * 끈 화면도 헤더의 사용법 버튼·메뉴의 `이 화면 사용법`으로는 열린다. 그렇게 직접 연 창에는 둘러보기·닫기만 둔다.
  * 화면 안에 한 번만 둔다. 안내 창이 열려 있을 때만 그리고, 평소에는 아무것도 그리지 않는다.
  */
 export function CoachMarks({ page }: { page: CoachPage }) {
   const guide = COACH_GUIDES[page];
   const [phase, setPhase] = useState<Phase>("idle");
-  const [initialChecked, setInitialChecked] = useState(false);
+  // 사용법 버튼으로 직접 열었는지
+  const [manual, setManual] = useState(false);
   // 안내 창이 닫히는 동안 둘러보기를 시작할 때 쓴다
   const startTimer = useRef<number | null>(null);
 
   // 화면에 들어오면: 방해하는 창이 없을 때 안내 창을 연다
   useEffect(() => {
-    if (!shouldOfferCoach(page, local())) return;
+    if (!shouldOfferCoach(page, local(), session())) return;
     return whenQuiet(() => {
       // 둘러보기가 막 끝나 이 화면으로 돌아온 경우에는 한 번 건너뛴다
       if (consumeDemoEnded(session())) return;
-      setInitialChecked(false);
+      setManual(false);
       setPhase((current) => (current === "idle" ? "intro" : current));
     });
   }, [page]);
 
-  // 헤더·사이드 메뉴의 `사용법` 버튼: 다시 보지 않기로 해 둔 화면도 연다. 체크 칸은 지금 설정을 보여 준다
+  // 헤더·사이드 메뉴의 `사용법` 버튼: 다시 보지 않기로 해 둔 화면도 연다
   useEffect(() => {
     const onOpen = (event: Event) => {
       if (!isCoachEvent(event, page)) return;
-      setInitialChecked(isCoachHidden(page, local()));
+      setManual(true);
       setPhase((current) => (current === "idle" ? "intro" : current));
     };
     window.addEventListener(COACH_EVENT, onOpen);
@@ -97,24 +100,28 @@ export function CoachMarks({ page }: { page: CoachPage }) {
     [],
   );
 
-  /** 체크했으면 더 묻지 않고, 아니면 숨겨 둔 것을 풀어 다음에도 묻는다 */
-  function remember(neverAgain: boolean) {
-    if (neverAgain) hideCoach(page, local());
-    else unhideCoach(page, local());
-  }
-
   if (phase !== "intro") return null;
 
   return (
     <CoachIntro
       guide={guide}
-      initialChecked={initialChecked}
-      onClose={(neverAgain) => {
-        remember(neverAgain);
+      manual={manual}
+      onLater={() => {
+        if (!manual) postponeCoach(page, session());
         setPhase("idle");
       }}
-      onStart={(neverAgain) => {
-        remember(neverAgain);
+      onNever={() => {
+        hideCoach(page, local());
+        setPhase("idle");
+        notify.info("이 화면 안내를 더 띄우지 않을게요", {
+          description: isInApp()
+            ? "왼쪽 위 메뉴의 ‘이 화면 사용법’에서 언제든 다시 볼 수 있어요."
+            : "위쪽 ? 버튼에서 언제든 다시 볼 수 있어요.",
+        });
+      }}
+      onStart={() => {
+        // 둘러본 화면은 이번 방문 동안 다시 묻지 않는다
+        if (!manual) postponeCoach(page, session());
         // 안내 창이 닫히는 0.2초가 지난 뒤 따라 하기를 시작해 두 화면이 겹치지 않게 한다
         setPhase("gap");
         startTimer.current = window.setTimeout(() => {

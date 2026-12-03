@@ -4,12 +4,14 @@ import {
   COACH_AFTER_DEMO_KEY,
   COACH_GUIDES,
   COACH_HIDDEN_KEY,
+  COACH_LATER_KEY,
   coachPageFor,
   consumeDemoEnded,
   hideCoach,
   markDemoEnded,
   padRect,
   placeCard,
+  postponeCoach,
   resetCoach,
   shouldOfferCoach,
   unhideCoach,
@@ -86,6 +88,20 @@ describe("다시 묻는 규칙", () => {
     resetCoach(local);
     for (const page of pages) expect(shouldOfferCoach(page, local)).toBe(true);
     expect(() => resetCoach(null)).not.toThrow();
+  });
+
+  it("나중에는 이번 방문(sessionStorage) 동안 그 화면만 묻지 않고, 새로 열면 다시 묻는다 (SCRUM-333)", () => {
+    const local = memory();
+    const session = memory();
+    postponeCoach("diagnose", session);
+    postponeCoach("diagnose", session);
+    expect(shouldOfferCoach("diagnose", local, session)).toBe(false);
+    expect(shouldOfferCoach("explore", local, session)).toBe(true);
+    expect(JSON.parse(session.data[COACH_LATER_KEY] ?? "[]")).toEqual(["diagnose"]);
+    expect(local.data[COACH_HIDDEN_KEY]).toBeUndefined();
+    // 새 방문: 탭 저장소가 비면 다시 묻는다
+    expect(shouldOfferCoach("diagnose", local, memory())).toBe(true);
+    expect(() => postponeCoach("diagnose", null)).not.toThrow();
   });
 
   it("같은 화면을 두 번 숨겨도 한 번만 남긴다", () => {
