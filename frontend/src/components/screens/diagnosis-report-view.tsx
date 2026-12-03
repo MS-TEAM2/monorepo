@@ -508,8 +508,8 @@ function LossSection({
         <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
         <p className="text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
       </div>
-      {/* 휴대폰 폭은 문구 아래에 금액을 둬서 둘 다 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝 */}
-      <div className="flex flex-col gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 sm:flex-row sm:items-baseline sm:justify-between">
+      {/* 휴대폰 폭은 문구 아래에 금액을 가운데로 크게 둔다. 넓은 화면은 한 줄 양 끝 */}
+      <div className="flex flex-col items-center gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 text-center sm:flex-row sm:items-baseline sm:justify-between sm:text-left">
         <span className="text-sm whitespace-nowrap text-destructive-700">
           {Math.max(1, Number(formState.exitMonth) || 12)}개월 차에 그만두면
         </span>
@@ -517,7 +517,8 @@ function LossSection({
           {formatMan(loss.totalConservativeLossKrw)}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 text-sm">
+      {/* 휴대폰 폭은 1열 목록(이름 왼쪽, 금액 오른쪽)이라 칸이 좁아 금액이 줄바꿈되지 않는다. 넓은 화면은 2열 */}
+      <dl className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2 sm:gap-2">
         <LossRow label="권리금+시설비" value={formatMan(loss.sunkInitialKrw)} />
         <LossRow label="누적 영업손실" value={formatMan(loss.cumulativeOperatingLossKrw)} />
         <LossRow label="남은 월세·관리비" value={formatMan(loss.postExitRentBurdenKrw)} />
@@ -628,10 +629,10 @@ function ProfitStat({
 
 function LossRow({ label, value }: { label: string; value: string }) {
   return (
-    // 휴대폰 폭은 항목 이름 아래에 금액을 둬서 칸이 좁아도 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝
-    <div className="flex flex-col gap-0.5 rounded-xl bg-secondary p-2.5 sm:flex-row sm:justify-between sm:gap-2">
-      <dt className="text-xs whitespace-nowrap text-ink-500 sm:text-sm sm:whitespace-normal">{label}</dt>
-      <dd className="font-bold whitespace-nowrap tabular-nums sm:whitespace-normal">{value}</dd>
+    // 한 줄 양 끝에 이름과 금액을 둔다. 금액은 끊지 않고, 칸이 모자라면 이름 쪽이 줄바꿈한다
+    <div className="flex items-baseline justify-between gap-3 rounded-xl bg-secondary px-3 py-2.5">
+      <dt className="min-w-0 text-ink-500 break-keep">{label}</dt>
+      <dd className="shrink-0 font-bold whitespace-nowrap text-foreground tabular-nums">{value}</dd>
     </div>
   );
 }

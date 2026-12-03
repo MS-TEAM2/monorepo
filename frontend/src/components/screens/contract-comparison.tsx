@@ -1,7 +1,5 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
-
 import { Reveal, useCountUp } from "@/components/motion";
 import type { ContractApplication } from "@/lib/api/contracts";
 import { profitRows, termChangeRows } from "@/lib/contract-apply";
@@ -27,21 +25,43 @@ export function ContractComparison({ application }: { application: ContractAppli
             진단 입력과 다른 확인 조건이 없어요.
           </p>
         ) : (
-          <ul className="divide-y divide-border">
-            {changes.map((change) => (
-              <li key={change.key} className="space-y-1 py-3">
-                <p className="text-sm font-bold text-foreground">{change.label}</p>
-                <p className="text-right text-sm break-words tabular-nums">
-                  <span className="sr-only">진단 입력 </span>
-                  <span className="text-ink-400">{change.before}</span>
-                  <ArrowRight className="mx-1 inline size-3.5 text-ink-300" aria-hidden="true" />
-                  <span className="sr-only">계약서 </span>
-                  <span className="font-bold text-primary">{change.after}</span>
-                </p>
-                {!change.affectsProfit && <p className="text-right text-xs text-ink-500">손익 계산에는 넣지 않아요</p>}
-              </li>
-            ))}
-          </ul>
+          // 375px 에서도 가로 스크롤 없이 세 칸에 들어가게 열 너비를 고정하고, 긴 값은 칸 안에서 단어 단위로 줄바꿈한다
+          <table className="w-full table-fixed border-collapse text-sm">
+            <colgroup>
+              <col className="w-[30%]" />
+              <col className="w-[32%]" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-ink-500">
+                <th scope="col" className="py-2 pr-2 font-bold">
+                  항목
+                </th>
+                <th scope="col" className="px-2 py-2 font-bold">
+                  내 입력
+                </th>
+                <th scope="col" className="py-2 pl-2 font-bold text-primary">
+                  계약서
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {changes.map((change) => (
+                <tr key={change.key} className="align-top">
+                  <th scope="row" className="py-3 pr-2 text-left font-bold text-foreground break-keep wrap-break-word">
+                    {change.label}
+                    {!change.affectsProfit && (
+                      <span className="mt-0.5 block text-xs font-normal text-ink-500">손익 계산에는 넣지 않아요</span>
+                    )}
+                  </th>
+                  <td className="px-2 py-3 text-ink-500 break-keep wrap-break-word tabular-nums">{change.before}</td>
+                  <td className="py-3 pl-2 font-bold text-primary break-keep wrap-break-word tabular-nums">
+                    {change.after}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 

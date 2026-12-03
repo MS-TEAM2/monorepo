@@ -238,6 +238,13 @@ describe("반영 결과 표시", () => {
     expect(html).toContain('aria-label="1,200만원"');
   });
 
+  it("조건 차이는 항목·내 입력·계약서 세 칸 표로 보여 준다 (SCRUM-308)", () => {
+    const html = render(createElement(ContractComparison, { application: specExample() }));
+
+    expect(html).toContain("<table");
+    expectInOrder(html, [">항목</th>", ">내 입력</th>", ">계약서</th>", "월세", "250만원"]);
+  });
+
   it("다른 조건이 없으면 그렇게 적는다", () => {
     const application = { ...specExample(), term_changes: [] };
 

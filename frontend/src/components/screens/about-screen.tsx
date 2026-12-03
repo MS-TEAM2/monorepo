@@ -2,16 +2,11 @@
 
 import type { ReactNode } from "react";
 
-import { DataStatusList, ModelStatus, useDataStatus } from "@/components/about-data/about-data-view";
 import { AccountSection } from "@/components/about-data/account-section";
 import { DeleteMyData } from "@/components/about-data/delete-my-data";
-import { ErrorNotice } from "@/components/feedback/error-notice";
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
-import { Skeleton } from "@/components/ui/skeleton";
-import { isMockMode } from "@/lib/api/mock";
-import { FORMULAS, LIMITATIONS, PRIVACY_NOTES } from "@/lib/data-status";
+import { FORMULAS, PRIVACY_NOTES, type Formula } from "@/lib/data-status";
 
 function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -34,63 +29,63 @@ function BulletList({ items }: { items: readonly string[] }) {
   );
 }
 
+/** 계산 방법 한 묶음. 항목 이름 아래에 식을 두고, 식은 더하는 조각 단위로만 줄을 바꾼다 */
+export function FormulaBlock({ formula }: { formula: Formula }) {
+  return (
+    <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
+      <p className="text-sm font-extrabold text-foreground">{formula.title}</p>
+      {formula.items.length > 0 && (
+        <dl className="space-y-3">
+          {formula.items.map((item) => (
+            <div key={item.label} className="space-y-1">
+              <dt className="text-sm font-bold text-ink-700">{item.label}</dt>
+              <dd className="flex flex-wrap gap-x-1.5 gap-y-0.5 text-sm leading-relaxed text-ink-600">
+                <span className="text-ink-400" aria-hidden="true">
+                  =
+                </span>
+                {item.expression.map((part) => (
+                  <span key={part} className="whitespace-nowrap">
+                    {part}
+                  </span>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {formula.notes.length > 0 && (
+        <ul
+          className={
+            formula.items.length > 0
+              ? "space-y-1 border-t border-border pt-3 text-xs leading-relaxed text-ink-500 break-keep"
+              : "space-y-1.5 text-sm leading-relaxed text-ink-600 break-keep"
+          }
+        >
+          {formula.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
- * S11 데이터·한계 (Notion 기획서 S11, specs/data-ingest R5). 화면 시안(SCRUM-191)의 카드에 기능을 붙였다.
+ * S11 자료 기준 안내 (Notion 기획서 S11). 계산 방법과 개인정보 처리를 보여 준다.
  * 로그인 전에도 읽을 수 있고, 로그인하면 로그아웃·내 데이터 모두 삭제·회원 탈퇴가 함께 보인다.
  */
 export function AboutScreen() {
   const { resetAll } = useStartup();
-  const { state, reload } = useDataStatus();
 
   return (
     <PageShell>
       <div className="space-y-5">
-        <div className="bg-white rounded-[24px] border border-border shadow-sm p-5 space-y-4">
-          <span className="text-[13px] font-bold px-2 py-0.5 rounded-full bg-foreground text-white">
-            S11 · 데이터 출처 및 한계
-          </span>
-          <h2 className="text-lg font-extrabold text-foreground">사용 데이터 · 계산식 · 주의사항</h2>
-          {isMockMode() && <SampleDataBadge />}
-          <div aria-live="polite" aria-busy={state.kind === "loading"}>
-            {state.kind === "error" ? (
-              <ErrorNotice kind={state.error} context="수집 상태를 불러오지 못했어요." onRetry={reload} />
-            ) : state.kind === "ready" ? (
-              <DataStatusList status={state.status} />
-            ) : (
-              <div className="space-y-2">
-                {[0, 1, 2].map((key) => (
-                  <Skeleton key={key} className="h-10 rounded-xl" />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <Card id="model-status" title="생존모델 검증 결과">
-          {state.kind === "ready" ? (
-            <ModelStatus model={state.status.model} />
-          ) : (
-            <Skeleton className="h-10 rounded-xl" />
-          )}
-        </Card>
-
         <Card id="formulas" title="계산 방법">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {FORMULAS.map((formula) => (
-              <div key={formula.title} className="p-3 rounded-xl bg-secondary border border-border space-y-1">
-                <p className="text-xs font-bold text-foreground">{formula.title}</p>
-                {formula.lines.map((line) => (
-                  <p key={line} className="text-xs text-ink-500 break-keep">
-                    {line}
-                  </p>
-                ))}
-              </div>
+              <FormulaBlock key={formula.title} formula={formula} />
             ))}
           </div>
-        </Card>
-
-        <Card id="limitations" title="한계">
-          <BulletList items={LIMITATIONS} />
         </Card>
 
         <Card id="privacy" title="개인정보 처리">
