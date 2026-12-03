@@ -5,7 +5,7 @@
  */
 
 import type { ContractDetail } from "@/lib/api/contracts";
-import type { FindingCard } from "@/lib/contract-findings";
+import { articleLabel, type FindingCard } from "@/lib/contract-findings";
 
 export type ContractJudgments = NonNullable<ContractDetail["judgments"]>;
 export type Judgment = ContractJudgments["items"][number];
@@ -44,6 +44,8 @@ export function headlineOf(judgment: Pick<Judgment, "rule_id">): string {
 /** 확인이 필요한 특약 카드. 질문 복사가 쓰는 `FindingCard` 형식을 그대로 따른다 */
 export type JudgmentCard = FindingCard & {
   verdict: Exclude<JudgmentVerdict, "ok">;
+  /** 원문에서 문제가 되는 구절. 원문 안에 그대로 있을 때만 값이 있다 */
+  phrase: string | null;
   laws: readonly JudgmentLaw[];
 };
 
@@ -83,6 +85,7 @@ export function judgmentView(judgments: ContractJudgments): JudgmentView {
       suggestion: null,
       law: null,
       verdict: item.verdict === "caution" ? "caution" : "check",
+      phrase: usablePhrase(item.evidence_text, item.phrase),
       laws: item.laws,
     })),
     okItems: judgments.items
@@ -90,4 +93,34 @@ export function judgmentView(judgments: ContractJudgments): JudgmentView {
       .map((item) => ({ id: item.id, pageNo: item.page_no, evidence: item.evidence_text })),
     counts,
   };
+}
+
+/** 서버가 준 구절을 원문에서 찾을 수 있을 때만 쓴다. 찾지 못하면 강조하지 않고 원문 전체를 보여 준다 */
+function usablePhrase(evidence: string, phrase: string | null): string | null {
+  const text = phrase?.trim() ?? "";
+  return text !== "" && evidence.includes(text) ? text : null;
+}
+
+/** 원문을 구절 앞·구절·구절 뒤로 나눈다. 구절이 없거나 원문에 없으면 null */
+export function splitEvidence(
+  evidence: string,
+  phrase: string | null,
+): { before: string; match: string; after: string } | null {
+  const text = usablePhrase(evidence, phrase);
+  if (text === null) return null;
+  const index = evidence.indexOf(text);
+  return { before: evidence.slice(0, index), match: text, after: evidence.slice(index + text.length) };
+}
+
+/** "법은 이렇게 정해요"에 보여 줄 쉬운 설명. 설명이 있는 조문만, 같은 설명은 한 번만 */
+export function plainLaws(laws: readonly JudgmentLaw[]): { text: string; source: string }[] {
+  const seen = new Set<string>();
+  const result: { text: string; source: string }[] = [];
+  for (const law of laws) {
+    const text = law.plain?.trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    result.push({ text, source: `${law.law_name} ${articleLabel(law.article_no)}` });
+  }
+  return result;
 }

@@ -11,6 +11,8 @@ import { isMockMode } from "@/lib/api/mock";
 import { articleLabel, lawSourceHref } from "@/lib/contract-findings";
 import {
   judgmentView,
+  plainLaws,
+  splitEvidence,
   VERDICT_LABELS,
   type ContractJudgments,
   type JudgmentCard,
@@ -104,9 +106,10 @@ function JudgmentCardItem({ card, delay }: { card: JudgmentCard; delay: number }
       <div>
         <p className="text-xs font-bold text-ink-400">내 계약서에는</p>
         <p className="mt-1 rounded-xl bg-secondary px-3 py-2 text-sm break-words whitespace-pre-line text-ink-600">
-          “{card.evidence}”
+          “<EvidenceText evidence={card.evidence} phrase={card.phrase} />”
         </p>
       </div>
+      <PlainLaws laws={card.laws} />
       {card.reason && (
         <div>
           <p className="text-xs font-bold text-ink-400">왜 중요해요?</p>
@@ -118,6 +121,40 @@ function JudgmentCardItem({ card, delay }: { card: JudgmentCard; delay: number }
         <MoreDetails checkPoints={card.checkPoints} laws={card.laws} />
       )}
     </Reveal>
+  );
+}
+
+/** 원문. 문제가 되는 구절을 찾았으면 그 부분만 강조한다. 강조는 굵기와 밑줄로도 알려 색만으로 구분하지 않는다 */
+function EvidenceText({ evidence, phrase }: { evidence: string; phrase: string | null }) {
+  const parts = splitEvidence(evidence, phrase);
+  if (parts === null) return <>{evidence}</>;
+  return (
+    <>
+      {parts.before}
+      <mark className="rounded bg-warning-soft px-0.5 font-bold text-foreground underline decoration-warning-700 underline-offset-2">
+        {parts.match}
+      </mark>
+      {parts.after}
+    </>
+  );
+}
+
+/** "법은 이렇게 정해요". 팀이 미리 쓴 쉬운 설명이 있는 근거 조문만 보여 준다 */
+function PlainLaws({ laws }: { laws: readonly JudgmentLaw[] }) {
+  const items = plainLaws(laws);
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className="text-xs font-bold text-ink-400">법은 이렇게 정해요</p>
+      <ul className="space-y-1">
+        {items.slice(0, 2).map((item) => (
+          <li key={item.text} className="text-sm text-foreground">
+            {item.text}
+            <span className="block text-xs text-ink-500">{item.source}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

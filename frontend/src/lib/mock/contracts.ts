@@ -163,7 +163,15 @@ function sampleLawCheck(): NonNullable<ContractDetail["law_check"]> {
 /** A16 `judgments` 예시. 주의 하나, 확인 필요 하나, 괜찮음 둘 (SCRUM-268) */
 function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
   const [first] = sampleFindings();
-  const empty = { rule_id: null, severity: null, reason: "", check_points: [], question: "", laws: [] };
+  const empty = {
+    phrase: null,
+    rule_id: null,
+    severity: null,
+    reason: "",
+    check_points: [],
+    question: "",
+    laws: [],
+  };
   return {
     status: "ok",
     items: [
@@ -172,24 +180,42 @@ function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
         page_no: first?.page_no ?? 1,
         evidence_text: first?.evidence_text ?? "임차인은 계약 종료 시 권리금을 주장하지 않는다.",
         verdict: "caution",
+        phrase: "권리금을 주장하지 않는다",
         rule_id: "R05",
         severity: "high",
         reason: "나갈 때 권리금을 회수하기 어려울 수 있습니다.",
         check_points: ["권리금 포기·주선 금지 문구가 있는지", "신규 임차인 주선 절차와 거절할 수 있는 사유"],
         question: "계약이 끝날 때 신규 임차인을 주선해 권리금을 받을 수 있나요?",
-        laws: [{ ...SANGIM, article_no: "10의4", title: "권리금 회수기회 보호 등" }],
+        laws: [
+          {
+            ...SANGIM,
+            article_no: "10의4",
+            title: "권리금 회수기회 보호 등",
+            plain:
+              "임차인이 새 임차인을 데려오면 임대인은 정당한 사유 없이 거절하거나 권리금 받는 것을 방해할 수 없어요",
+          },
+        ],
       },
       {
         id: "00000000-0000-4000-8000-0000000000b2",
         page_no: 2,
         evidence_text: "임대인은 사전 통지 없이 점포의 시설 사용 방법을 바꿀 수 있다.",
         verdict: "check",
+        phrase: "사전 통지 없이",
         rule_id: null,
         severity: null,
         reason: "상가건물 임대차보호법 제10조보다 임차인에게 불리할 수 있어 확인이 필요합니다.",
         check_points: ["함께 표시한 조문과 이 특약의 차이", "임차인에게 불리하게 바뀌는 부분"],
         question: "이 특약은 법에서 정한 것보다 임차인에게 불리한 부분이 있나요?",
-        laws: [{ ...SANGIM, article_no: "10", title: "계약갱신 요구 등" }],
+        laws: [
+          {
+            ...SANGIM,
+            article_no: "10",
+            title: "계약갱신 요구 등",
+            plain:
+              "임차인이 갱신을 요구하면 임대인은 정당한 사유 없이 거절할 수 없고 첫 계약부터 10년까지 요구할 수 있어요",
+          },
+        ],
       },
       {
         id: "00000000-0000-4000-8000-0000000000b3",

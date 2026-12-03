@@ -954,6 +954,11 @@ export interface components {
              */
             verdict: "ok" | "check" | "caution";
             /**
+             * Phrase
+             * @description 줄에서 문제가 되는 구절. 줄에 그대로 있는 글이며 알 수 없으면 null
+             */
+            phrase: string | null;
+            /**
              * Rule Id
              * @description R01–R08이 찾은 줄만 값이 있고 나머지는 null
              */
@@ -1002,6 +1007,11 @@ export interface components {
             effective_on: string;
             /** Source Url */
             source_url: string;
+            /**
+             * Plain
+             * @description 팀이 미리 쓴 쉬운 설명. 없으면 null
+             */
+            plain: string | null;
         };
         /**
          * ContractJudgments

@@ -62,6 +62,9 @@ Verdict = Literal["ok", "check", "caution"]
 STATUS_OK = "ok"
 STATUS_FAILED = "failed"
 SCOPE_PATH = HERE / "law_scope.csv"
+PLAIN_PATH = HERE / "law_plain.csv"
+# 핵심 구절의 길이 범위. 한 줄 전체나 한두 글자는 구절로 쓰지 않는다
+MIN_PHRASE_CHARS, MAX_PHRASE_CHARS = 2, 120
 
 # law-topics.md 의 주제표. 규칙마다 판정 근거로 쓸 수 있는 주제. T01 은 모든 규칙에 쓴다
 RULE_TOPICS: dict[str, tuple[str, ...]] = {
@@ -107,8 +110,11 @@ SYSTEM_PROMPT = """너는 상가 임대차계약서의 특약이 임차인에게
 - 조문에 붙은 "주의:" 는 적용 범위다. 주의에 어긋나게 인용하지 않는다.
 - type 은 다음 중 하나다: stricter_than_law(법보다 불리함), unclear_scope(조건·범위가 불분명),
   added_burden(임차인 부담이 늚).
+- phrase 는 그 줄에서 문제가 되는 부분을 줄에 적힌 글 그대로 옮긴 짧은 구절이다. 고치거나
+  요약하지 않는다. 알 수 없으면 null 이다.
 설명은 쓰지 않는다. JSON 하나만 답한다. 형식:
-{"items": [{"page": <쪽>, "line": <줄>, "type": "<유형>", "laws": ["<조문 번호>"]}]}
+{"items": [{"page": <쪽>, "line": <줄>, "type": "<유형>", "phrase": "<구절 또는 null>",
+  "laws": ["<조문 번호>"]}]}
 해당하는 줄이 없으면 items 를 빈 배열로 둔다."""
 
 
@@ -122,6 +128,8 @@ class LineJudgment:
     verdict: Literal["ok", "check"]
     reason_type: str | None
     laws: tuple[LawCitation, ...]
+    # 줄 안에서 문제가 되는 구절. 줄에 그대로 있는 글만 담고 아니면 None
+    phrase: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,18 @@ class ClauseJudging:
 
 
 @dataclass(frozen=True)
+class JudgmentLaw:
+    """판정의 근거 조문. `plain` 은 팀이 미리 쓴 쉬운 설명이고 없으면 None 이다."""
+
+    law_name: str
+    article_no: str
+    title: str
+    effective_date: str
+    source_url: str
+    plain: str | None = None
+
+
+@dataclass(frozen=True)
 class Judgment:
     """특약 한 줄의 최종 판정. A16 `findings` 를 대신할 형식이다."""
 
@@ -149,7 +169,8 @@ class Judgment:
     reason: str
     check_points: tuple[str, ...]
     question: str
-    laws: tuple[LawCitation, ...]
+    laws: tuple[JudgmentLaw, ...]
+    phrase: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +192,29 @@ def _scope() -> dict[str, frozenset[tuple[str, str]]]:
                     (row["law_name"], article_no(row["article"]))
                 )
     return {topic: frozenset(articles) for topic, articles in topics.items()}
+
+
+@cache
+def _plain() -> dict[tuple[str, str], str]:
+    """(법령명, 조문 번호) → 쉬운 설명. law_plain.csv 는 팀이 쓰고 검토하는 자료다."""
+    with PLAIN_PATH.open(encoding="utf-8") as file:
+        return {
+            (row["law_name"], article_no(row["article"])): row["plain"].strip()
+            for row in csv.DictReader(file)
+            if row["plain"].strip()
+        }
+
+
+def with_plain(law: LawCitation) -> JudgmentLaw:
+    """검색 조문에 쉬운 설명을 붙인다. 설명이 없는 조문은 None 이다."""
+    return JudgmentLaw(
+        law.law_name,
+        law.article_no,
+        law.title,
+        law.effective_date,
+        law.source_url,
+        _plain().get((law.law_name, law.article_no)),
+    )
 
 
 def in_rule_scope(rule_id: str, law: LawCitation) -> bool:
@@ -259,7 +303,7 @@ async def _judge(
             line = _check_item(item, judged, allowed)
             if line is None:
                 continue
-            page, number, reason_type, cited = line
+            page, number, reason_type, cited, phrase = line
             judged[(page, number)] = LineJudgment(
                 page,
                 number,
@@ -267,6 +311,7 @@ async def _judge(
                 "check",
                 reason_type,
                 tuple(_citation(by_ref[ref]) for ref in cited[:MAX_CITATIONS]),
+                phrase,
             )
     checked = sum(item.verdict == "check" for item in judged.values())
     logger.info("특약 판정 완료 lines=%d check=%d articles=%d", len(judged), checked, len(articles))
@@ -281,7 +326,7 @@ def _check_item(
     item: Any,
     judged: dict[tuple[int, int], LineJudgment],
     allowed: dict[tuple[int, int], set[str]],
-) -> tuple[int, int, str, list[str]] | None:
+) -> tuple[int, int, str, list[str], str | None] | None:
     if not isinstance(item, dict):
         return None
     page, line, reason_type, cited = (item.get(k) for k in ("page", "line", "type", "laws"))
@@ -290,7 +335,25 @@ def _check_item(
     if reason_type not in REASON_TYPES or not isinstance(cited, list):
         return None
     valid = [r for r in dict.fromkeys(cited) if isinstance(r, str) and r in allowed[(page, line)]]
-    return (page, line, reason_type, valid) if valid else None
+    if not valid:
+        return None
+    return (
+        page,
+        line,
+        reason_type,
+        valid,
+        _phrase(item.get("phrase"), judged[(page, line)].evidence_text),
+    )
+
+
+def _phrase(value: Any, text: str) -> str | None:
+    """LLM 이 고른 구절. 줄에 그대로 있고 줄 전체가 아닌 짧은 글만 인정한다."""
+    if not isinstance(value, str):
+        return None
+    phrase = value.strip()
+    if not MIN_PHRASE_CHARS <= len(phrase) <= MAX_PHRASE_CHARS:
+        return None
+    return phrase if phrase in text and phrase != text.strip() else None
 
 
 def _parse(answer: str) -> list[Any]:
@@ -329,6 +392,7 @@ def _from_rule(found: list[Finding], line: LineJudgment | None, judging: ClauseJ
     laws = tuple(dict.fromkeys(law for law in pool if in_rule_scope(top.rule_id, law)))[
         :MAX_CITATIONS
     ]
+    phrase = line.phrase if line and line.phrase and line.phrase in top.evidence_text else None
     return Judgment(
         top.page_no,
         top.line_no,
@@ -339,7 +403,8 @@ def _from_rule(found: list[Finding], line: LineJudgment | None, judging: ClauseJ
         top.reason,
         top.check_points,
         top.question,
-        laws,
+        tuple(with_plain(law) for law in laws),
+        phrase,
     )
 
 
@@ -355,5 +420,5 @@ def _from_llm(line: LineJudgment) -> Judgment:
     reason = template.format(law=f"{first.law_name} 제{first.article_no}조")
     return Judgment(
         line.page_no, line.line_no, line.evidence_text, "check", None, None,
-        reason, check_points, question, line.laws,
+        reason, check_points, question, tuple(with_plain(law) for law in line.laws), line.phrase,
     )  # fmt: skip

@@ -2,21 +2,26 @@
 """특약별 법령 근거 판정 시험 (SCRUM-268). 가짜 클라이언트와 가상 문장·조문만 쓴다."""
 
 import asyncio
+import csv
 import json
 
 import pytest
 
 from ai_core.contract.clause_judge import (
+    PLAIN_PATH,
     REASON_TYPES,
     RULE_TOPICS,
+    SCOPE_PATH,
     ClauseJudging,
     LineJudgment,
     in_rule_scope,
     judge_clauses,
     judged_clauses,
     merge_judgments,
+    with_plain,
 )
 from ai_core.contract.extract_fake import FakeLlmClient
+from ai_core.contract.law_export import article_no
 from ai_core.contract.law_review import LawCitation, LawServices
 from ai_core.contract.law_search import LawArticle, LawHit
 from ai_core.contract.law_search_fake import FakeEmbedder, FakeLawSearcher
@@ -212,3 +217,75 @@ def test_check_keeps_only_in_scope_laws():
     [judgment] = [j for j in merge_judgments([], judging).items if j.verdict == "check"]
 
     assert [law.article_no for law in judgment.laws] == ["10의4"]
+
+
+# --- 핵심 구절 지목과 조문별 쉬운 설명 (SCRUM-268) ---
+
+LINE5 = LINES[4]
+
+
+def phrase_of(value):
+    answer = [pick(5, ["A1"], "stricter_than_law") | {"phrase": value}]
+    judging = run(judge_clauses(CONTRACT, services(answer)))
+    return next(i for i in judging.items if i.line_no == 5).phrase
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("동의 없이", "동의 없이"),  # 줄에 그대로 있는 구절
+        ("  간판을 바꿀 수  ", "간판을 바꿀 수"),  # 앞뒤 공백은 지운다
+        ("동의없이", None),  # 줄에 없는 글(띄어쓰기를 바꾼 요약)
+        (LINES[4], None),  # 줄 전체는 구절이 아니다
+        ("임", None),  # 너무 짧다
+        ("가" * 121, None),  # 너무 길다
+        (None, None),
+        (123, None),
+    ],
+)
+def test_phrase_must_be_a_short_text_that_is_in_the_line(value, expected):
+    assert phrase_of(value) == expected
+
+
+def test_phrase_is_kept_on_llm_check_and_rule_lines_but_only_when_in_the_line():
+    answer = [
+        pick(5, ["A1"], "stricter_than_law") | {"phrase": "동의 없이"},
+        pick(4, ["A1"], "unclear_scope") | {"phrase": "권리금을"},
+    ]
+    judging = run(judge_clauses(CONTRACT, services(answer)))
+
+    merged = merge_judgments([finding("R05", 4)], judging)
+
+    by_line = {j.line_no: j for j in merged.items}
+    assert by_line[5].phrase == "동의 없이"
+    # 4번 줄에서 구절을 지목했지만 그 줄에 없는 글이라 버린다
+    assert by_line[4].phrase is None or by_line[4].phrase in by_line[4].evidence_text
+
+
+def test_law_gets_plain_explanation_only_when_the_team_wrote_one():
+    known = with_plain(citation(RIGHTS))
+    unknown = with_plain(LawCitation("민법", "999", "", "d", "u"))
+
+    assert known.plain and "권리금" in known.plain
+    assert (known.law_name, known.article_no) == (LAW, "10의4")
+    assert unknown.plain is None
+
+
+def test_plain_explanations_are_in_rule_scope_short_and_not_conclusive():
+    with PLAIN_PATH.open(encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    scope = {
+        (row["law_name"], article_no(row["article"]))
+        for row in csv.DictReader(SCOPE_PATH.open(encoding="utf-8"))
+    }
+    keys = [(row["law_name"], article_no(row["article"])) for row in rows]
+
+    assert rows and len(keys) == len(set(keys))  # 중복이 없다
+    assert set(keys) <= scope  # 규칙 주제 조문 목록(law_scope.csv)에 있는 조문만 쓴다
+    for row in rows:
+        plain = row["plain"]
+        assert 10 <= len(plain) <= 90, plain
+        assert plain.endswith("요") or plain.endswith("해요"), plain
+        for word in ("위법", "불법", "무효", "반드시 무효", "처벌"):  # 단정하지 않는다 (R9)
+            assert word not in plain
+        assert row["status"].startswith("초안")  # 법률 검토 전 자료임을 표시한다

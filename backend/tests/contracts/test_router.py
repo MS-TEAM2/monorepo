@@ -547,6 +547,7 @@ JUDGMENT_LAW = {
     "title": "예시 제목",
     "effective_on": "2026-05-12",
     "source_url": "https://law.example.test/10-4",
+    "plain": "임대인은 정당한 사유 없이 새 임차인과의 계약을 거절할 수 없어요",
 }
 JUDGMENTS_EXAMPLE = {
     "status": "ok",
@@ -556,6 +557,7 @@ JUDGMENTS_EXAMPLE = {
             "page_no": 2,
             "evidence_text": "임차인은 권리금을 주장하지 않는다",
             "verdict": "caution",
+            "phrase": "권리금을 주장하지 않는다",
             "rule_id": "R05",
             "severity": "high",
             "reason": "나갈 때 권리금을 회수하기 어려울 수 있습니다.",
@@ -568,6 +570,7 @@ JUDGMENTS_EXAMPLE = {
             "page_no": 2,
             "evidence_text": "갑은 신규 임차인과의 계약을 정당한 사유 없이 거절하지 않는다",
             "verdict": "ok",
+            "phrase": None,
             "rule_id": None,
             "severity": None,
             "reason": "",

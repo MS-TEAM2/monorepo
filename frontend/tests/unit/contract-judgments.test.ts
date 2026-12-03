@@ -7,6 +7,8 @@ import {
   GENERIC_HEADLINE,
   headlineOf,
   judgmentView,
+  plainLaws,
+  splitEvidence,
   RULE_HEADLINES,
   VERDICT_LABELS,
   type ContractJudgments,
@@ -22,12 +24,14 @@ const law = {
   title: "시험 제목",
   effective_on: "2026-01-01",
   source_url: "https://example.test/law",
+  plain: "시험 쉬운 설명",
 };
 const item = (patch: Partial<Judgment> = {}): Judgment => ({
   id: "j1",
   page_no: 2,
   evidence_text: "시험 원문",
   verdict: "check",
+  phrase: null,
   rule_id: null,
   severity: null,
   reason: "시험 이유",
@@ -156,5 +160,70 @@ describe("ContractJudgmentsSection", () => {
 
     expect(markup).toContain("특약 검토 결과");
     expect(markup.match(/법률 자문이 아닌 검토 보조예요/g)).toHaveLength(1);
+  });
+});
+
+describe("핵심 구절 강조", () => {
+  it("원문 안에 그대로 있는 구절만 쓰고 앞·구절·뒤로 나눈다", () => {
+    expect(splitEvidence("임차인은 동의 없이 바꿀 수 없다", "동의 없이")).toEqual({
+      before: "임차인은 ",
+      match: "동의 없이",
+      after: " 바꿀 수 없다",
+    });
+  });
+
+  it("구절이 없거나 원문에 없으면 강조하지 않는다", () => {
+    expect(splitEvidence("임차인은 동의 없이 바꿀 수 없다", null)).toBeNull();
+    expect(splitEvidence("임차인은 동의 없이 바꿀 수 없다", "")).toBeNull();
+    expect(splitEvidence("임차인은 동의 없이 바꿀 수 없다", "동의없이")).toBeNull();
+  });
+
+  it("카드는 원문에서 찾을 수 없는 구절을 가져오지 않는다", () => {
+    const [found, missing] = judgmentView(
+      judgments([
+        item({ id: "a", evidence_text: "임차인은 동의 없이 바꿀 수 없다", phrase: "동의 없이" }),
+        item({ id: "b", evidence_text: "임차인은 동의 없이 바꿀 수 없다", phrase: "다른 글" }),
+      ]),
+    ).cards;
+
+    expect(found?.phrase).toBe("동의 없이");
+    expect(missing?.phrase).toBeNull();
+  });
+
+  it("화면은 구절을 굵기와 밑줄이 있는 표시로 감싸고 구절이 없으면 원문 그대로 둔다", () => {
+    const withPhrase = html(
+      judgments([item({ evidence_text: "임차인은 동의 없이 바꿀 수 없다", phrase: "동의 없이" })]),
+    );
+    const without = html(judgments([item({ evidence_text: "임차인은 동의 없이 바꿀 수 없다" })]));
+
+    expect(withPhrase).toMatch(/<mark[^>]*font-bold[^>]*underline[^>]*>동의 없이<\/mark>/);
+    expect(without).not.toContain("<mark");
+    expect(without).toContain("임차인은 동의 없이 바꿀 수 없다");
+  });
+});
+
+describe("법은 이렇게 정해요", () => {
+  it("쉬운 설명이 있는 조문만 모으고 같은 설명은 한 번만 보여 준다", () => {
+    const rows = plainLaws([
+      law,
+      { ...law, article_no: "10" },
+      { ...law, article_no: "11", plain: null },
+      { ...law, article_no: "12", plain: "다른 설명" },
+    ]);
+
+    expect(rows).toEqual([
+      { text: "시험 쉬운 설명", source: "시험법 제10조의4" },
+      { text: "다른 설명", source: "시험법 제12조" },
+    ]);
+  });
+
+  it("카드에 쉬운 설명이 있으면 원문 다음에 보여 주고 없으면 줄을 만들지 않는다", () => {
+    const withPlain = html(judgments([item({ laws: [law] })]));
+    const withoutPlain = html(judgments([item({ laws: [{ ...law, plain: null }] })]));
+
+    expect(withPlain).toContain("법은 이렇게 정해요");
+    expect(withPlain.indexOf("내 계약서에는")).toBeLessThan(withPlain.indexOf("법은 이렇게 정해요"));
+    expect(withPlain.indexOf("법은 이렇게 정해요")).toBeLessThan(withPlain.indexOf("왜 중요해요?"));
+    expect(withoutPlain).not.toContain("법은 이렇게 정해요");
   });
 });

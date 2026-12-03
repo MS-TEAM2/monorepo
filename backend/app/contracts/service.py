@@ -855,9 +855,15 @@ def _judgments(contract: models.Contract) -> ContractJudgments | None:
     saved = contract.judgments
     if saved is None:
         return None
+    # 구절·쉬운 설명을 담기 전에 저장한 판정에는 이 키가 없다.
     return ContractJudgments(
         status=saved["status"],
-        items=[ContractJudgment(**item) for item in saved["items"]],
+        items=[
+            ContractJudgment(
+                **{"phrase": None, **item, "laws": [{"plain": None, **law} for law in item["laws"]]}
+            )
+            for item in saved["items"]
+        ],
     )
 
 
@@ -1459,6 +1465,7 @@ def _judgments_json(judgments: Judgments | None) -> dict[str, Any] | None:
                 "line_no": item.line_no,
                 "evidence_text": item.evidence_text,
                 "verdict": item.verdict,
+                "phrase": item.phrase,
                 "rule_id": item.rule_id,
                 "severity": item.severity,
                 "reason": item.reason,
@@ -1471,6 +1478,7 @@ def _judgments_json(judgments: Judgments | None) -> dict[str, Any] | None:
                         "title": law.title,
                         "effective_on": law.effective_date,
                         "source_url": law.source_url,
+                        "plain": law.plain,
                     }
                     for law in item.laws
                 ],

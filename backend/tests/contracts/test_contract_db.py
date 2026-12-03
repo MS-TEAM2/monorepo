@@ -1733,6 +1733,9 @@ def test_judgments_save_rule_and_law_judgments(database_url, tmp_path, caplog):
     check = by_line[LAW_LINES[3]]
     assert [law.article_no for law in check.laws] == ["10", "19의2"]
     assert check.laws[0].effective_on.isoformat() == "2025-01-01"
+    # 규칙 주제 조문의 쉬운 설명은 팀이 쓴 자료에서 붙는다(10조: 계약갱신 요구)
+    assert check.laws[0].plain and "갱신" in check.laws[0].plain
+    assert check.phrase is None  # 이 시험의 가짜 LLM 은 구절을 고르지 않았다
     assert check.reason.startswith("상가건물 임대차보호법 제10조보다")
     ok = by_line[LAW_LINES[4]]
     assert (ok.reason, ok.check_points, ok.question, ok.laws) == ("", [], "", [])

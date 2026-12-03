@@ -158,6 +158,7 @@ class ContractJudgmentLaw(BaseModel):
     title: str
     effective_on: date
     source_url: str
+    plain: str | None = Field(description="팀이 미리 쓴 쉬운 설명. 없으면 null")
 
 
 class ContractJudgment(BaseModel):
@@ -168,6 +169,9 @@ class ContractJudgment(BaseModel):
     evidence_text: str = Field(description="마스킹한 원문")
     verdict: JudgmentVerdict = Field(
         description="ok(괜찮음)는 위험 신호를 찾지 못했다는 뜻이며 문제가 없다는 보증이 아니다"
+    )
+    phrase: str | None = Field(
+        description="줄에서 문제가 되는 구절. 줄에 그대로 있는 글이며 알 수 없으면 null"
     )
     rule_id: str | None = Field(description="R01–R08이 찾은 줄만 값이 있고 나머지는 null")
     severity: Literal["high", "medium", "low"] | None = Field(description="rule_id가 있을 때만")
