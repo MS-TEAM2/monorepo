@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { PressRing } from "@/components/screens/press-ring";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
-import { ZOOM_FOR_RADIUS } from "@/components/explore/naver-explore-map";
 import { APP_MODE_ATTRIBUTE } from "@/lib/app-mode";
 import { PIN_PATH } from "@/lib/pin-cursor";
 import {
@@ -26,6 +25,7 @@ import {
   cssToken,
   loadNaverMaps,
   onNaverAuthFailure,
+  ZOOM_FOR_RADIUS,
   type NaverMapsNS,
   type NCircle,
   type NLatLng,

@@ -1,16 +1,17 @@
 "use client";
 
-import { ContractScan } from "@/components/illustrations";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
+import { LoadingDots, Mascot } from "@/components/mascot";
 import { ContractDeleteButton } from "@/components/screens/contract-delete";
 import { ContractAction, ContractFrame, ContractNotice } from "@/components/screens/contract-frame";
 import { ProgressSteps } from "@/components/screens/diagnosis-progress";
 import type { ContractDetail } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
 import {
+  ANALYSIS_STEP_DETAILS,
   ANALYSIS_STEP_LABELS,
   doneSteps,
   failureGuide,
@@ -97,6 +98,8 @@ function AnalysisProgress({
 }) {
   const done = doneSteps(step);
   const notice = poll.notice ? POLL_NOTICES[poll.notice] : null;
+  // 자동 확인이 멈추면 마스코트·점·막대도 멈춰 기다림이 끝났음을 보인다
+  const waiting = !notice?.manual;
   return (
     <>
       {/* 단계 목록 아래에 두면 휴대폰에서 `다시 확인` 버튼이 하단 탭에 가린다 */}
@@ -105,14 +108,19 @@ function AnalysisProgress({
           {notice.manual && <ContractAction onClick={onCheck}>다시 확인</ContractAction>}
         </ContractNotice>
       )}
-      <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-        {/* 자동 확인이 멈추면 훑는 그림도 멈춘 것처럼 보이도록 반복을 끈다 */}
-        <ContractScan loop={!notice?.manual} className="mx-auto max-w-40" />
-        <div role="status">
-          <h2 className="font-extrabold text-foreground">{ANALYSIS_STEP_LABELS[done]} 단계예요</h2>
+      <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
+        {/* 앱을 켤 때의 스플래시와 같은 마스코트 모션. 화면의 반복 움직임은 이것 하나다 */}
+        <div className="flex flex-col items-center gap-3 pt-1">
+          <Mascot mood="thinking" animated={waiting} className="size-24" />
+          {/* 멈추면 점을 그리지 않되, 아래 글이 들썩이지 않도록 같은 높이의 자리는 남긴다 */}
+          {waiting ? <LoadingDots /> : <span className="h-[7px]" aria-hidden="true" />}
         </div>
-        <ProgressSteps steps={ANALYSIS_STEP_LABELS} done={done} />
-        {!notice?.manual && (
+        <div role="status" className="space-y-1 text-center">
+          <h2 className="font-extrabold text-foreground">{ANALYSIS_STEP_LABELS[done]} 단계예요</h2>
+          <p className="text-sm text-ink-600">{ANALYSIS_STEP_DETAILS[done]}</p>
+        </div>
+        <ProgressSteps steps={ANALYSIS_STEP_LABELS} done={done} live={waiting} />
+        {waiting && (
           <p className="text-sm text-ink-500">
             {poll.slow
               ? "평소보다 오래 걸리고 있어요. 이 화면을 열어 두면 계속 확인해요."

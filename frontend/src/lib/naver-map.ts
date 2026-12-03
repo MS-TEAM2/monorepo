@@ -1,8 +1,13 @@
+import type { RadiusM } from "@/lib/mock/startup/types";
+
 /**
  * 네이버지도 JS v3 로더와 이 앱이 쓰는 최소 타입.
  * Client ID 는 브라우저에 노출되는 값이라 NEXT_PUBLIC_NAVER_MAP_CLIENT_ID 로 받고, NCP 콘솔에 웹 서비스 URL 을 등록해 제한한다.
  * Client Secret 은 웹에 두지 않는다. 타입 패키지는 새 의존성이라 쓰지 않고 필요한 것만 적었다.
  */
+
+/** 반경 원이 화면에 들어오는 확대 단계 */
+export const ZOOM_FOR_RADIUS: Record<RadiusM, number> = { 150: 17, 300: 16, 500: 15, 1000: 14 };
 
 export type NLatLng = { lat(): number; lng(): number };
 export type NPoint = { x: number; y: number };

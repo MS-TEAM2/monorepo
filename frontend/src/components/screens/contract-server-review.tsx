@@ -1,12 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
-import { alertAt, notify } from "@/components/feedback/toast";
+import { notify } from "@/components/feedback/toast";
 import {
-  CONTRACT_ACTION_CLASS,
   ContractAction,
   ContractFrame,
   ContractNotice,
@@ -16,7 +14,7 @@ import {
 import { ContractDeletedView } from "@/components/screens/contract-delete";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
-import { ContractTermsForm, termCardElement } from "@/components/screens/contract-terms-form";
+import { ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
 import { updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
@@ -24,6 +22,7 @@ import { isMockMode } from "@/lib/api/mock";
 import { ANALYSIS_DELETED_FRAME, type ContractDeleted } from "@/lib/contract-delete";
 import { saveFailure, type FailureMessage, type LoadFailure } from "@/lib/contract-failure";
 import { buildTermsRequest, diagnosisHeadline, fieldsFromTerms } from "@/lib/contract-terms";
+import type { ContractField } from "@/lib/mock/startup/types";
 import { contractResultHref } from "@/lib/routes";
 
 type ReviewActions = {
@@ -138,17 +137,15 @@ export function ContractServerTerms({
   const [error, setError] = useState<FailureMessage | string | null>(null);
   const diagnosis = useContractDiagnosis(detail.diagnosis_id);
 
-  const save = async () => {
-    const { body, error: invalid, field } = buildTermsRequest(fields);
-    if (!body) {
-      // 빠진 확인은 토스트로 알리고 그 칸으로 데려간다
-      alertAt(termCardElement(field), invalid);
-      return;
-    }
+  /** 폼이 검사와 확인 팝업을 마친 조건을 넘긴다. 값이 있는 항목은 모두 확인한 것으로 저장한다 */
+  const save = async (confirmed: ContractField[]) => {
+    const { body } = buildTermsRequest(confirmed);
+    if (!body) return;
+    setFields(confirmed);
     setSaving(true);
     setError(null);
     try {
-      // 화면의 칸은 그대로 둔다. 응답으로 다시 그리면 체크하지 않고 적어 둔 값이 사라진다
+      // 화면의 칸은 그대로 둔다. 응답으로 다시 그리면 비워 둔 칸의 추출값이 되살아나 저장한 것처럼 보인다
       const updated = await updateContractTerms(detail.id, body);
       setStatus(updated.status);
       setSaved(true);
@@ -193,15 +190,20 @@ export function ContractServerTerms({
           }
           submitLabel="확인한 조건 저장하기"
           submitting={saving}
-          onSubmit={save}
+          onSubmit={(confirmed) => void save(confirmed)}
+          confirmSave={{ resaving: status === "confirmed" }}
+          // 저장을 마쳤고 그 뒤 고친 값이 없으면 반영 결과(A18)가 다음 할 일이다
+          doneAction={
+            status === "confirmed" && !edited
+              ? {
+                  href: contractResultHref(detail.id),
+                  label: detail.diagnosis_id === null ? "위험 특약 보기" : "계약 반영 결과 보기",
+                }
+              : undefined
+          }
           backLabel="새로 올리기"
           onBack={onUploadNew}
         />
-        {status === "confirmed" && !edited && !saving && (
-          <Link href={contractResultHref(detail.id)} className={CONTRACT_ACTION_CLASS}>
-            {detail.diagnosis_id === null ? "위험 특약 보기" : "계약 반영 결과 보기"}
-          </Link>
-        )}
       </section>
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>
     </ContractFrame>

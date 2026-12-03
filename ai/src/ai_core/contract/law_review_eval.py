@@ -124,6 +124,7 @@ async def run_contract(contract: Contract, llm: LlmClient, laws: LawServices) ->
         detector=_NoPiiDetector(),
         llm=llm,
         laws=laws,
+        legacy_law_check=True,
         on_ocr_start=_ignore,
         on_result_id=_ignore,
         on_deleted=_ignore,

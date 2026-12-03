@@ -186,9 +186,39 @@ const STORE_ICON_SM = STORE_ICON.replace('width="14" height="14"', 'width="12" h
 /** 문 닫은 가게: 상점 지붕 아래 X. 영업 아이콘과 모양부터 다르다 */
 const CLOSED_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l2-5h16l2 5"/><path d="M4 9v11h16V9"/><path d="M9.5 12.5l5 5M14.5 12.5l-5 5"/></svg>`;
 
+/**
+ * 업종별 말풍선 아이콘의 안쪽 도형. 업종을 모르면 상가 아이콘을 쓴다.
+ * 양식·제과점·패스트푸드·호프·치킨·카페는 lucide-react 아이콘 path, 한식·중식·일식·분식은 직접 그린 도형이다
+ */
+const CATEGORY_ICON_BODY: Record<string, string> = {
+  korean: `<path d="M1.500 13h21c0 4.800-4.700 8-10.500 8S1.500 17.800 1.500 13Z"/><path d="M8 23h8"/><path d="M3.40 13.00Q2.51 9.77 5.04 7.71Q6.14 4.55 9.34 4.44Q12.00 2.56 14.66 4.44Q17.86 4.55 18.96 7.71Q21.49 9.77 20.60 13.00"/><path d="M8.500 9.500h.8M12 7.500h.8M15 9.700h.8"/>`,
+  chinese: `<path d="M1.0 17.0L0.7 16.5L0.5 16.0L0.4 15.5L0.4 15.1L0.6 14.6L0.8 14.2L1.2 13.8L1.7 13.4L1.6 12.9L1.5 12.3L1.6 11.8L1.8 11.4L2.1 11.0L2.5 10.7L3.0 10.4L3.6 10.2L3.7 9.7L3.8 9.2L4.1 8.8L4.4 8.4L4.9 8.1L5.4 8.0L5.9 7.9L6.5 7.9L6.8 7.4L7.1 7.0L7.5 6.7L8.0 6.4L8.5 6.3L9.0 6.3L9.6 6.5L10.1 6.7L10.5 6.3L11.0 6.0L11.5 5.8L12.0 5.8L12.5 5.8L13.0 6.0L13.5 6.3L13.9 6.7L14.4 6.5L15.0 6.3L15.5 6.3L16.0 6.4L16.5 6.7L16.9 7.0L17.2 7.4L17.5 7.9L18.1 7.9L18.6 8.0L19.1 8.1L19.6 8.4L19.9 8.8L20.2 9.2L20.3 9.7L20.4 10.2L21.0 10.4L21.5 10.7L21.9 11.0L22.2 11.4L22.4 11.8L22.5 12.3L22.4 12.9L22.3 13.4L22.8 13.8L23.2 14.2L23.4 14.6L23.6 15.1L23.6 15.5L23.5 16.0L23.3 16.5L23.0 17.0C19.70 18.30 15.80 18.90 12 18.90S4.30 18.30 1 17Z"/><path d="M6.50 11.20l1 1.80M12 9v2.20M17.50 11.20l-1 1.80"/>`,
+  japanese: `<path d="M12 2.500c-1.500 0-2.600.9-3.400 2.300L2.300 16.300C1 18.800 2.700 21.500 5.500 21.500h13c2.800 0 4.500-2.700 3.200-5.200L15.400 4.800C14.600 3.400 13.500 2.500 12 2.500Z"/><rect x="8.500" y="13.500" width="7" height="8" fill="currentColor"/>`,
+  western: `<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>`,
+  bakery: `<path d="M10.2 18H4.774a1.5 1.5 0 0 1-1.352-.97 11 11 0 0 1 .132-6.487"/><path d="M18 10.2V4.774a1.5 1.5 0 0 0-.97-1.352 11 11 0 0 0-6.486.132"/><path d="M18 5a4 3 0 0 1 4 3 2 2 0 0 1-2 2 10 10 0 0 0-5.139 1.42"/><path d="M5 18a3 4 0 0 0 3 4 2 2 0 0 0 2-2 10 10 0 0 1 1.42-5.14"/><path d="M8.709 2.554a10 10 0 0 0-6.155 6.155 1.5 1.5 0 0 0 .676 1.626l9.807 5.42a2 2 0 0 0 2.718-2.718l-5.42-9.807a1.5 1.5 0 0 0-1.626-.676"/>`,
+  fastfood: `<path d="M12 16H4a2 2 0 1 1 0-4h16a2 2 0 1 1 0 4h-4.25"/><path d="M5 12a2 2 0 0 1-2-2 9 7 0 0 1 18 0 2 2 0 0 1-2 2"/><path d="M5 16a2 2 0 0 0-2 2 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 2 2 0 0 0-2-2q0 0 0 0"/><path d="m6.67 12 6.13 4.6a2 2 0 0 0 2.8-.4l3.15-4.2"/>`,
+  snack: `<path d="M6 3.5c-2.6 1-2.6 3 0 4c-2.6 1-2.6 3 0 4c-2.6 1-2.6 3 0 4c-2.6 1-2.6 3 0 4"/><path d="M18 3.5c2.6 1 2.6 3 0 4c2.6 1 2.6 3 0 4c2.6 1 2.6 3 0 4c2.6 1 2.6 3 0 4"/><path d="M6 3.5c2 .9 10 .9 12 0M6 7.5c2-.9 10-.9 12 0M6 11.5c2 .9 10 .9 12 0M6 15.5c2-.9 10-.9 12 0M6 19.5c2 .9 10 .9 12 0"/><path d="M12 .8v2.400M12 20.500v2.700"/>`,
+  pub_chicken: `<path d="M17 11h1a3 3 0 0 1 0 6h-1"/><path d="M9 12v6"/><path d="M13 12v6"/><path d="M14 7.5c-1 0-1.44.5-3 .5s-2-.5-3-.5-1.72.5-2.5.5a2.5 2.5 0 0 1 0-5c.78 0 1.57.5 2.5.5S9.44 2 11 2s2 1.5 3 1.5 1.72-.5 2.5-.5a2.5 2.5 0 0 1 0 5c-.78 0-1.5-.5-2.5-.5Z"/><path d="M5 8v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"/>`,
+  cafe: `<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>`,
+};
+
+/** 위아래로 꽉 찬 아이콘은 동그라미 밖으로 튀어나와 보여 여백을 더 둔다 */
+const CATEGORY_ICON_VIEWBOX: Record<string, string> = {
+  western: "-3 -3 30 30",
+};
+
+/** 말풍선 왼쪽 동그라미 안의 업종 아이콘. 모르는 업종이면 기존 상가 아이콘 */
+export function categoryIconSvg(categoryId: string | undefined, size: number, strokeWidth: number): string {
+  const body = categoryId === undefined ? undefined : CATEGORY_ICON_BODY[categoryId];
+  if (body === undefined) {
+    return STORE_ICON.replace('width="14" height="14"', `width="${size}" height="${size}"`);
+  }
+  return `<svg width="${size}" height="${size}" viewBox="${(categoryId && CATEGORY_ICON_VIEWBOX[categoryId]) || "0 0 24 24"}" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" data-category-icon="${categoryId}">${body}</svg>`;
+}
+
 /** 가까이 볼 때의 상호명 말풍선. 꼬리 끝이 매장 위치에 닿는다 */
 export function storeLabelHtml(
-  store: { name: string; categoryLabel: string },
+  store: { name: string; categoryLabel: string; categoryId?: string },
   options: { inside: boolean; selected: boolean; app?: boolean },
 ): string {
   const { inside, selected, app = false } = options;
@@ -202,7 +232,7 @@ export function storeLabelHtml(
         : "bg-white text-ink-500 border-ink-200";
     const icon = selected ? "bg-white text-primary" : inside ? "bg-brand-50 text-brand" : "bg-ink-200/40 text-ink-400";
     const tail = selected ? "border-t-primary" : inside ? "border-t-brand-300" : "border-t-ink-200";
-    return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-0.5 pr-2.5 whitespace-nowrap"><span class="${icon} flex size-5 shrink-0 items-center justify-center rounded-full">${STORE_ICON_SM}</span><span class="max-w-[8rem] truncate text-xs font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[5px] border-t-[6px] border-x-transparent"></div></div>`;
+    return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-0.5 pr-2.5 whitespace-nowrap"><span class="${icon} flex size-5 shrink-0 items-center justify-center rounded-full">${categoryIconSvg(store.categoryId, 17, 2)}</span><span class="max-w-[8rem] truncate text-xs font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[5px] border-t-[6px] border-x-transparent"></div></div>`;
   }
   const box = selected
     ? "bg-primary text-white border-primary"
@@ -215,7 +245,7 @@ export function storeLabelHtml(
       ? "bg-brand-light text-white"
       : "bg-map-store-out text-white";
   const tail = selected ? "border-t-primary" : inside ? "border-t-brand-light" : "border-t-line-strong";
-  return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1.5 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1.5 rounded-xl border-2 py-1 pl-1 pr-2.5 shadow-soft whitespace-nowrap"><span class="${icon} flex size-6 shrink-0 items-center justify-center rounded-full">${STORE_ICON}</span><span class="max-w-[9rem] truncate text-[13px] font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[6px] border-t-[7px] border-x-transparent"></div></div>`;
+  return `<div data-map-marker title="${title}" class="-translate-x-1/2 -translate-y-full pb-1.5 flex flex-col items-center cursor-pointer"><div class="${box} flex items-center gap-1.5 rounded-xl border-2 py-1 pl-1 pr-2.5 shadow-soft whitespace-nowrap"><span class="${icon} flex size-6 shrink-0 items-center justify-center rounded-full">${categoryIconSvg(store.categoryId, 20, 2)}</span><span class="max-w-[9rem] truncate text-[13px] font-bold">${name}</span></div><div class="${tail} -mt-px size-0 border-x-[6px] border-t-[7px] border-x-transparent"></div></div>`;
 }
 
 /**

@@ -147,6 +147,22 @@ export function formatDateInput(raw: string): string {
   return [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)].filter(Boolean).join("-");
 }
 
+/**
+ * 달력에 넘길 날짜. 다 친 올바른 `YYYY-MM-DD`만 그 날의 로컬 자정으로 바꾸고, 아니면 undefined(고른 날 없음)다.
+ * 달력은 기기 시간대의 날짜를 쓰므로 UTC 로 만들면 하루가 밀릴 수 있다
+ */
+export function dateFromInput(input: string): Date | undefined {
+  if (parseDate(input) === null) return undefined;
+  const [year = 0, month = 1, day = 1] = input.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** 달력에서 고른 날짜를 숫자로 친 것과 같은 `YYYY-MM-DD`로 바꾼다 */
+export function inputFromDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /** 시작일부터 `years` 년 계약의 종료일. 시작일이 날짜가 아니면 null */
 export function endDateAfter(start: string, years: number): string | null {
   const from = parseDate(start);
@@ -283,7 +299,7 @@ export function buildTermsRequest(
     return !field || !isConfirmed(field);
   });
   if (missing !== undefined) {
-    return fail("월세와 계약 기간(시작일·종료일)은 값을 채우고 '이 값 확인함'을 체크해 주세요.", missing);
+    return fail("월세와 계약 기간(시작일·종료일)은 값을 채워 주세요.", missing);
   }
   const terms: TermsUpdateRequest["terms"] = [];
   for (const spec of FIELD_SPECS) {
@@ -300,6 +316,18 @@ export function buildTermsRequest(
   const dateOf = (key: string) => fields.find((field) => field.key === key)?.input.trim() ?? "";
   if (dateOf("start") >= dateOf("end")) return fail("계약 종료일은 시작일보다 뒤여야 해요.", "end");
   return { body: { terms, complete: true }, error: null, field: null };
+}
+
+/**
+ * 저장(반영)하기를 눌렀을 때 넘길 조건 (SCRUM-312). 항목마다 체크하지 않고 값이 있는 항목을 모두 확인한 것으로 본다.
+ * A17 이 거절할 값(빈 필수 칸, 틀린 기간 등)이면 넘기지 않고 사유와 고칠 칸을 돌려준다. 화면은 팝업 전에 그 칸으로 데려간다
+ */
+export function termsToSave(
+  fields: readonly ContractField[],
+): { confirmed: ContractField[]; error: null; field: null } | { confirmed: null; error: string; field: string | null } {
+  const confirmed = confirmAllCards(fields);
+  const { error, field } = buildTermsRequest(confirmed);
+  return error === null ? { confirmed, error: null, field: null } : { confirmed: null, error, field };
 }
 
 /**

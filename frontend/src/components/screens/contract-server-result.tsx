@@ -19,6 +19,7 @@ import {
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
 import { ContractFindings } from "@/components/screens/contract-findings";
+import { ContractJudgmentsSection } from "@/components/screens/contract-judgments";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractLoadView } from "@/components/screens/contract-server-review";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
@@ -383,7 +384,7 @@ export function ContractResultContent({
             </button>
           </UnlinkedNotice>
           <ConfirmedTerms terms={detail.terms} />
-          <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
+          <ContractResultFindings detail={detail} />
           {reviewLink("확인한 조건 보기")}
         </>
       )}
@@ -451,7 +452,7 @@ export function ContractResultContent({
             }}
             onSubmit={submit}
           />
-          <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
+          <ContractResultFindings detail={detail} />
           {reviewLink("조건 다시 확인")}
         </>
       )}
@@ -495,5 +496,17 @@ export function ContractResultContent({
         </AlertDialogContent>
       </AlertDialog>
     </ContractFrame>
+  );
+}
+
+/**
+ * 특약 결과. 판정(`judgments`)이 있으면 판정 화면을, 판정 기능 전에 분석한 계약은 옛 결과
+ * (`findings`와 `law_check`)를 그대로 보여 준다 (SCRUM-268).
+ */
+function ContractResultFindings({ detail }: { detail: ContractDetail }) {
+  return detail.judgments ? (
+    <ContractJudgmentsSection judgments={detail.judgments} />
+  ) : (
+    <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
   );
 }

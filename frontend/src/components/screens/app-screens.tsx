@@ -344,13 +344,11 @@ export function ExploreScreen() {
         category={s.category}
         categories={s.categories}
         radiusM={s.radiusM}
-        stores={s.stores}
         pinCenter={s.pinCenter}
         onMovePin={onMapClick}
         // 지도를 길게 누르면 언제든 그 자리를 관심 상권으로 고른다 (specs/area-map R2)
         onLongPress={pickOnMap}
         onReset={resetAll}
-        radiusStats={s.radiusStats}
         layers={layers}
         pinMovable={picking}
         picking={picking}
@@ -729,6 +727,8 @@ export function DiagnosisPreviewScreen() {
   const [form, setForm] = useState(initial.form);
   const preview = useMemo(() => buildDiagnosisPreview(form, rentMan), [form, rentMan]);
   const [inputsOpen, setInputsOpen] = useState(false);
+  // 로그인 없이 열리는 화면이다 (SCRUM-325). 진단 입력(S04)은 로그인해야 쓸 수 있어 버튼이 로그인 창을 띄운다
+  const guest = useSessionStatus() !== "logged_in";
   return (
     <PageShell>
       <div className="mx-auto max-w-xl space-y-4">
@@ -739,6 +739,7 @@ export function DiagnosisPreviewScreen() {
           <Eye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
           <span>
             <b>미리보기 · 예시 결과예요.</b> 진단하면 내가 고른 자리와 입력한 비용으로 이런 결과를 받아요.
+            {guest && " 로그인하면 내 값으로 진단할 수 있어요."}
           </span>
         </div>
         <DiagnosisReportView
@@ -763,8 +764,14 @@ export function DiagnosisPreviewScreen() {
           onClick={() => go("diagnose")}
           className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
         >
-          <ChevronLeft className="size-5" aria-hidden="true" />
-          진단 입력으로 돌아가기
+          {guest ? (
+            "로그인하고 내 값으로 진단하기"
+          ) : (
+            <>
+              <ChevronLeft className="size-5" aria-hidden="true" />
+              진단 입력으로 돌아가기
+            </>
+          )}
         </button>
       </div>
       {/* 예시 결과에 쓴 값이다. 결과 화면에서 바꿔 본 중도 종료 조건이 아니라 처음 예시 값을 보여 준다.

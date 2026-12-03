@@ -16,16 +16,19 @@ import {
   confirmAllCards,
   confirmationProgress,
   contractPeriod,
+  dateFromInput,
   detailSummary,
   diagnosisHeadline,
   endDateAfter,
   formatDateInput,
   fieldsFromTerms,
   formatPeriod,
+  inputFromDate,
   penaltyOverlap,
   penaltySummary,
   periodProblem,
   termCards,
+  termsToSave,
   upgradeContractFields,
   type ContractTerm,
   type TermKey,
@@ -70,6 +73,12 @@ const renderForm = (fields: ContractField[]) =>
       onBack: vi.fn(),
     }),
   ).replaceAll("<!-- -->", "");
+
+/** 화면의 선택 칩(라디오)을 `글자:고름` 으로, 화면 순서대로 */
+const choices = (html: string) =>
+  [...html.matchAll(/<input type="radio"([^>]*)\/>([^<]+)<\/label>/g)].map(
+    ([, attrs, label]) => `${label}:${attrs.includes('checked=""')}`,
+  );
 
 const sent = (fields: ContractField[], key: TermKey) =>
   buildTermsRequest(fields).body?.terms.find((item) => item.term_key === key)?.confirmed_value;
@@ -213,6 +222,52 @@ describe("A17 요청 만들기", () => {
   });
 });
 
+describe("저장 전 검사 (SCRUM-312, 체크 없이 저장)", () => {
+  const withInput = (key: string, input: string) =>
+    createContractFields().map((field) => (field.key === key ? { ...field, input } : field));
+
+  it("체크하지 않아도 값이 있는 항목은 모두 확인값으로, 빈 항목은 null 로 보낸다", () => {
+    const fields = createContractFields().map((field) => ({ ...field, ok: false }));
+    const result = termsToSave(fields);
+
+    expect(result.error).toBeNull();
+    const body = buildTermsRequest(result.confirmed!).body!;
+    const progress = confirmationProgress(result.confirmed!);
+    expect(body.terms.filter((term) => term.confirmed_value !== null)).toHaveLength(
+      // 계약 기간 카드는 A17 의 start_date·end_date 두 항목이다
+      progress.total + 1,
+    );
+    expect(body.terms.filter((term) => term.confirmed_value === null).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["rent", "rent"],
+    ["start", "start"],
+    // 시작일·종료일은 계약 기간 카드 하나라 둘 중 하나가 비면 그 카드(첫 칸 start)로 데려간다
+    ["end", "start"],
+  ])("필수 칸 %s 가 비면 저장하지 않고 그 칸이 든 카드(%s)를 알려 준다", (key, card) => {
+    const result = termsToSave(withInput(key, ""));
+
+    expect(result.confirmed).toBeNull();
+    expect(result.field).toBe(card);
+    expect(result.error).toBe("월세와 계약 기간(시작일·종료일)은 값을 채워 주세요.");
+  });
+
+  it("기간이 거꾸로면 종료일 칸을 알려 준다", () => {
+    const fields = withInput("start", "2030-01-01");
+    const result = termsToSave(fields);
+
+    expect(result.confirmed).toBeNull();
+    expect(result.field).toBe("end");
+  });
+
+  it("고친 값도 그대로 확인값이 된다", () => {
+    const result = termsToSave(withInput("rent", "250"));
+
+    expect(sent(result.confirmed!, "monthly_rent")).toBe(2_500_000);
+  });
+});
+
 describe("계약 기간", () => {
   it.each([
     ["2027-01-01", "2028-12-31", "24개월"],
@@ -320,6 +375,32 @@ describe("날짜 입력", () => {
   ])("%s 부터 %i년 계약의 종료일은 %s 이고 기간이 딱 떨어진다", (start, years, end) => {
     expect(endDateAfter(start, years)).toBe(end);
     expect(contractPeriod(start, end)).toEqual({ months: years * 12, days: 0 });
+  });
+
+  it("달력은 칸의 날짜를 그 날 로컬 자정으로 받는다", () => {
+    const date = dateFromInput("2027-03-01");
+
+    expect([date?.getFullYear(), date?.getMonth(), date?.getDate(), date?.getHours()]).toEqual([2027, 2, 1, 0]);
+  });
+
+  it.each(["", "2027-0", "2027-02-30", "20270301"])("덜 쳤거나 없는 날짜 %j 는 달력에서 고른 날이 없다", (input) => {
+    expect(dateFromInput(input)).toBeUndefined();
+  });
+
+  it.each([
+    [new Date(2027, 2, 1), "2027-03-01"],
+    [new Date(2028, 1, 29, 23, 59), "2028-02-29"],
+    [new Date(2030, 11, 31), "2030-12-31"],
+  ])("달력에서 고른 %s 는 숫자로 친 것과 같은 %s 로 넣는다", (date, expected) => {
+    expect(inputFromDate(date)).toBe(expected);
+    expect(formatDateInput(expected.replace(/-/g, ""))).toBe(expected);
+  });
+
+  it("달력에서 고른 시작일로도 1·2·3년 종료일을 만든다", () => {
+    const start = inputFromDate(new Date(2027, 2, 1));
+
+    expect(endDateAfter(start, 2)).toBe("2029-02-28");
+    expect(inputFromDate(dateFromInput("2029-02-28") ?? new Date(0))).toBe("2029-02-28");
   });
 
   it("시작일이 날짜가 아니면 종료일을 만들지 않는다", () => {
@@ -546,6 +627,66 @@ describe("A16·A17 호출과 예시 응답", () => {
   });
 });
 
+describe("선택 칩의 모름 (SCRUM-326)", () => {
+  it("월세 부가세와 중도해지 칩 3묶음은 같은 너비 3칸의 radiogroup 이고 다시 눌러 해제하는 토글이 없다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html.split('role="radiogroup"').length - 1).toBe(3);
+    expect(html.split('class="grid grid-cols-3 gap-2"').length - 1).toBe(3);
+    for (const group of html.match(/<div role="radiogroup".*?<\/div>/g) ?? []) {
+      expect(group).not.toContain("aria-pressed");
+      expect(group).toContain("justify-center");
+      expect(group).toContain("min-h-11");
+    }
+    expect(html).toContain(">포함</label>");
+    expect(html).not.toContain("월세에 포함");
+    expect(html.split(">모름</label>").length - 1).toBe(3);
+  });
+
+  it("빈 값이면 '모름'이 고른 칩으로 보인다", () => {
+    const fields = createContractFields().map((field) =>
+      field.key === "vat"
+        ? { ...field, input: "" }
+        : field.key === "penalty"
+          ? { ...field, detail: { ...field.detail, allowed: "" as const, coversRent: "" as const } }
+          : field,
+    );
+
+    expect(choices(renderForm(fields)).filter((choice) => choice.endsWith(":true"))).toEqual([
+      "모름:true",
+      "모름:true",
+      "모름:true",
+    ]);
+  });
+
+  it("A16 값이 null 이면 다시 열었을 때 '모름'(빈 값)이다", () => {
+    const fields = fieldsFromTerms([
+      term("rent_vat_included", { confirmed_value: null }),
+      term("early_termination", {
+        confirmed_value: {
+          allowed: null,
+          penalty_amount: 1_000_000,
+          notice_months: null,
+          penalty_covers_remaining_rent: null,
+        },
+      }),
+    ]);
+
+    expect(byKey(fields, "vat").input).toBe("");
+    expect(byKey(fields, "penalty").detail).toMatchObject({ allowed: "", coversRent: "" });
+  });
+
+  it("'모름'을 고르고 저장하면 A17 본문의 값이 null 이다", () => {
+    const fields = confirmed({
+      vat: { input: "" },
+      penalty: { input: "300", detail: { allowed: "", coversRent: "", noticeMonths: "" } },
+    });
+
+    expect(sent(fields, "rent_vat_included")).toBeNull();
+    expect(sent(fields, "early_termination")).toMatchObject({ allowed: null, penalty_covers_remaining_rent: null });
+  });
+});
+
 describe("조건 확인 화면", () => {
   /** 화면에 `part` 가 나오는 횟수 */
   const count = (html: string, part: string) => html.split(part).length - 1;
@@ -556,8 +697,46 @@ describe("조건 확인 화면", () => {
     const html = renderForm(createContractFields());
 
     expect(count(html, "<li")).toBe(8);
-    expect(count(html, "이 값 확인함</span>")).toBe(8);
     expect(html).toContain("원문: “");
+  });
+
+  it("항목별 확인 체크·일괄 확인 버튼·진행 카운트가 없다 (SCRUM-312)", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain("이 값 확인함");
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain("모두 확인");
+    expect(html).not.toMatch(/\d+개 중/);
+  });
+
+  it("저장 버튼은 하나이고, 저장을 마치면 그 자리에 반영 결과 보기가 주 버튼으로 나온다", () => {
+    const before = renderForm(createContractFields());
+    const after = renderToStaticMarkup(
+      createElement(ContractTermsForm, {
+        fields: createContractFields(),
+        onChange: vi.fn(),
+        error: "",
+        submitLabel: "확인한 조건 저장하기",
+        onSubmit: vi.fn(),
+        confirmSave: { resaving: true },
+        doneAction: { href: "/contract/result?id=x", label: "계약 반영 결과 보기" },
+        backLabel: "새로 올리기",
+        onBack: vi.fn(),
+      }),
+    );
+
+    expect(count(before, 'data-coach="contract-terms-submit"')).toBe(1);
+    expect(after).not.toContain('data-coach="contract-terms-submit"');
+    expect(after).toContain('href="/contract/result?id=x"');
+    expect(after).toContain("bg-primary");
+    expect(after).toContain("계약 반영 결과 보기");
+  });
+
+  it("확인 팝업은 저장 버튼을 누르기 전에는 그리지 않는다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html).not.toContain("이 값으로 저장할까요?");
+    expect(html).not.toContain("이대로 저장하기");
   });
 
   it("두 날짜의 신뢰도와 근거가 같으면 한 번만 보여 준다", () => {
@@ -576,11 +755,31 @@ describe("조건 확인 화면", () => {
     expect(html).not.toContain(">24개월</span>");
   });
 
-  it("날짜는 브라우저 달력 대신 숫자 8자리를 받는 칸이다", () => {
+  it("날짜는 숫자 8자리 칸을 그대로 두고, 칸마다 달력을 여는 버튼을 둔다", () => {
     const html = renderForm(createContractFields());
+    const start = html.indexOf('aria-label="계약 시작일 달력에서 고르기"');
 
-    expect(html).not.toContain('type="date"');
     expect(count(html, 'placeholder="숫자 8자리"')).toBe(2);
+    expect(html).not.toContain('type="date"');
+    expect(start).toBeGreaterThan(-1);
+    expect(html).toContain('aria-label="계약 종료일 달력에서 고르기"');
+    expect(count(html, 'aria-haspopup="dialog"')).toBe(2);
+    // 달력 버튼은 날짜 이름 줄에 있어 숫자 칸 위에 온다(375px 2열에서 숫자 칸 안에는 자리가 없다)
+    expect(html.indexOf(">시작일</label>")).toBeLessThan(start);
+    expect(start).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
+  });
+
+  it("날짜 칸은 가운데 정렬에 좌우 여백이 같다", () => {
+    const inputs = renderForm(createContractFields()).match(/<input[^>]*placeholder="숫자 8자리"[^>]*>/g) ?? [];
+
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      const classes = /class="([^"]*)"/.exec(input)?.[1]?.split(" ") ?? [];
+      expect(classes).toEqual(expect.arrayContaining(["text-center", "px-2"]));
+      expect(classes.filter((name) => /^(text-(left|right)|p[lrx]-|min-\[375px\]:p[lrx]-)/.test(name))).toEqual([
+        "px-2",
+      ]);
+    }
   });
 
   it("계산한 기간은 제목 옆 배지로 한 번만 보여 준다", () => {
@@ -627,48 +826,40 @@ describe("조건 확인 화면", () => {
     expect(html).not.toContain("비움");
   });
 
-  /** 화면의 두 갈래 선택 버튼을 `글자:눌림` 으로. 기간 버튼은 뺀다 */
-  const choices = (html: string) =>
-    [
-      ...html.matchAll(
-        /<button[^>]*aria-pressed="(true|false)"[^>]*>(?:<span aria-hidden="true".*?<\/span>)?([^<]+)<\/button>/g,
-      ),
-    ]
-      .map(([, pressed, label]) => `${label}:${pressed}`)
-      .filter((choice) => !/^[123]년/.test(choice));
-
   it("드롭박스 없이 선택 버튼으로 고른 값을 표시한다", () => {
     const html = renderForm(createContractFields());
 
     expect(html).not.toContain("<select");
     expect(choices(html)).toEqual([
-      "월세에 포함:false",
-      "월세와 별도:true",
+      "포함:false",
+      "별도:true",
+      "모름:false",
       "포함:true",
       "별도:false",
+      "모름:false",
       "가능:true",
       "불가:false",
+      "모름:false",
     ]);
   });
 
   it("선택 버튼은 체크 아이콘 없는 둥근 칩이고 고른 칩만 브랜드 색이다", () => {
     const html = renderForm(createContractFields());
-    // 부가세, 남은 월세 포함, 중도해지 가능 여부의 칩
-    const chips = (html.match(/<button[^>]*aria-pressed="(?:true|false)"[^>]*>[^<]*<\/button>/g) ?? []).filter(
-      (button) => !/>[123]년</.test(button),
-    );
+    // 부가세, 남은 월세 포함, 중도해지 가능 여부의 칩 (모름 포함 3칸씩)
+    const chips = html.match(/<label[^>]*><input type="radio"[^>]*\/>[^<]+<\/label>/g) ?? [];
 
-    expect(chips).toHaveLength(6);
+    expect(chips).toHaveLength(9);
     for (const chip of chips) {
       expect(chip).toContain("rounded-full");
-      expect(chip.includes("bg-primary font-bold")).toBe(chip.includes('aria-pressed="true"'));
+      expect(chip).not.toContain("<svg");
+      expect(chip.includes("bg-primary font-bold")).toBe(chip.includes('checked=""'));
     }
   });
 
-  it("부가세 값이 없으면 아무것도 누르지 않고 직접 고르게 한다", () => {
+  it("부가세 값이 없으면 '모름'이 골라져 있고 직접 고칠 수 있다 (SCRUM-326)", () => {
     const empty = renderForm(fieldsFromTerms([term("rent_vat_included", { confidence: 0.93 })]));
 
-    expect(choices(empty).slice(0, 2)).toEqual(["월세에 포함:false", "월세와 별도:false"]);
+    expect(choices(empty).slice(0, 3)).toEqual(["포함:false", "별도:false", "모름:true"]);
     expect(empty).toContain("신뢰도 93% · 직접 입력");
   });
 
@@ -678,22 +869,6 @@ describe("조건 확인 화면", () => {
     for (const summary of html.match(/<summary.*?<\/summary>/g) ?? []) expect(summary).not.toContain("<svg");
     expect(html).toContain('<textarea aria-label="원상복구 범위"');
     expect(html).not.toContain(">원상복구 범위</label>");
-  });
-
-  it("값 없는 항목은 진행 카운트의 분모에서 빼고 따로 알린다", () => {
-    expect(renderForm(createContractFields())).toContain("6개 중 <strong");
-    expect(renderForm(createContractFields())).toContain("값 없는 항목 2개");
-    expect(renderForm(confirmAllCards(createContractFields()))).toContain(">6개</strong> 확인");
-  });
-
-  it("일괄 확인 버튼은 항목 목록 아래, 진행 카운트와 저장 버튼 위에 한 번만 둔다", () => {
-    const html = renderForm(createContractFields());
-    const button = html.indexOf("값 있는 항목 모두 확인");
-
-    expect(count(html, "값 있는 항목 모두 확인")).toBe(1);
-    expect(button).toBeGreaterThan(html.lastIndexOf("</ul>"));
-    expect(button).toBeLessThan(html.indexOf("6개 중 <strong"));
-    expect(button).toBeLessThan(html.indexOf('data-coach="contract-terms-submit"'));
   });
 
   const loadView = (failure: LoadFailure) =>

@@ -11,27 +11,38 @@ import {
   Lock,
   LogIn,
   MousePointer2,
+  Pointer,
   RotateCcw,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 
 import { useAppMode } from "@/hooks/use-app-mode";
 import { StoreInfoDialog } from "@/components/explore/store-info-dialog";
 import { NaverMapLayer, type FlyTo, type MapArea, type MyLocation } from "@/components/screens/naver-map-layer";
-import { buildDongSummary, formatCount } from "@/lib/mock/startup/calc";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
-import type { Category, Neighborhood, Point, RadiusM, RadiusStats, Store as StoreItem } from "@/lib/mock/startup/types";
+import type { Category, Neighborhood, Point, RadiusM, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
-import { dongBoundary, isInsideBoundary, type DongBoundary } from "@/lib/dong-boundary";
+import { dongBoundary, type DongBoundary } from "@/lib/dong-boundary";
+import { NO_DATA } from "@/lib/area-summary";
+import { toDongView } from "@/lib/map-area-data";
+import { useMapAreaData } from "@/lib/use-map-area-data";
+import { useCategorySummaries } from "@/lib/use-category-summaries";
+import {
+  dongIndicatorRowsFrom,
+  dongStoreRowsFrom,
+  radiusCountsFrom,
+  radiusRowsFrom,
+  type CategoryCountsRow,
+  type StoreCounts,
+} from "@/lib/category-breakdown";
 import { latLngToMapPoint, mapPointToLatLng } from "@/lib/mock/startup/geo";
 import { cssToken, naverMapClientId } from "@/lib/naver-map";
 import { pinCursor } from "@/lib/pin-cursor";
 import { particleRo } from "@/lib/korean-particle";
 import { goChoices, goConfirmTitle, initialPick, type GoAction } from "@/lib/go-confirm";
-import { countStores, countStoresByCategory } from "@/lib/store-counts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,6 +85,26 @@ const TABLE_PREVIEW_ROWS = 5;
 const OTHER_PANEL =
   "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
 
+const SLOW = "…";
+/** 영업 중 매장 수. 조회 중이면 …, 아직 없으면 자료 없음 */
+function activeText(stats: { activeCount: number } | null, loading: boolean): string {
+  if (stats) return `${stats.activeCount.toLocaleString("ko-KR")}건`;
+  return loading ? SLOW : NO_DATA;
+}
+/** 5건 미만(masked)·자료 없음(unavailable)은 API 가 준 문구를, 정확한 값은 `N건` 으로 보여 준다 */
+function countText(value: { status: string; display: string } | null | undefined, loading: boolean): string {
+  if (!value) return loading ? SLOW : "-";
+  return value.status === "exact" ? `${value.display}건` : value.display;
+}
+
+/** 정확한 개수(영업 수 등). 조회 중이면 …, 없으면 - */
+function numText(value: number | null, loading: boolean): string {
+  if (value !== null) return `${value.toLocaleString("ko-KR")}건`;
+  return loading ? SLOW : "-";
+}
+const manText = (man: number | null) => (man === null ? NO_DATA : `${man.toLocaleString("ko-KR")}만`);
+const pctText = (pct: number | null) => (pct === null ? NO_DATA : `${pct}%`);
+
 type Placed = {
   distM: number;
   inside: boolean;
@@ -90,12 +121,10 @@ type ExploreMapViewProps = {
   neighborhood: Neighborhood;
   category: Category;
   radiusM: RadiusM;
-  stores: StoreItem[];
   pinCenter: Point;
   onMovePin: (point: Point) => void;
   /** 고른 조건을 모두 지우고 처음 선택 화면으로 돌아간다 */
   onReset: () => void;
-  radiusStats: RadiusStats;
   /** 지도에서 거르는 업종들 (빈 배열이면 9종 전체). 상권 요약의 행정동 집계는 이 중 1개씩 본다(A07) */
   categories?: Category[];
   /** 지도에서 골랐지만 아직 적용하지 않은 관심 상권 위치. 흐린 핀으로만 보여 준다 */
@@ -168,13 +197,10 @@ function storeOrder(store: PlacedStore, selectedId: string | undefined, hoveredI
  */
 export function ExploreMapView({
   neighborhood,
-  category,
   radiusM,
-  stores,
   pinCenter,
   onMovePin,
   onReset,
-  radiusStats,
   categories = NO_CATEGORIES,
   draftPin = null,
   layers = ALL_LAYERS,
@@ -227,16 +253,9 @@ export function ExploreMapView({
     return { x: Number(n.toFixed(1)), y: Number(l.toFixed(1)) };
   };
   const selectionKey = `${neighborhood.dongCode}-${categories.map((c) => c.id).join(",")}-${radiusM}`;
-  // 상권 요약의 행정동 집계는 업종 1개씩 본다(A07). 여러 업종이면 칩으로 바꿔 본다
   // 분석 업종: 3단계에서 고른 업종(고르지 않았으면 9종 전체). 결과는 이 업종들의 합계로 보여 준다
   const summaryChoices = goChoices(categories, CATEGORIES);
   const allCategories = categories.length === 0;
-  // 행정동 집계(A07)는 업종 1개씩이다. 업종이 하나면 그 업종 하나로, 여러 개·전체면 업종별 표로 보여 준다
-  const dongRows = useMemo(
-    () => summaryChoices.map((c) => ({ category: c, summary: buildDongSummary(neighborhood, c) })),
-    [neighborhood, summaryChoices],
-  );
-  const dongSummary = dongRows[0]?.summary ?? buildDongSummary(neighborhood, category);
   const singleCategory = summaryChoices.length === 1 ? (summaryChoices[0] ?? null) : null;
   // 진단·계약서는 업종 하나로만 간다. 누르면 확인 창에서 업종을 하나 고르고(하나뿐이면 그대로) 확인받는다
   const [confirmGo, setConfirmGo] = useState<{ action: GoAction; picked: Category | null } | null>(null);
@@ -283,8 +302,6 @@ export function ExploreMapView({
   const inApp = appMode || narrow;
   // 분석 기준(반경·행정동)은 시작 패널에서 고른다. 앱 분석창은 그 기준의 요약 · 매장 목록 두 탭만 둔다
   const [summaryView, setSummaryView] = useState<"summary" | "stores">("summary");
-  const boundary = useMemo(() => dongBoundary(neighborhood.dongCode), [neighborhood.dongCode]);
-  const dongLabel = boundary?.name.split(" ").at(-1) ?? neighborhood.shortName;
   const [seenSummaryKey, setSeenSummaryKey] = useState(summaryKey);
   if (seenSummaryKey !== summaryKey) {
     setSeenSummaryKey(summaryKey);
@@ -305,6 +322,33 @@ export function ExploreMapView({
     () => ({ lat: neighborhood.lat, lng: neighborhood.lng }),
     [neighborhood.lat, neighborhood.lng],
   );
+  // 매장(A05)·요약(A07)은 API 에서 받는다 (SCRUM-294). 목업 모드에서는 API 클라이언트가 예시 응답을 준다
+  const pinLatLng = useMemo(() => mapPointToLatLng(pinCenter, origin), [pinCenter, origin]);
+  const mapData = useMapAreaData({
+    origin,
+    pin: pinLatLng,
+    radiusM,
+    categoryIds: categories.map((c) => c.id),
+    allCategoryIds: CATEGORIES.map((c) => c.id),
+    area,
+    fallbackDongCode: neighborhood.dongCode,
+    enabled: layers.stores,
+    // 행정동 기준은 분석하기 전에도 고를 수 있다. 매장(A05)을 그 동으로 조회하려면 A07 로 동을 먼저 알아야 하므로 함께 부른다
+    summaryEnabled: layers.summary || (layers.stores && area === "dong"),
+    authenticated: !dongLocked,
+  });
+  // 행정동 경계·이름은 핀이 놓인 동(A07 region)을 따른다. 매장(A05 dong_code)도 같은 동으로 조회하므로 경계와 매장이 어긋나지 않는다.
+  // 요약이 아직 없거나 실패하면 화면이 알고 있는 예시 동을 쓴다
+  const regionDongCode = mapData.summary?.region.dong_code ?? neighborhood.dongCode;
+  const boundary = useMemo(() => dongBoundary(regionDongCode), [regionDongCode]);
+  const dongLabel =
+    boundary?.name.split(" ").at(-1) ??
+    mapData.summary?.region.dong_name ??
+    (regionDongCode === neighborhood.dongCode ? neighborhood.shortName : "이 행정동");
+  const stores = mapData.stores;
+  const stats = mapData.stats;
+  // 행정동 지표는 로그인해야 온다. 잠겨 있거나 자료가 없으면 null
+  const dongView = useMemo(() => toDongView(mapData.summary?.dong_stats ?? null), [mapData.summary]);
   const [scaleX, setScaleX] = useState(1);
   useEffect(() => {
     const e = containerRef.current;
@@ -327,15 +371,15 @@ export function ExploreMapView({
         const t = e.x - pinCenter.x;
         const s = e.y - pinCenter.y;
         const r = Math.round(Math.sqrt(t * t + s * s) / MAP_SCALE);
-        const inside =
-          area === "dong" && boundary ? isInsideBoundary(mapPointToLatLng(e, origin), boundary) : r <= radiusM;
+        // 안쪽 여부는 서버가 정한다: 행정동 탭은 `dong_code`, 반경 탭은 `radius` 로 조회한 결과가 모두 안쪽이다
+        const inside = true;
         return {
           ...e,
           distM: r,
           inside,
         };
       }),
-    [stores, pinCenter, radiusM, area, boundary, origin],
+    [stores, pinCenter],
   );
   const activeInside = useMemo(
     () =>
@@ -344,30 +388,34 @@ export function ExploreMapView({
         .sort((e, t) => e.distM - t.distM),
     [storesWithDistance],
   );
-  // 행정동 경계 안 매장 수. 고른 기준과 상관없이 센다(행정동 기준이면 위에, 로그인 전에도 보여 줄 숫자다)
-  const insideDong = useCallback(
-    (store: StoreItem) => boundary !== null && isInsideBoundary(mapPointToLatLng(store, origin), boundary),
-    [boundary, origin],
-  );
-  const dongStoreStats = useMemo(
-    () => (boundary ? countStores(stores, insideDong) : null),
-    [stores, boundary, insideDong],
-  );
-  // 업종을 여러 개(전체 포함) 고르면 합계 아래에 업종별 매장 수 표를 둔다. 반경은 화면이 받은 합계와 같은 거리 계산을 쓴다
-  const insideRadius = useCallback(
-    (store: StoreItem) => Math.hypot(store.x - pinCenter.x, store.y - pinCenter.y) / MAP_SCALE <= radiusM,
-    [pinCenter, radiusM],
-  );
+  // 업종을 여러 개(전체 포함) 고르면 합계 아래에 업종별 표를 둔다. A07 은 업종을 합산해 주므로 업종마다 따로 부른다
+  const categorySummaries = useCategorySummaries({
+    pin: pinLatLng,
+    radiusM,
+    categoryIds: singleCategory ? [] : summaryChoices.map((c) => c.id),
+    enabled: layers.summary,
+    authenticated: !dongLocked,
+  });
   const radiusRows = useMemo(
-    () => (singleCategory ? null : countStoresByCategory(stores, summaryChoices, insideRadius)),
-    [singleCategory, stores, summaryChoices, insideRadius],
+    () => (singleCategory ? null : radiusRowsFrom(summaryChoices, categorySummaries.summaries)),
+    [singleCategory, summaryChoices, categorySummaries.summaries],
   );
   const dongStoreRows = useMemo(
-    () => (singleCategory || !boundary ? null : countStoresByCategory(stores, summaryChoices, insideDong)),
-    [singleCategory, boundary, stores, summaryChoices, insideDong],
+    () => (singleCategory || area !== "dong" ? null : dongStoreRowsFrom(summaryChoices, mapData.list)),
+    [singleCategory, area, summaryChoices, mapData.list],
   );
-  // 결과 제목의 영업 매장 수는 고른 기준을 따른다
-  const areaStats = area === "dong" && dongStoreStats ? dongStoreStats : radiusStats;
+  const dongIndicatorRows = useMemo(
+    () => (singleCategory ? null : dongIndicatorRowsFrom(summaryChoices, categorySummaries.summaries)),
+    [singleCategory, summaryChoices, categorySummaries.summaries],
+  );
+  // 고른 기준의 합계: 영업·폐업은 A05(반경 또는 행정동), 1년 개업은 반경 A07 에서만 온다(행정동이면 비어 `-`)
+  const areaCounts: StoreCounts = {
+    active: stats?.activeCount ?? null,
+    opened: stats?.opened1y ?? null,
+    closed: stats?.closed1y ?? null,
+  };
+  // 행정동 기준에서 펼쳐 보는 반경 합계는 반경 A07 에서 온다
+  const radiusCounts = radiusCountsFrom(mapData.summary);
   // 고르지 않은 기준의 결과를 펼쳐 봤는지. 기준을 바꾸면 다시 접힌다
   const [otherOpenFor, setOtherOpenFor] = useState<MapArea | null>(null);
   // 업종별 표는 5줄까지만 보이고 나머지는 `더보기`로 펼친다(전체 9종이면 패널이 길어진다). 조건이 바뀌면 다시 접힌다
@@ -424,7 +472,7 @@ export function ExploreMapView({
                 <span className="min-w-0">
                   <span className="block truncate text-base font-bold text-foreground">{e.name}</span>
                   <span className="block text-sm text-ink-500 tabular-nums">
-                    {e.categoryLabel} · {e.licenseYear}년 인허가
+                    {e.categoryLabel} · {e.licenseYear === null ? "인허가 연도 자료 없음" : `${e.licenseYear}년 인허가`}
                   </span>
                 </span>
                 <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-sm font-bold text-primary tabular-nums">
@@ -437,96 +485,111 @@ export function ExploreMapView({
       )}
     </ul>
   );
-  const peakPct = Math.max(...dongSummary.timeSlots.map((e) => e.pct));
+  const peakPct = Math.max(1, ...(dongView?.timeSlots.map((e) => e.pct) ?? []));
   // 분석 결과 내용. 웹은 아래쪽 요약 창에, 앱은 하단 분석창의 결과 화면(resultSlot)에 그린다 (SCRUM-238 비교안)
   const radiusLabel = radiusM >= 1000 ? "1km" : `${radiusM}m`;
   /** 매장 수 카드(영업·1년 개업·1년 폐업). where 는 `반경 500m`·`공덕동 안`처럼 어디서 셌는지 */
   const storeCounts = (
     where: string,
-    stats: RadiusStats,
-    rows: { category: Category; stats: RadiusStats }[] | null,
-  ) => (
-    <section aria-label={`${where} 매장 수`} className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-          {where} · 인허가 기준 · {allCategories ? "전체" : categoriesTitle}
-        </span>
-        <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
-      </div>
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
-          <div className="text-sm text-ink-600">{singleCategory ? "영업 동일업종" : "영업 매장"}</div>
-          <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
-            {formatCount(stats.activeCount)}
+    counts: StoreCounts,
+    rows: CategoryCountsRow[] | null,
+    { loading, rowsLoading }: { loading: boolean; rowsLoading: boolean },
+  ) => {
+    // 행정동 업종별 표는 영업 수만 있다(폐업 매장은 업종을 공개하지 않는다). 값이 하나도 없는 열은 그리지 않는다
+    const showFlows = rows?.some((r) => r.counts.opened !== null || r.counts.closed !== null) ?? false;
+    const flowCols = showFlows || rowsLoading;
+    return (
+      <section aria-label={`${where} 매장 수`} className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
+            {where} · 인허가 기준 · {allCategories ? "전체" : categoriesTitle}
+          </span>
+          <span className="text-xs text-ink-500 tabular-nums">1~4건은 5건 미만 표기</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
+            <div className="text-sm text-ink-600">{singleCategory ? "영업 동일업종" : "영업 매장"}</div>
+            <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
+              {numText(counts.active, loading)}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
+            <div className="text-sm text-success-700">1년 개업</div>
+            <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
+              {countText(counts.opened, loading)}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
+            <div className="text-sm text-destructive-700">1년 폐업</div>
+            <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
+              {countText(counts.closed, loading)}
+            </div>
           </div>
         </div>
-        <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
-          <div className="text-sm text-success-700">1년 개업</div>
-          <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-            {formatCount(stats.open1yCount)}
-          </div>
-        </div>
-        <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
-          <div className="text-sm text-destructive-700">1년 폐업</div>
-          <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
-            {formatCount(stats.close1yCount)}
-          </div>
-        </div>
-      </div>
-      {rows && (
-        // 업종별 매장 수. 행을 누르면 그 업종을 골라 둔 채로 진단 확인 창을 연다
-        <table className="w-full table-fixed text-sm tabular-nums">
-          <caption className="sr-only">{where} 업종별 매장 수</caption>
-          <thead>
-            <tr className="text-xs text-ink-500">
-              <th scope="col" className="w-[34%] py-1 text-left font-medium">
-                업종
-              </th>
-              <th scope="col" className="py-1 text-right font-medium">
-                영업
-              </th>
-              <th scope="col" className="py-1 text-right font-medium">
-                1년 개업
-              </th>
-              <th scope="col" className="py-1 text-right font-medium">
-                1년 폐업
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {visibleRows(where, rows).map(({ category: c, stats: row }) => (
-              <tr key={c.id}>
-                <th scope="row" className="py-0.5 text-left">
-                  <button
-                    type="button"
-                    onClick={() => openConfirm("diagnose", c)}
-                    aria-label={`${c.label}${particleRo(c.label)} 진단하기`}
-                    className="-ml-1 inline-flex min-h-9 items-center gap-0.5 rounded-lg px-1 font-bold text-foreground transition-colors hover:text-primary"
-                  >
-                    {c.label}
-                    <ChevronRight className="size-3.5 text-ink-400" aria-hidden="true" />
-                  </button>
+        {rows && (
+          // 업종별 매장 수. 행을 누르면 그 업종을 골라 둔 채로 진단 확인 창을 연다
+          <table className="w-full table-fixed text-sm tabular-nums">
+            <caption className="sr-only">{where} 업종별 매장 수</caption>
+            <thead>
+              <tr className="text-xs text-ink-500">
+                <th scope="col" className="w-[34%] py-1 text-left font-medium">
+                  업종
                 </th>
-                <td className="py-0.5 text-right text-ink-700">{formatCount(row.activeCount)}</td>
-                <td className="py-0.5 text-right text-success-700">{formatCount(row.open1yCount)}</td>
-                <td className="py-0.5 text-right text-destructive-700">{formatCount(row.close1yCount)}</td>
+                <th scope="col" className="py-1 text-right font-medium">
+                  영업
+                </th>
+                {flowCols && (
+                  <>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      1년 개업
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      1년 폐업
+                    </th>
+                  </>
+                )}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {rows && moreButton(where, rows.length)}
-    </section>
-  );
-  /** 행정동 상권 지표(A07). 로그인 전에는 잠근다 */
+            </thead>
+            <tbody className="divide-y divide-border">
+              {visibleRows(where, rows).map(({ category: c, counts: row }) => (
+                <tr key={c.id}>
+                  <th scope="row" className="py-0.5 text-left">
+                    <button
+                      type="button"
+                      onClick={() => openConfirm("diagnose", c)}
+                      aria-label={`${c.label}${particleRo(c.label)} 진단하기`}
+                      className="-ml-1 inline-flex min-h-9 items-center gap-0.5 rounded-lg px-1 font-bold text-foreground transition-colors hover:text-primary"
+                    >
+                      {c.label}
+                      <ChevronRight className="size-3.5 text-ink-400" aria-hidden="true" />
+                    </button>
+                  </th>
+                  <td className="py-0.5 text-right text-ink-700">{numText(row.active, loading)}</td>
+                  {flowCols && (
+                    <>
+                      <td className="py-0.5 text-right text-success-700">{countText(row.opened, rowsLoading)}</td>
+                      <td className="py-0.5 text-right text-destructive-700">{countText(row.closed, rowsLoading)}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {rows && moreButton(where, rows.length)}
+      </section>
+    );
+  };
+  /** 행정동 상권 지표(A07 dong_stats). 로그인 전에는 잠근다. 업종을 여러 개 고르면 추정매출·개업률·폐업률을 업종별 표로 본다 */
+  const indicatorTitle = singleCategory ? singleCategory.label : allCategories ? "전체" : categoriesTitle;
   const dongIndicators = (
     <section aria-label={`${dongLabel} 상권 지표`}>
       {dongLocked ? (
         <div className="space-y-3 rounded-2xl border border-border bg-secondary p-4">
           <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-            {dongLabel} 집계 · {dongSummary.quarter}
+            {dongLabel} 집계
           </span>
           <p className="flex gap-2 text-sm text-ink-600">
             <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -548,80 +611,111 @@ export function ExploreMapView({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-              {dongLabel} 집계 · {dongSummary.quarter} ·{" "}
-              {singleCategory ? singleCategory.label : allCategories ? "전체" : categoriesTitle}
+              {dongLabel} 집계{dongView ? ` · ${dongView.quarter}` : ""} · {indicatorTitle}
             </span>
-            {singleCategory && (
+            {dongView && singleCategory && (
               <span className="text-sm font-bold text-primary tabular-nums">
-                추정매출 {dongSummary.avgSalesMan.toLocaleString("ko-KR")}만
+                추정매출 {manText(dongView.avgSalesMan)}
               </span>
             )}
           </div>
-          {/* 유동인구·시간대는 동 하나 기준이라 한 번만 보여 준다 */}
-          <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
-            <span>일평균 유동 {dongSummary.floatingPopDaily.toLocaleString("ko-KR")}명</span>
-            {singleCategory && (
-              <span>
-                개업 {dongSummary.openRate}% · 폐업 {dongSummary.closeRate}%
-              </span>
-            )}
-          </div>
-          {!singleCategory && (
-            // 추정매출·개업률·폐업률은 업종마다 달라 업종별 표로 보여 준다(A07)
-            <table className="w-full table-fixed text-sm tabular-nums">
-              <caption className="sr-only">{dongLabel} 업종별 집계</caption>
-              <thead>
-                <tr className="text-xs text-ink-500">
-                  <th scope="col" className="w-[34%] py-1 text-left font-medium">
-                    업종
-                  </th>
-                  <th scope="col" className="py-1 text-right font-medium">
-                    추정매출
-                  </th>
-                  <th scope="col" className="py-1 text-right font-medium">
-                    개업
-                  </th>
-                  <th scope="col" className="py-1 text-right font-medium">
-                    폐업
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visibleRows("dong-indicators", dongRows).map(({ category: c, summary }) => (
-                  <tr key={c.id}>
-                    <th scope="row" className="py-1.5 text-left font-bold text-foreground">
-                      {c.label}
-                    </th>
-                    <td className="py-1.5 text-right text-ink-700">{summary.avgSalesMan.toLocaleString("ko-KR")}만</td>
-                    <td className="py-1.5 text-right text-success-700">{summary.openRate}%</td>
-                    <td className="py-1.5 text-right text-destructive-700">{summary.closeRate}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {!singleCategory && moreButton("dong-indicators", dongRows.length)}
-          <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
-            {dongSummary.timeSlots.map((e) => {
-              const s = e.pct === peakPct;
-              const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
-              return (
-                <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
-                  <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
-                    <div
-                      style={{
-                        height: `${r}%`,
-                      }}
-                      className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
-                    />
-                  </div>
-                  <span className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}>
-                    {e.slot.slice(0, 2)}시
+          {!dongView ? (
+            mapData.summaryLoading ? (
+              <p className="text-sm text-ink-600" aria-live="polite">
+                이 동네 집계를 불러오는 중이에요…
+              </p>
+            ) : mapData.summaryError ? (
+              <div className="flex items-center justify-between gap-2" role="alert">
+                <p className="text-sm text-destructive">이 동네 집계를 불러오지 못했어요.</p>
+                <button
+                  type="button"
+                  onClick={mapData.retry}
+                  className="min-h-11 shrink-0 rounded-full border border-input bg-card px-3.5 text-sm font-bold text-ink-600 hover:border-brand-light"
+                >
+                  다시 시도
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-ink-600">이 동네의 집계 자료가 아직 없어요.</p>
+            )
+          ) : (
+            <>
+              {/* 유동인구·시간대는 동 하나 기준이라 한 번만 보여 준다 */}
+              <div className="flex items-center justify-between text-sm text-ink-600 tabular-nums">
+                <span>
+                  유동인구{" "}
+                  {dongView.floatingPop === null ? NO_DATA : `${dongView.floatingPop.toLocaleString("ko-KR")}명`}
+                </span>
+                {singleCategory && (
+                  <span>
+                    개업 {pctText(dongView.openRatePct)} · 폐업 {pctText(dongView.closeRatePct)}
                   </span>
-                </div>
-              );
-            })}
-          </div>
+                )}
+              </div>
+              {dongIndicatorRows && (
+                // 추정매출·개업률·폐업률은 업종마다 달라 업종별 표로 보여 준다(업종마다 부른 A07)
+                <table className="w-full table-fixed text-sm tabular-nums">
+                  <caption className="sr-only">{dongLabel} 업종별 집계</caption>
+                  <thead>
+                    <tr className="text-xs text-ink-500">
+                      <th scope="col" className="w-[34%] py-1 text-left font-medium">
+                        업종
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        추정매출
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        개업
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        폐업
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visibleRows("dong-indicators", dongIndicatorRows).map(({ category: c, view }) => (
+                      <tr key={c.id}>
+                        <th scope="row" className="py-1.5 text-left font-bold text-foreground">
+                          {c.label}
+                        </th>
+                        <td className="py-1.5 text-right text-ink-700">
+                          {view ? manText(view.avgSalesMan) : categorySummaries.loading ? SLOW : NO_DATA}
+                        </td>
+                        <td className="py-1.5 text-right text-success-700">
+                          {view ? pctText(view.openRatePct) : categorySummaries.loading ? SLOW : "-"}
+                        </td>
+                        <td className="py-1.5 text-right text-destructive-700">
+                          {view ? pctText(view.closeRatePct) : categorySummaries.loading ? SLOW : "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {dongIndicatorRows && moreButton("dong-indicators", dongIndicatorRows.length)}
+              <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
+                {dongView.timeSlots.map((e) => {
+                  const s = e.pct === peakPct;
+                  const r = Math.max(22, Math.round((e.pct / peakPct) * 100));
+                  return (
+                    <div className="flex h-full flex-col items-center justify-end" key={e.slot}>
+                      <div className="flex h-10 w-full items-end overflow-hidden rounded-t bg-line">
+                        <div
+                          style={{
+                            height: `${r}%`,
+                          }}
+                          className={`w-full rounded-t ${s ? "bg-brand-light" : "bg-ink-200"}`}
+                        />
+                      </div>
+                      <span className={`mt-1 text-xs tabular-nums ${s ? "font-bold text-primary" : "text-ink-500"}`}>
+                        {e.slot.slice(0, 2)}시
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
     </section>
@@ -652,16 +746,24 @@ export function ExploreMapView({
       {/* 고른 기준의 결과를 위에 크게, 다른 기준의 결과는 아래에 접어 둔다. 반경은 매장 수, 행정동은 상권 지표라 둘 다 필요하다 */}
       {area === "dong" ? (
         <>
-          {dongStoreStats && storeCounts(`${dongLabel} 안`, dongStoreStats, dongStoreRows)}
+          {storeCounts(`${dongLabel} 안`, areaCounts, dongStoreRows, { loading: mapData.loading, rowsLoading: false })}
           {dongIndicators}
           {otherToggle(`반경 ${radiusLabel} 매장 수도 보기`, false)}
           {otherOpen && (
-            <div className={OTHER_PANEL}>{storeCounts(`반경 ${radiusLabel}`, radiusStats, radiusRows)}</div>
+            <div className={OTHER_PANEL}>
+              {storeCounts(`반경 ${radiusLabel}`, radiusCounts, radiusRows, {
+                loading: mapData.summaryLoading,
+                rowsLoading: categorySummaries.loading,
+              })}
+            </div>
           )}
         </>
       ) : (
         <>
-          {storeCounts(`반경 ${radiusLabel}`, radiusStats, radiusRows)}
+          {storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
+            loading: mapData.loading || mapData.summaryLoading,
+            rowsLoading: categorySummaries.loading,
+          })}
           {otherToggle(`${dongLabel} 상권 지표도 보기`, dongLocked)}
           {otherOpen && <div className={OTHER_PANEL}>{dongIndicators}</div>}
         </>
@@ -803,6 +905,27 @@ export function ExploreMapView({
             onClick={dismissHint}
             aria-label="안내 닫기"
             className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {/* 앱 전용 길게 누르기 안내 (SCRUM-321). 웹 안내(위)는 마우스 기준이라 앱에서는 손가락 기준으로 따로 둔다.
+          상단 바 아래에 두고, 닫기 버튼은 44px 터치 영역을 지킨다. 웹에서는 `app:` 변형이 없어 보이지 않는다 */}
+      {onLongPress && !hintSeen && !picking && (
+        <div
+          role="note"
+          className="pointer-events-auto absolute inset-x-edge top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] z-10 hidden items-center gap-2 rounded-2xl border border-border bg-card py-0 pr-1 pl-3.5 text-[13px] leading-snug text-ink-700 shadow-float app:flex"
+        >
+          <Pointer className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          <span className="min-w-0 flex-1 py-2.5">
+            지도를 <b className="font-extrabold text-foreground">꾹 누르면</b> 그 자리로 반경이 옮겨져요
+          </span>
+          <button
+            type="button"
+            onClick={dismissHint}
+            aria-label="안내 닫기"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-500 active:bg-secondary"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -1284,6 +1407,37 @@ export function ExploreMapView({
               )}
             </p>
           )}
+          {layers.stores && (mapData.error || mapData.loading || mapData.list?.truncated) && (
+            // 매장 조회 상태: 불러오는 중 · 오류(다시 시도) · 영업 매장이 한도를 넘어 가까운 순으로만 보이는 경우
+            <p
+              role={mapData.error ? "alert" : "status"}
+              className={cn(
+                "pointer-events-auto flex max-w-72 items-center gap-1 rounded-2xl border border-input bg-white/95 py-1 pl-3 text-sm shadow-md",
+                mapData.error ? "pr-1 text-destructive" : "pr-3 text-ink-600",
+              )}
+            >
+              {mapData.error ? (
+                <>
+                  <span className="py-2">매장을 불러오지 못했어요.</span>
+                  <button
+                    type="button"
+                    onClick={mapData.retry}
+                    className="min-h-11 shrink-0 rounded-full px-3 font-bold text-primary hover:bg-background"
+                  >
+                    다시 시도
+                  </button>
+                </>
+              ) : mapData.loading ? (
+                <span className="py-2">매장을 불러오는 중이에요…</span>
+              ) : (
+                <span className="py-2">
+                  영업 {mapData.list?.total.toLocaleString("ko-KR")}곳 중 가까운{" "}
+                  {mapData.list?.returned.toLocaleString("ko-KR")}
+                  곳만 보여요
+                </span>
+              )}
+            </p>
+          )}
           <div className="flex items-end gap-2">
             {layers.stores && (
               // 범례: 지도 마커와 같은 모양(영업 동그라미·폐업 네모)으로 그린다. 앱은 GPS 버튼 옆에 작게 둔다
@@ -1351,7 +1505,7 @@ export function ExploreMapView({
                   <p className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
                     {neighborhood.shortName} · {categoriesTitle} 상권 요약
                     <span className="text-sm font-bold text-primary tabular-nums">
-                      영업 {formatCount(areaStats.activeCount)}
+                      영업 {activeText(stats, mapData.loading)}
                     </span>
                   </p>
                   <p className="mt-0.5 text-sm text-ink-500">
@@ -1396,7 +1550,7 @@ export function ExploreMapView({
               <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
                 {neighborhood.shortName} · {categoriesTitle} 상권 요약
                 <span className="text-sm font-bold text-primary tabular-nums">
-                  영업 {formatCount(areaStats.activeCount)}
+                  영업 {activeText(stats, mapData.loading)}
                 </span>
               </h2>
               <p className="mt-0.5 text-sm text-ink-500">

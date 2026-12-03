@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { ExploreMapView } from "@/components/screens/explore-map-view";
 import type { MapLayers } from "@/lib/entry-draft";
-import { buildDongSummary, generateStores } from "@/lib/mock/startup/calc";
 import { CATEGORIES, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood } from "@/lib/mock/startup/types";
 import type { SessionStorageLike } from "@/lib/session";
@@ -119,18 +118,15 @@ describe("시안 화면 선택값 보관 (Notion 기획서 2장: 로그인 후 �
 describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
   const neighborhood = NEIGHBORHOODS[0] as Neighborhood;
   const category = CATEGORIES[0] as Category;
-  const dongSummary = buildDongSummary(neighborhood, category);
   const render = (dongLocked: boolean, layers?: MapLayers, categories?: Category[], area: "radius" | "dong" = "dong") =>
     renderToStaticMarkup(
       createElement(ExploreMapView, {
         neighborhood,
         category,
         radiusM: 500,
-        stores: generateStores(neighborhood, category),
         pinCenter: INITIAL_PIN,
         onMovePin: () => {},
         onReset: () => {},
-        radiusStats: { activeCount: 12, open1yCount: 3, close1yCount: 2 },
         onGoDiagnose: () => {},
         onGoContract: () => {},
         dongLocked,
@@ -149,10 +145,10 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     expect(markup).not.toContain(`aria-label="분석 업종"`);
     expect(markup).toContain("영업 매장");
     expect(markup).toContain(`인허가 기준 · ${picked[0]!.label} 외 1`);
-    expect(markup).toContain("업종별 집계");
-    for (const c of picked)
-      expect(markup).toContain(`<th scope="row" class="py-1.5 text-left font-bold text-foreground">${c.label}</th>`);
-    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label} 외 1`));
+    // 업종 칩은 없다. 서버 렌더링에는 API 응답이 없으므로 분기 없이 동 이름·업종만 적고 불러오는 중으로 둔다
+    expect(markup).not.toContain(`집계 업종"`);
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${picked[0]!.label} 외 1`));
+    expect(markup).toContain("이 동네 집계를 불러오는 중이에요");
     // 집계 이름은 `행정동 집계`가 아니라 그 동 이름으로 적는다
     expect(markup).not.toContain("행정동 집계");
     // 행정동 기준이면 반경 매장 수는 접어 둔다
@@ -160,21 +156,34 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
   });
 
   it("업종을 고르지 않았으면(전체) 9종 합계를 보이고, 업종별 표는 5줄만 보인 뒤 더보기로 펼친다", () => {
-    const markup = render(false, undefined, []);
+    const markup = render(false, undefined, [], "radius");
+    const row = (c: Category) => new RegExp(`aria-label="${c.label}(으로|로) 진단하기"`);
     expect(markup).toContain("인허가 기준 · 전체");
-    for (const c of CATEGORIES.slice(0, 5)) expect(markup).toContain(`>${c.label}</th>`);
-    for (const c of CATEGORIES.slice(5)) expect(markup).not.toContain(`>${c.label}</th>`);
+    for (const c of CATEGORIES.slice(0, 5)) expect(markup).toMatch(row(c));
+    for (const c of CATEGORIES.slice(5)) expect(markup).not.toMatch(row(c));
     expect(markup).toContain(`더보기 (${CATEGORIES.length - 5}개 더)`);
     // 5개 이하면 더보기가 없다
-    expect(render(false, undefined, CATEGORIES.slice(0, 5))).not.toContain("더보기");
+    expect(render(false, undefined, CATEGORIES.slice(0, 5), "radius")).not.toContain("더보기");
   });
 
   it("업종을 하나만 고르면 그 업종 하나의 행정동 집계를 보여 준다", () => {
     const picked = [CATEGORIES[2] as Category];
     const markup = render(false, undefined, picked);
     expect(markup).toContain("영업 동일업종");
-    expect(markup).not.toContain("업종별 집계");
-    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label}`));
+    expect(markup).not.toContain("업종별 매장 수");
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${picked[0]!.label}`));
+  });
+
+  it("1년 개업은 업종을 몇 개 골랐든(전체 포함) 합산 숫자를 보이고 '업종 1개 선택 시' 안내는 없다 (A07 합산)", () => {
+    const two = [CATEGORIES[0] as Category, CATEGORIES[1] as Category];
+    for (const markup of [
+      render(false),
+      render(false, undefined, two),
+      render(false, undefined, [CATEGORIES[0] as Category]),
+    ]) {
+      expect(markup).toContain("1년 개업");
+      expect(markup).not.toContain("업종 1개 선택 시");
+    }
   });
 
   it("조건을 고르기 전에는 바탕 지도만 보여 주고 지역·반경·요약을 그리지 않는다", () => {
@@ -214,13 +223,13 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     const markup = render(false, undefined, undefined, "radius");
     expect(markup).toContain('aria-label="반경 500m 매장 수"');
     expect(markup).toMatch(/\S+동 상권 지표도 보기/);
-    expect(markup).not.toContain("일평균 유동");
+    expect(markup).not.toContain("이 동네 집계를 불러오는 중이에요");
   });
 
   it("행정동 기준이면 동 안 매장 수와 상권 지표를 위에 보이고, 반경 매장 수는 접어 둔다", () => {
     const markup = render(false);
     expect(markup).toMatch(/aria-label="\S+동 안 매장 수"/);
-    expect(markup).toContain("일평균 유동");
+    expect(markup).toContain("이 동네 집계를 불러오는 중이에요");
     expect(markup).toContain("반경 500m 매장 수도 보기");
     expect(markup).not.toContain('aria-label="반경 500m 매장 수"');
   });
@@ -229,16 +238,16 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     const markup = render(true);
     expect(markup).toMatch(/aria-label="\S+동 안 매장 수"/);
     expect(markup).toContain("로그인하고 보기");
-    expect(markup).not.toContain("일평균 유동");
-    expect(markup).not.toContain(`추정매출 ${dongSummary.avgSalesMan.toLocaleString("ko-KR")}만`);
-    expect(markup).not.toContain(`폐업 ${dongSummary.closeRate}%`);
+    // 잠금 안내 문장에도 이 낱말이 있으므로 값이 붙는 모양만 확인한다
+    expect(markup).not.toContain("유동인구 ");
+    expect(markup).not.toContain("추정매출 ");
     // 매장 수는 로그인 전에도 보인다
     expect(markup).toContain("1년 개업");
   });
 
-  it("로그인하면 행정동 지표를 보여 준다", () => {
+  it("로그인하면 잠금 안내 대신 행정동 집계 자리를 보여 준다 (응답 전에는 불러오는 중)", () => {
     const markup = render(false);
-    expect(markup).toContain("일평균 유동");
+    expect(markup).toContain("이 동네 집계를 불러오는 중이에요");
     expect(markup).not.toContain("로그인하고 보기");
   });
 });

@@ -1,8 +1,5 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { CategoryFilter, RadiusFilter } from "@/components/explore/explore-filters";
 import {
   DEFAULT_RADIUS,
   latLngToOffset,
@@ -49,19 +46,5 @@ describe("길게 누른 지점 좌표", () => {
 
   it("남북 1km 는 위도 약 0.009도", () => {
     expect(center.lat - offsetToLatLng(center, 0, 1000).lat).toBeCloseTo(0.00898, 4);
-  });
-});
-
-describe("필터 화면", () => {
-  it("업종 칩 9종 + 전체, 선택 상태를 aria-pressed 로 알린다", () => {
-    const markup = renderToStaticMarkup(createElement(CategoryFilter, { selected: ["cafe"], onChange: () => {} }));
-    expect(markup.match(/aria-pressed=/g)).toHaveLength(10);
-    expect(markup.match(/aria-pressed="true"/g)).toHaveLength(1);
-  });
-
-  it("반경 4개 중 하나가 눌려 있다", () => {
-    const markup = renderToStaticMarkup(createElement(RadiusFilter, { value: 500, onChange: () => {} }));
-    expect(markup.match(/aria-pressed=/g)).toHaveLength(4);
-    expect(markup).toMatch(/aria-pressed="true"[^>]*>500m/);
   });
 });

@@ -5,12 +5,12 @@
  */
 
 import type { SessionStatus, SessionStorageLike } from "@/lib/session";
-import { isProtectedPath } from "@/lib/return-to";
+import { isLoginGatedPath } from "@/lib/return-to";
 
 export type ConsentStatus = "unknown" | "checking" | "agreed" | "needed" | "error";
 
-/** 약관 문서와 로그인 화면은 동의 창 없이 볼 수 있어야 한다 */
-const CONSENT_FREE_PATHS = ["/terms", "/privacy", "/login", "/auth"] as const;
+/** 로그인·콜백 화면에는 동의 창을 띄우지 않는다. 약관 본문은 동의 창 안에서 펼쳐 보므로 별도 경로가 없다(SCRUM-173) */
+const CONSENT_FREE_PATHS = ["/login", "/auth"] as const;
 
 function isConsentFreePath(pathname: string): boolean {
   const path = pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
@@ -29,7 +29,8 @@ export function consentGateView(session: SessionStatus, status: ConsentStatus, p
   const free = isConsentFreePath(pathname);
   return {
     sheet: !free && (status === "needed" || status === "error"),
-    holdProtected: isProtectedPath(pathname),
+    // 로그인 없이 여는 예시 화면도 로그인한 미동의 사용자에게는 그리지 않는다. 계약 기록 등 API 를 부르기 때문이다
+    holdProtected: isLoginGatedPath(pathname),
   };
 }
 

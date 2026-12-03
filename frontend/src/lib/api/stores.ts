@@ -1,9 +1,13 @@
+import type { CountValue } from "./areas";
 import { apiRequest } from "./client";
 
 /**
- * A05 GET /api/v1/stores (Notion API 명세서 4장). 로그인 없이 쓴다.
- * openapi.yaml 에 아직 없어 명세서대로 적었다. BE 명세가 올라오면 생성 타입으로 바꾼다.
+ * A05 GET /api/v1/stores (Notion API 명세서 4장, 12/2 폐업 매장·dong_code 추가: SCRUM-299·SCRUM-294).
+ * 로그인 없이 쓴다. `docs/api/openapi.yaml`에는 SCRUM-299가 머지돼야 올라오므로 명세서대로 적었다.
+ * openapi.yaml 이 갱신되면 생성 타입으로 바꾼다.
  */
+export type StoreStatus = "open" | "closed";
+
 export type StoreItem = {
   /** `source:관리번호` */
   id: string;
@@ -13,21 +17,44 @@ export type StoreItem = {
   lat: number;
   lng: number;
   distance_m: number;
+  status: StoreStatus;
+  /** 폐업일(YYYY-MM-DD). 영업 중이면 null */
+  closed_on: string | null;
 };
 
+/**
+ * `total`·`returned`·`truncated`·`category_counts` 는 영업 중 매장만 센다.
+ * `closed_1y` 가 exact 일 때만 `items` 에 폐업 매장이 들어 있다(영업 중 뒤에, 가까운 순, 최대 500건).
+ */
 export type StoreList = {
   total: number;
   returned: number;
   truncated: boolean;
   category_counts: { category_id: string; count: number }[];
+  closed_1y: CountValue;
   base_date: string | null;
   items: StoreItem[];
 };
 
-export type StoreQuery = { lat: number; lng: number; radius: number; categories: readonly string[]; limit?: number };
+/** `dongCode` 가 있으면 `radius` 는 무시하고 그 행정동 경계 안을 조회한다. 없는 동이면 404 */
+export type StoreQuery = {
+  lat: number;
+  lng: number;
+  radius: number;
+  categories: readonly string[];
+  limit?: number;
+  dongCode?: string;
+};
 
 export const listStores = (query: StoreQuery, signal?: AbortSignal) =>
   apiRequest<StoreList>("/api/v1/stores", {
-    query: { lat: query.lat, lng: query.lng, radius: query.radius, category: query.categories, limit: query.limit },
+    query: {
+      lat: query.lat,
+      lng: query.lng,
+      radius: query.radius,
+      category: query.categories,
+      limit: query.limit,
+      dong_code: query.dongCode,
+    },
     signal,
   });

@@ -17,9 +17,9 @@ import { createDiagnosis, getDiagnosis, type DiagnosisDetail } from "@/lib/api/d
 import { ApiError } from "@/lib/api/errors";
 import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
 import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
-import { buildDongSummary, calcLoss, calcProfit, generateStores } from "@/lib/mock/startup/calc";
+import { buildDongSummary, calcLoss, calcProfit } from "@/lib/mock/startup/calc";
 import { clearLegacyRecords } from "@/lib/legacy-records";
-import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, MAP_SCALE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import { contractStageAfterNavigation } from "@/lib/contract-records";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
@@ -43,9 +43,7 @@ import type {
   Neighborhood,
   Point,
   RadiusM,
-  RadiusStats,
   Report,
-  Store,
 } from "@/lib/mock/startup/types";
 
 type Setter<T> = (value: T | ((previous: T) => T)) => void;
@@ -78,8 +76,6 @@ export type StartupState = {
    * 사용법 안내의 `예시로 따라 해보기`가 예시 상권을 고르기 전 선택으로 돌려놓을 때 쓴다.
    */
   restoreSelectionRaw: (raw: string | null) => void;
-  stores: Store[];
-  radiusStats: RadiusStats;
   dongSummary: DongSummary;
   formState: FormState;
   setFormState: Setter<FormState>;
@@ -171,28 +167,6 @@ function toSaved(selection: Selection): StartupSelection {
       ? { lat: selection.neighborhood.pinLat, lng: selection.neighborhood.pinLng }
       : {}),
   };
-}
-
-/** 고른 업종마다 예시 매장을 만들어 합친다. 고르지 않았으면 9종 전체 */
-function storesFor(neighborhood: Neighborhood, categories: Category[]): Store[] {
-  return (categories.length > 0 ? categories : CATEGORIES).flatMap((c) => generateStores(neighborhood, c));
-}
-
-function radiusStatsFor(stores: Store[], pinCenter: Point, radiusM: RadiusM): RadiusStats {
-  let activeCount = 0;
-  let open1yCount = 0;
-  let close1yCount = 0;
-  for (const store of stores) {
-    const distanceM = Math.sqrt((store.x - pinCenter.x) ** 2 + (store.y - pinCenter.y) ** 2) / MAP_SCALE;
-    if (distanceM > radiusM) continue;
-    if (store.status === "active") {
-      activeCount += 1;
-      if (store.openedWithin1y) open1yCount += 1;
-    } else {
-      close1yCount += 1;
-    }
-  }
-  return { activeCount, open1yCount, close1yCount };
 }
 
 function costParamsFrom(formState: FormState, rentMan: number | null = null): CostParams {
@@ -386,8 +360,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [appliedContract, setAppliedContract] = useState<AppliedContract | null>(null);
   const [contractDraft, setContractDraft] = useState<ContractDraft | null>(null);
 
-  const stores = useMemo(() => storesFor(neighborhood, categories), [neighborhood, categories]);
-  const radiusStats = useMemo(() => radiusStatsFor(stores, pinCenter, radiusM), [stores, pinCenter, radiusM]);
   const dongSummary = useMemo(() => buildDongSummary(neighborhood, category), [neighborhood, category]);
 
   const buildCostParams = useCallback(
@@ -427,8 +399,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setChosen(restored);
         saveSelection(toSaved(restored));
       },
-      stores,
-      radiusStats,
       dongSummary,
       formState,
       setFormState,
@@ -537,8 +507,6 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       categories,
       radiusM,
       pinCenter,
-      stores,
-      radiusStats,
       dongSummary,
       formState,
       buildCostParams,

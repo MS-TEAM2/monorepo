@@ -40,13 +40,26 @@ describe("동의 창과 보호 화면 (기획 M10 R8)", () => {
     expect(consentGateView("logged_in", "checking", "/")).toEqual({ sheet: false, holdProtected: false });
   });
 
+  it("로그인 없이 여는 예시 화면도 미동의 사용자에게는 그리지 않는다 (SCRUM-325)", () => {
+    for (const path of ["/contract", "/diagnose/preview"]) {
+      expect(consentGateView("logged_in", "needed", path)).toEqual({ sheet: true, holdProtected: true });
+      expect(consentGateView("logged_out", "needed", path)).toEqual({ sheet: false, holdProtected: false });
+    }
+  });
+
   it("확인에 실패하면 다시 시도 창을 띄운다", () => {
     expect(consentGateView("logged_in", "error", "/").sheet).toBe(true);
   });
 
-  it("약관 문서와 로그인 화면에서는 창을 띄우지 않아 약관을 읽을 수 있다", () => {
-    for (const path of ["/terms", "/privacy", "/privacy.html", "/login", "/auth/callback"]) {
+  it("로그인·콜백 화면에서는 창을 띄우지 않는다", () => {
+    for (const path of ["/login", "/login.html", "/auth/callback"]) {
       expect(consentGateView("logged_in", "needed", path).sheet).toBe(false);
+    }
+  });
+
+  it("없앤 약관 경로(/terms, /privacy)는 더 이상 예외가 아니다 (SCRUM-173)", () => {
+    for (const path of ["/terms", "/privacy", "/privacy.html"]) {
+      expect(consentGateView("logged_in", "needed", path).sheet).toBe(true);
     }
   });
 });

@@ -831,6 +831,8 @@ export interface components {
             findings: components["schemas"]["ContractFinding"][];
             /** @description 법령 확인을 실행하지 않았거나 분석 전·실패면 null */
             law_check: components["schemas"]["ContractLawCheck"] | null;
+            /** @description 특약별 판정. 실행하지 않았거나 분석 전·실패면 null */
+            judgments: components["schemas"]["ContractJudgments"] | null;
             /** @description 가장 최근 계약 반영 결과 */
             application: components["schemas"]["ContractApplication"] | null;
             /** Error Code */
@@ -927,6 +929,102 @@ export interface components {
             law: components["schemas"]["ContractLaw"] | null;
             /** Confidence */
             confidence: number;
+        };
+        /**
+         * ContractJudgment
+         * @description 특약 한 줄의 판정. ok의 reason·question은 빈 문자열이고 check_points·laws는 빈 배열이다.
+         */
+        ContractJudgment: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Page No */
+            page_no: number;
+            /**
+             * Evidence Text
+             * @description 마스킹한 원문
+             */
+            evidence_text: string;
+            /**
+             * Verdict
+             * @description ok(괜찮음)는 위험 신호를 찾지 못했다는 뜻이며 문제가 없다는 보증이 아니다
+             * @enum {string}
+             */
+            verdict: "ok" | "check" | "caution";
+            /**
+             * Phrase
+             * @description 줄에서 문제가 되는 구절. 줄에 그대로 있는 글이며 알 수 없으면 null
+             */
+            phrase: string | null;
+            /**
+             * Rule Id
+             * @description R01–R08이 찾은 줄만 값이 있고 나머지는 null
+             */
+            rule_id: string | null;
+            /**
+             * Severity
+             * @description rule_id가 있을 때만
+             */
+            severity: ("high" | "medium" | "low") | null;
+            /**
+             * Reason
+             * @description 규칙별·유형별 고정 문구
+             */
+            reason: string;
+            /** Check Points */
+            check_points: string[];
+            /**
+             * Question
+             * @description 중개사에게 물을 질문
+             */
+            question: string;
+            /**
+             * Laws
+             * @description 규칙 주제의 조문. 검색 결과에 있던 조문이며 그 줄에 적용된다는 뜻은 아니다
+             */
+            laws: components["schemas"]["ContractJudgmentLaw"][];
+        };
+        /**
+         * ContractJudgmentLaw
+         * @description 판정의 근거 조문. 분석할 때 검색한 조문의 값이다. 규칙 주제의 조문만 담는다.
+         */
+        ContractJudgmentLaw: {
+            /** Law Name */
+            law_name: string;
+            /**
+             * Article No
+             * @description '10' 또는 '19의2' 형식
+             */
+            article_no: string;
+            /** Title */
+            title: string;
+            /**
+             * Effective On
+             * Format: date
+             */
+            effective_on: string;
+            /** Source Url */
+            source_url: string;
+            /**
+             * Plain
+             * @description 팀이 미리 쓴 쉬운 설명. 없으면 null
+             */
+            plain: string | null;
+        };
+        /**
+         * ContractJudgments
+         * @description 특약별 판정. failed는 법령 근거를 붙이지 못했다는 뜻이고 items에 R01–R08 판정은 있다.
+         */
+        ContractJudgments: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "failed";
+            /** Items */
+            items: components["schemas"]["ContractJudgment"][];
         };
         /** ContractLaw */
         ContractLaw: {

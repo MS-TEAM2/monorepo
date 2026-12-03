@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { GuestPreviewNote } from "@/components/auth/guest-preview-note";
+import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
 import { alertAt, notify } from "@/components/feedback/toast";
 import { ContractScan } from "@/components/illustrations";
@@ -23,6 +25,7 @@ import {
   CONTRACT_CONSENTS,
   type ContractConsent,
 } from "@/lib/contract-consent";
+import { prepareContractPhotos } from "@/lib/contract-image";
 import {
   ACCEPTED_TYPES,
   addContractFiles,
@@ -39,7 +42,12 @@ import {
 import { formatMan } from "@/lib/mock/startup/calc";
 import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { contractReviewHref } from "@/lib/routes";
+import { getSessionStatus } from "@/lib/session";
+import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
+
+/** 로그아웃 상태로 실제 올리기를 누르면 띄우는 로그인 창 제목 */
+const UPLOAD_FEATURE = "계약서 올리기";
 
 type LoadedDiagnosis = {
   id: string;
@@ -71,8 +79,11 @@ export function ContractUpload({
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // 로그아웃 상태에서는 예시 계약서만 쓴다. 진단 조회(A11)·접수(A15)를 부르지 않는다 (SCRUM-325)
+  const guest = useSessionStatus() !== "logged_in";
+  const { openLogin } = useRequireLogin();
 
-  const linkId = diagnosisId && diagnosisId !== unlinkedId ? diagnosisId : null;
+  const linkId = diagnosisId && diagnosisId !== unlinkedId && !guest ? diagnosisId : null;
   const current = linkId && loaded?.id === linkId ? loaded : null;
   const link: DiagnosisLinkStatus = linkId ? (current?.status ?? "loading") : "none";
   const linkableId = linkableDiagnosisId(linkId, link);
@@ -107,6 +118,9 @@ export function ContractUpload({
   // 브라우저(웹)에서는 카메라 찍기 버튼을 두지 않는다. 앱에서만 스캐너(구버전 앱은 카메라)를 연다
   const showCamera = appInfo !== null;
   const [scanning, setScanning] = useState(false);
+  /** 고른 사진을 줄여 다시 그리는 중. 이 동안 파일 목록이 바뀌지 않게 고르기·빼기·올리기를 막는다 */
+  const [preparing, setPreparing] = useState(false);
+  const busy = submitting || preparing;
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
 
   const changeConsents = (next: boolean[]) => {
@@ -125,15 +139,31 @@ export function ContractUpload({
   const askConsent = () =>
     alertAt(consentRef.current, "필수 항목에 동의해 주세요", { description: "동의하면 바로 찍거나 고를 수 있어요." });
 
+  /** 로그아웃 상태면 로그인 창을 띄우고 true. 정적 HTML 은 로그아웃 상태로 그려지므로 누른 순간의 저장소를 읽는다 */
+  const promptLogin = () => {
+    if (getSessionStatus() === "logged_in") return false;
+    openLogin(undefined, UPLOAD_FEATURE);
+    return true;
+  };
+  const lockedPick = () => {
+    if (!promptLogin()) askConsent();
+  };
+
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
 
-  const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
+  const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
     // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
-    if (picked.length === 0 || !allConsented) return;
-    addPicked(picked);
+    if (picked.length === 0 || !allConsented || guest || busy) return;
+    // 큰 사진(iPhone 사진 보관함의 HEIC 등)은 글자 인식에 맞게 줄여 JPEG 로 다시 그린다 (SCRUM-306)
+    setPreparing(true);
+    try {
+      addPicked(await prepareContractPhotos(picked));
+    } finally {
+      setPreparing(false);
+    }
   };
 
   const addPicked = (picked: File[]) => {
@@ -149,6 +179,7 @@ export function ContractUpload({
 
   /** 앱 계약서 스캐너. 안내 테두리 안만 잘라 올리므로 글자 인식이 더 잘 된다 */
   const scan = async () => {
+    if (promptLogin()) return;
     if (!allConsented) return askConsent();
     setScanning(true);
     try {
@@ -163,6 +194,7 @@ export function ContractUpload({
 
   const submit = async () => {
     if (submitting) return;
+    if (promptLogin()) return;
     if (!allConsented) return askConsent();
     if (files.length === 0) {
       return alertAt(pickerRef.current, "올릴 계약서를 찍거나 골라 주세요");
@@ -199,6 +231,12 @@ export function ContractUpload({
 
   return (
     <div className="space-y-5">
+      {guest && (
+        <GuestPreviewNote title="로그인하면 내 계약서를 올려 검토할 수 있어요" feature={UPLOAD_FEATURE}>
+          지금은 아래 ‘예시 계약서로 둘러보기’로 조건 확인과 반영 결과를 미리 볼 수 있어요.
+        </GuestPreviewNote>
+      )}
+
       <DiagnosisTarget
         status={link}
         diagnosis={current?.detail ?? null}
@@ -236,11 +274,11 @@ export function ContractUpload({
             <button
               type="button"
               onClick={scan}
-              disabled={submitting || scanning}
-              aria-disabled={!allConsented || undefined}
+              disabled={busy || scanning}
+              aria-disabled={!allConsented || guest || undefined}
               className={cn(
                 "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                allConsented ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
+                allConsented && !guest ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
               )}
             >
               <ScanLine className="size-6" aria-hidden="true" />
@@ -259,9 +297,9 @@ export function ContractUpload({
               hint="종이 계약서"
               accept={CAMERA_TYPES}
               capture
-              locked={!allConsented}
-              disabled={submitting}
-              onLocked={askConsent}
+              locked={!allConsented || guest}
+              disabled={busy}
+              onLocked={lockedPick}
               onChange={pickFiles}
             />
           ) : null}
@@ -273,9 +311,9 @@ export function ContractUpload({
             hint="사진·PDF"
             accept={ACCEPTED_TYPES}
             multiple
-            locked={!allConsented}
-            disabled={submitting}
-            onLocked={askConsent}
+            locked={!allConsented || guest}
+            disabled={busy}
+            onLocked={lockedPick}
             onChange={pickFiles}
           />
         </div>
@@ -306,7 +344,7 @@ export function ContractUpload({
                 </span>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={busy}
                   aria-label={`${file.name} 빼기`}
                   onClick={() => changeFiles(files.filter((_, i) => i !== index))}
                   className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
@@ -345,7 +383,7 @@ export function ContractUpload({
         {/* 준비가 덜 됐어도 누를 수 있게 둔다. 누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
         <button
           type="button"
-          disabled={submitting}
+          disabled={busy}
           aria-disabled={!canSubmit || undefined}
           onClick={submit}
           data-coach="contract-submit"
@@ -356,7 +394,13 @@ export function ContractUpload({
               : "bg-muted text-ink-400 shadow-none",
           )}
         >
-          {submitting ? "올리는 중이에요…" : "계약서 올리기"}
+          {submitting
+            ? "올리는 중이에요…"
+            : preparing
+              ? "사진을 준비하고 있어요…"
+              : guest
+                ? "로그인하고 계약서 올리기"
+                : "계약서 올리기"}
         </button>
       </StickyActions>
 
@@ -582,7 +626,7 @@ function FilePicker({
   primary?: boolean;
   /** 한 줄짜리 얇은 버튼. 버튼이 하나뿐인 웹에서 쓴다 */
   compact?: boolean;
-  /** 동의 전. 눌러도 파일 창을 열지 않고 onLocked 로 동의 칸을 안내한다 */
+  /** 동의 전이거나 로그아웃 상태. 눌러도 파일 창을 열지 않고 onLocked 로 동의 칸이나 로그인 창을 안내한다 */
   locked: boolean;
   disabled: boolean;
   onLocked: () => void;

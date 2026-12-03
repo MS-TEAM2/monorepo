@@ -1,27 +1,46 @@
 "use client";
 
-import { ChevronLeft, ClipboardCheck } from "lucide-react";
-import { Fragment, useId, type ChangeEvent, type ReactNode } from "react";
+import { ArrowRight, CalendarDays, ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { Fragment, useId, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
-import { CheckCircle } from "@/components/screens/check-circle";
+import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import {
-  confirmAllCards,
-  confirmationProgress,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogIcon,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
+import {
+  buildTermsRequest,
   contractPeriod,
+  dateFromInput,
   detailSummary,
   endDateAfter,
   formatDateInput,
   formatPeriod,
+  inputFromDate,
   LOW_CONFIDENCE,
   MAX_SCOPE_LENGTH,
   periodProblem,
   REQUIRED_FIELD_KEYS,
   termCards,
+  termsToSave,
 } from "@/lib/contract-terms";
+import { NOT_ENTERED } from "@/lib/diagnosis-summary";
 import type { ContractField, ContractFieldDetail, YesNo } from "@/lib/mock/startup/types";
 import { sanitizeNumber } from "@/lib/number-input";
 import { cn } from "@/lib/utils";
@@ -37,15 +56,21 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
   restore: INC.largeMan,
 };
 
+/** 하단 고정 영역의 주 버튼 (저장하기·반영 결과 보기) */
+const PRIMARY_ACTION_CLASS =
+  "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
+
 const INPUT_CLASS =
   "h-12 w-full rounded-2xl border border-line-strong bg-secondary px-4 text-right text-base font-bold text-foreground placeholder:font-medium placeholder:text-ink-300 focus:border-brand-light focus:outline-none";
 
 /** 계약 기간 빠른 버튼 */
 const PERIOD_YEARS = [1, 2, 3] as const;
 
+/** 칸 이름이 '월세 부가세'라 칩은 짧게 쓴다. 모름은 빈 값이고 저장(A17)하면 null 이다 */
 const VAT_OPTIONS = [
-  { value: "포함", label: "월세에 포함" },
-  { value: "별도", label: "월세와 별도" },
+  { value: "포함", label: "포함" },
+  { value: "별도", label: "별도" },
+  { value: "", label: UNKNOWN_LABEL },
 ] as const;
 
 /** 읽지 못했거나 신뢰도가 낮아 직접 확인해 채워야 하는 칸 */
@@ -60,7 +85,10 @@ export function termCardElement(key: string | null): HTMLElement | null {
 
 export type ContractFieldsUpdate = (previous: ContractField[]) => ContractField[];
 
-/** S07 조건 확인. 추출값을 원문 근거와 비교해 고치고, 체크한 조건만 확인한 것으로 본다 */
+/**
+ * S07 조건 확인. 추출값을 원문 근거와 비교해 고친다. 항목마다 체크하지 않고, 저장(반영)할 때 값이 있는 항목을
+ * 모두 확인한 것으로 본다(SCRUM-312). 월세·계약 기간이 비었거나 값이 틀리면 저장 전에 그 칸으로 데려간다.
+ */
 export function ContractTermsForm({
   fields,
   onChange,
@@ -68,6 +96,8 @@ export function ContractTermsForm({
   submitLabel,
   submitting = false,
   onSubmit,
+  confirmSave,
+  doneAction,
   backLabel,
   onBack,
 }: {
@@ -76,19 +106,40 @@ export function ContractTermsForm({
   error: ReactNode;
   submitLabel: string;
   submitting?: boolean;
-  onSubmit: () => void;
+  /** 값이 있는 항목을 모두 확인한 조건. 저장 검사(A17 과 같은 규칙)를 통과한 값만 넘긴다 */
+  onSubmit: (confirmed: ContractField[]) => void;
+  /**
+   * 있으면 저장 전에 확인 팝업을 띄운다(올린 계약의 A17 저장). `resaving` 이면 이전 반영 결과가 지워진다고 알린다.
+   * 예시 계약서는 저장하지 않고, 사용법 안내가 이 버튼 다음 단계로 바로 넘어가므로 쓰지 않는다
+   */
+  confirmSave?: { resaving: boolean };
+  /** 저장을 마치고 고친 값이 없을 때 저장 버튼 대신 보여 줄 주 버튼 (계약 반영 결과 보기) */
+  doneAction?: { href: string; label: string };
   backLabel: string;
   onBack: () => void;
 }) {
   const patchField = (key: string, patch: Partial<ContractField>) =>
     onChange((previous) => previous.map((field) => (field.key === key ? { ...field, ...patch } : field)));
-  const progress = confirmationProgress(fields);
+  /** 확인 팝업에 올린 조건. 팝업에서 저장하면 이 값을 넘긴다 */
+  const [pending, setPending] = useState<ContractField[] | null>(null);
+  // 저장할 A17 본문 그대로 요약해, 팝업에 보이는 값과 저장되는 값이 같다
+  const pendingSummary = pending ? termsConfirmSummary(buildTermsRequest(pending).body?.terms ?? []) : [];
+
+  const submit = () => {
+    const { confirmed, error: invalid, field } = termsToSave(fields);
+    if (!confirmed) {
+      // 팝업을 띄우기 전에 빠지거나 틀린 칸으로 데려간다 (A17 의 422 terms_incomplete 를 막는다)
+      alertAt(termCardElement(field), invalid);
+      return;
+    }
+    if (confirmSave) setPending(confirmed);
+    else onSubmit(confirmed);
+  };
 
   return (
     <>
       <MascotTip>
-        신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 채운 뒤 <strong className="font-bold">이 값 확인함</strong>을 체크해
-        주세요. 월세와 계약 기간은 꼭 확인해야 해요.
+        신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 틀리거나 빈 값을 고쳐 주세요. 월세와 계약 기간은 꼭 채워야 해요.
       </MascotTip>
 
       <fieldset disabled={submitting} className="min-w-0">
@@ -103,14 +154,7 @@ export function ContractTermsForm({
                 key={first.key}
                 delay={index * 50}
                 dataset={{ "term-keys": card.map((field) => field.key).join(" ") }}
-                className={cn(
-                  "rounded-2xl border p-4",
-                  low
-                    ? "border-warning-line bg-warning-soft"
-                    : card.every((field) => field.ok)
-                      ? "border-success-line"
-                      : "border-border",
-                )}
+                className={cn("rounded-2xl border p-4", low ? "border-warning-line bg-warning-soft" : "border-border")}
               >
                 {first.kind === "date" ? (
                   <PeriodField card={card} onPatch={patchField} />
@@ -123,18 +167,6 @@ export function ContractTermsForm({
         </ul>
       </fieldset>
 
-      {/* 항목을 훑어본 뒤 누르도록 목록 바로 아래에 둔다. 고정 영역에 넣으면 훑기 전부터 보이므로 넣지 않는다 */}
-      <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => onChange(confirmAllCards)}
-          className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
-        >
-          값 있는 항목 모두 확인
-        </button>
-      </div>
-
       {error && (
         <div
           role="alert"
@@ -144,11 +176,7 @@ export function ContractTermsForm({
         </div>
       )}
 
-      <StickyActions surface="page" className="space-y-2">
-        <p className="text-right text-sm text-ink-500 tabular-nums">
-          {progress.total}개 중 <strong className="text-primary">{progress.confirmed}개</strong> 확인
-          {progress.empty > 0 && ` · 값 없는 항목 ${progress.empty}개`}
-        </p>
+      <StickyActions surface="page">
         <div className="flex gap-2">
           <button
             type="button"
@@ -159,18 +187,68 @@ export function ContractTermsForm({
             <ChevronLeft className="size-5" aria-hidden="true" />
             {backLabel}
           </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={onSubmit}
-            data-coach="contract-terms-submit"
-            className="flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
-          >
-            <ClipboardCheck className="size-4" aria-hidden="true" />
-            {submitting ? "저장하는 중이에요…" : submitLabel}
-          </button>
+          {doneAction && !submitting ? (
+            <Link href={doneAction.href} className={PRIMARY_ACTION_CLASS}>
+              {doneAction.label}
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={submit}
+              data-coach="contract-terms-submit"
+              className={PRIMARY_ACTION_CLASS}
+            >
+              <ClipboardCheck className="size-4" aria-hidden="true" />
+              {submitting ? "저장하는 중이에요…" : submitLabel}
+            </button>
+          )}
         </div>
       </StickyActions>
+
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          // 취소·바깥 누르기·뒤로 가기로 닫으면 아무것도 저장하지 않는다
+          if (!open) setPending(null);
+        }}
+      >
+        {/* 창업진단의 진단 전 최종 확인(SCRUM-247)과 같은 모양. 값 요약이 들어가 넓게 두고, 아주 작은 화면에서만 요약 칸 안에서 스크롤한다 */}
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogIcon>
+              <ClipboardCheck />
+            </AlertDialogIcon>
+            <AlertDialogTitle>이 값으로 저장할까요?</AlertDialogTitle>
+            {confirmSave?.resaving ? (
+              <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft px-3 py-2 text-left text-[13px] text-warning-700 sm:text-sm">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <b>다시 저장하면 이전에 계산한 손익 반영 결과는 지워져요.</b> 계약서 원문과 같은지 확인해 주세요.
+                </span>
+              </AlertDialogDescription>
+            ) : (
+              <AlertDialogDescription>
+                계약서 원문과 같은지 마지막으로 확인해 주세요. ‘{NOT_ENTERED}’ 항목은 저장하지 않아요.
+              </AlertDialogDescription>
+            )}
+          </AlertDialogHeader>
+          <DiagnosisInputSummary className="min-h-0 overflow-y-auto" groups={pendingSummary} />
+          <AlertDialogFooter>
+            <AlertDialogCancel>다시 보기</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const confirmed = pending;
+                setPending(null);
+                if (confirmed) onSubmit(confirmed);
+              }}
+            >
+              이대로 저장하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
@@ -196,6 +274,65 @@ function ConfidenceBadge({ field }: { field: ContractField }) {
 
 const evidenceOf = (field: ContractField) =>
   field.src ? `원문${field.page ? ` ${field.page}쪽` : ""}: “${field.src}”` : "원문 근거 없음";
+
+/** 달력 연도 드롭다운의 범위. 계약 시작·종료일이 들어갈 만큼 앞뒤로 둔다 */
+const CALENDAR_YEARS_BEFORE = 10;
+const CALENDAR_YEARS_AFTER = 15;
+
+/**
+ * 날짜 이름 줄 오른쪽의 `달력` 버튼. 375px 2열에서는 숫자 칸 안에 아이콘을 둘 자리가 없어 이름 줄에 둔다.
+ * 누르면 달력(shadcn Calendar)이 떠서 날짜를 고르면 숫자로 친 것과 같은 `YYYY-MM-DD`가 들어가고 닫힌다.
+ * 칸에 날짜가 있으면 그 달을, 없으면 `fallback`(종료일이면 시작일) 달을, 그것도 없으면 이번 달을 연다
+ */
+function DatePickerButton({
+  value,
+  fallback,
+  label,
+  onPick,
+}: {
+  value: string;
+  fallback?: string;
+  label: string;
+  onPick: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = dateFromInput(value);
+  const thisYear = new Date().getFullYear();
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            SMALL_TAP,
+            "ml-auto inline-flex h-7 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-bold transition-colors before:-inset-y-2",
+            open ? "bg-primary text-primary-foreground" : "bg-primary-soft text-brand",
+          )}
+        >
+          <CalendarDays className="size-3.5" aria-hidden="true" />
+          달력
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto p-0">
+        <Calendar
+          mode="single"
+          captionLayout="dropdown"
+          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
+          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
+          selected={selected}
+          defaultMonth={selected ?? dateFromInput(fallback ?? "")}
+          onSelect={(date) => {
+            // 고른 날을 다시 누르면 선택이 풀리는데, 칸은 그대로 두고 닫기만 한다(지우기는 숫자 칸에서 한다)
+            if (date) onPick(inputFromDate(date));
+            setOpen(false);
+          }}
+          autoFocus
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** 계약 기간 카드. 시작일·종료일을 한 번에 확인하고, 계산한 기간은 제목 옆에 보여 준다 */
 function PeriodField({
@@ -270,6 +407,14 @@ function PeriodField({
                   {shortName(field)}
                 </>
               }
+              badge={
+                <DatePickerButton
+                  value={field.input}
+                  fallback={field.key === "end" ? start : undefined}
+                  label={`계약 ${shortName(field)} 달력에서 고르기`}
+                  onPick={(date) => onPatch(field.key, { input: date })}
+                />
+              }
             >
               {(id) => (
                 <input
@@ -285,7 +430,8 @@ function PeriodField({
                   aria-required
                   className={cn(
                     INPUT_CLASS,
-                    "min-w-0 tabular-nums min-[375px]:px-2",
+                    // 날짜는 길이가 같아 가운데 두고, 좌우 여백을 같게 한다(오른쪽 정렬이면 375px 2열에서 오른쪽이 붙어 보인다)
+                    "min-w-0 px-2 text-center tabular-nums",
                     problem && "border-destructive focus:border-destructive",
                   )}
                 />
@@ -339,12 +485,6 @@ function PeriodField({
           </div>
         ))
       )}
-      <div className="text-right">
-        <ConfirmCheck
-          checked={card.every((field) => field.ok)}
-          onChange={(ok) => card.forEach((field) => onPatch(field.key, { ok }))}
-        />
-      </div>
     </div>
   );
 }
@@ -355,7 +495,6 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
   const evidence = evidenceOf(field);
   // 빈칸의 기본 표시 "0"은 읽은 값처럼 보여서 대신 적는 글
   const placeholder = field.kind === "termination" && !isLow(field) ? "정한 금액 없음" : "원문 보고 입력";
-  const confirm = <ConfirmCheck checked={field.ok} onChange={(ok) => onPatch({ ok })} />;
   const detail = field.detail ?? {};
   const patchDetail = (patch: ContractFieldDetail) => onPatch({ detail: { ...detail, ...patch } });
 
@@ -384,6 +523,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
                 no="별도"
                 value={detail.coversRent ?? ""}
                 onChange={(coversRent) => patchDetail({ coversRent })}
+                unknown
               />
             </div>
             <OptionalDetail name="세부 조건" summary={detailSummary(field)}>
@@ -393,6 +533,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
                 no="불가"
                 value={detail.allowed ?? ""}
                 onChange={(allowed) => patchDetail({ allowed })}
+                unknown
               />
               <Labeled label="해지 통보 기간 (개월)">
                 {(id) => (
@@ -422,7 +563,6 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
             />
           </OptionalDetail>
         )}
-        {confirm}
       </NumberField>
     );
   }
@@ -432,7 +572,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
       <Labeled group={field.kind === "vat"} label={field.label} badge={badge} required={required} hint={evidence}>
         {(id, hintId, labelId) =>
           field.kind === "vat" ? (
-            <ChipChoice
+            <ChipRadio
               options={VAT_OPTIONS}
               value={field.input}
               onChange={(input) => onPatch({ input })}
@@ -453,7 +593,6 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
           )
         }
       </Labeled>
-      <div className="text-right">{confirm}</div>
     </div>
   );
 }
@@ -530,8 +669,61 @@ function Labeled({
 }
 
 /**
+ * 계약 조건 확인(S07)에서 셋 중 하나를 고르는 칩 (SCRUM-326). 빈 값은 '모름' 칩이 고른 것으로 보이고, 해제 동작은 없다.
+ * 같은 너비 3칸에 글자를 가운데 둔다. 화살표 키 이동·읽기는 네이티브 라디오가 맡는다.
+ */
+function ChipRadio<T extends string>({
+  options,
+  value,
+  onChange,
+  labelledBy,
+  describedBy,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: string;
+  onChange: (value: T) => void;
+  labelledBy: string;
+  describedBy?: string;
+}) {
+  const name = useId();
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className="grid grid-cols-3 gap-2"
+    >
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <label
+            key={option.label}
+            className={cn(
+              "relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-full border px-2 text-center text-sm whitespace-nowrap transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2",
+              selected
+                ? "border-primary bg-primary font-bold text-primary-foreground"
+                : "border-input bg-card font-medium text-ink-600 hover:border-brand-light hover:text-brand",
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={selected}
+              onChange={() => onChange(option.value)}
+              className="sr-only"
+            />
+            {option.label}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * 둘 중 하나를 고르는 칩. 고른 칩을 다시 누르면 해제해 빈 값이 된다.
- * 값·더하기 버튼처럼 오른쪽에 두고, 아래 `이 값 확인함` 체크와 헷갈리지 않게 체크 아이콘을 붙이지 않는다.
+ * 값·더하기 버튼처럼 오른쪽에 두고, 고른 칩은 색으로만 표시한다. 반영 결과(S08)의 종료 조건이 쓴다.
  */
 function ChipChoice<T extends string>({
   options,
@@ -576,44 +768,51 @@ function ChipChoice<T extends string>({
   );
 }
 
-/** 예·아니오 고르기. 아무것도 고르지 않으면 모름이다. 반영 결과(S08)의 종료 조건도 같이 쓴다 */
+/**
+ * 예·아니오 고르기. 아무것도 고르지 않으면 모름이다. 반영 결과(S08)의 종료 조건도 같이 쓴다.
+ * `unknown` 이면 '모름' 칩을 함께 보여 셋 중 하나를 고른다(S07). 없으면 지금처럼 다시 눌러 해제한다(S08).
+ */
 export function YesNoChoice({
   label,
   yes,
   no,
   value,
   onChange,
+  unknown,
 }: {
   label: string;
   yes: string;
   no: string;
   value: YesNo;
   onChange: (value: YesNo) => void;
+  unknown?: boolean;
 }) {
   return (
     <Labeled group label={label}>
-      {(_id, _hintId, labelId) => (
-        <ChipChoice
-          options={[
-            { value: "yes", label: yes },
-            { value: "no", label: no },
-          ]}
-          value={value}
-          onChange={onChange}
-          labelledBy={labelId}
-        />
-      )}
+      {(_id, _hintId, labelId) =>
+        unknown ? (
+          <ChipRadio
+            options={[
+              { value: "yes", label: yes },
+              { value: "no", label: no },
+              { value: "", label: UNKNOWN_LABEL },
+            ]}
+            value={value}
+            onChange={onChange}
+            labelledBy={labelId}
+          />
+        ) : (
+          <ChipChoice
+            options={[
+              { value: "yes", label: yes },
+              { value: "no", label: no },
+            ]}
+            value={value}
+            onChange={onChange}
+            labelledBy={labelId}
+          />
+        )
+      }
     </Labeled>
-  );
-}
-
-/** 칸 아래 오른쪽의 "이 값 확인함" 체크 */
-function ConfirmCheck({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
-      <CheckCircle checked={checked} />
-      <span className={cn("text-sm font-bold", checked ? "text-primary" : "text-ink-600")}>이 값 확인함</span>
-    </label>
   );
 }

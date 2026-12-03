@@ -30,8 +30,11 @@ type RequireLogin = {
   navigate: (href: string) => boolean;
   /** 링크 클릭에 쓴다. 로그인 창을 띄웠으면 true 를 돌려주고 호출한 쪽이 기본 이동을 막는다 */
   prompt: (href: string) => boolean;
-  /** 하단 로그인 창을 연다. 로그인하면 returnPath(없으면 지금 화면)로 돌아온다 */
-  openLogin: (returnPath?: string) => void;
+  /**
+   * 하단 로그인 창을 연다. 로그인하면 returnPath(없으면 지금 화면)로 돌아온다.
+   * feature 를 주면 "로그인 필요" 안내로 띄운다. 예시 화면 안의 실제 기능(계약서 올리기 등)에 쓴다 (SCRUM-325)
+   */
+  openLogin: (returnPath?: string, feature?: string) => void;
 };
 
 const LoginRequiredContext = createContext<RequireLogin | null>(null);
@@ -40,8 +43,8 @@ function currentPath(): string {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
 }
 
-/** 열린 로그인 창. target 이 있으면 로그인이 필요한 화면을 눌러서 연 것이다 */
-type SheetState = { target: string | null };
+/** 열린 로그인 창. locked 면 로그인이 필요한 기능을 눌러서 연 것이고, label 은 그 기능 이름이다 */
+type SheetState = { locked: boolean; label: string | null };
 
 /**
  * 로그인 창: 휴대폰 폭은 하단에서 올라오고, 넓은 화면은 가운데 모달로 뜬다 (Notion 기획서 2장: 로그인이 필요한 기능을 누르면 이유를 알리고 로그인을 받는다).
@@ -53,16 +56,16 @@ export function LoginRequiredProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [sheet, setSheet] = useState<SheetState | null>(null);
 
-  const openLogin = useCallback((returnPath?: string) => {
+  const openLogin = useCallback((returnPath?: string, feature?: string) => {
     saveLoginReturn(returnPath ?? currentPath());
-    setSheet({ target: null });
+    setSheet({ locked: feature !== undefined, label: feature ?? null });
   }, []);
 
   // 정적 HTML 은 로그아웃 상태로 그려지므로 누른 순간의 저장소를 읽는다
   const prompt = useCallback((href: string) => {
     if (!needsLoginPrompt(href, getSessionStatus())) return false;
     saveLoginReturn(href);
-    setSheet({ target: href });
+    setSheet({ locked: true, label: loginTargetLabel(href) });
     return true;
   }, []);
 
@@ -76,7 +79,6 @@ export function LoginRequiredProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(() => ({ navigate, prompt, openLogin }), [navigate, prompt, openLogin]);
-  const label = sheet?.target ? loginTargetLabel(sheet.target) : null;
 
   return (
     <LoginRequiredContext.Provider value={value}>
@@ -84,16 +86,16 @@ export function LoginRequiredProvider({ children }: { children: ReactNode }) {
       <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         <SheetContent side="adaptive" className="gap-0 overflow-y-auto">
           <SheetHeader>
-            {sheet?.target ? (
+            {sheet?.locked ? (
               <span className="inline-flex w-fit items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[12px] font-extrabold text-primary">
                 <LockKeyhole className="size-3" aria-hidden="true" />
                 로그인 필요
               </span>
             ) : null}
             <SheetTitle className="text-lg font-extrabold text-foreground">
-              {sheet?.target
-                ? label
-                  ? `${withTopicParticle(label)} 로그인 후 쓸 수 있어요`
+              {sheet?.locked
+                ? sheet.label
+                  ? `${withTopicParticle(sheet.label)} 로그인 후 쓸 수 있어요`
                   : "로그인이 필요한 기능이에요"
                 : "로그인"}
             </SheetTitle>

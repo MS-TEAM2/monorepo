@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { exploreHref, parseExploreQuery, type ExploreSelection } from "@/lib/explore";
 import {
   isLoginRequired,
+  isGuestPreviewPath,
+  isLoginGatedPath,
   isProtectedPath,
   LOGIN_REQUIRED_HREF,
   lastPublicPath,
@@ -30,7 +32,6 @@ describe("로그인 필요 화면 (Notion 기획서 2·3장)", () => {
     "/diagnose/",
     "/diagnose.html",
     "/report",
-    "/contract",
     "/contract/review",
     "/contract/result",
     "/saved",
@@ -42,12 +43,44 @@ describe("로그인 필요 화면 (Notion 기획서 2·3장)", () => {
     expect(isProtectedPath(path)).toBe(true);
   });
 
-  it.each(["/", "/explore", "/about-data", "/terms", "/privacy", "/login", "/auth/callback", "/diagnoses-intro"])(
+  it.each(["/", "/explore", "/about-data", "/login", "/auth/callback", "/diagnoses-intro"])(
     "%s 는 공개한다",
     (path) => {
       expect(isProtectedPath(path)).toBe(false);
     },
   );
+});
+
+describe("로그인 없이 여는 예시 화면 (SCRUM-325)", () => {
+  it.each([
+    "/diagnose/preview",
+    "/diagnose/preview/",
+    "/diagnose/preview.html",
+    "/contract",
+    "/contract/",
+    "/contract.html",
+  ])("%s 는 로그아웃 상태로도 연다", (path) => {
+    expect(isGuestPreviewPath(path)).toBe(true);
+    expect(isProtectedPath(path)).toBe(false);
+    // 약관 미동의 사용자는 여전히 막는다 (R8)
+    expect(isLoginGatedPath(path)).toBe(true);
+  });
+
+  it.each(["/diagnose", "/report", "/contract/review", "/contract/result", "/diagnose/preview/extra"])(
+    "%s 는 계속 로그인해야 연다",
+    (path) => {
+      expect(isGuestPreviewPath(path)).toBe(false);
+      expect(isProtectedPath(path)).toBe(true);
+    },
+  );
+
+  it("예시 계약서 화면은 로그인을 취소했을 때 돌아갈 공개 화면으로 기억한다", () => {
+    const storage = memoryStorage();
+    rememberPublicPath("/contract", { storage });
+    expect(lastPublicPath({ storage })).toBe("/contract");
+    rememberPublicPath("/contract/review?id=c1", { storage });
+    expect(lastPublicPath({ storage })).toBe("/contract");
+  });
 });
 
 describe("복귀 주소 검사", () => {
