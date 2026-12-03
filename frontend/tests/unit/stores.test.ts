@@ -81,6 +81,14 @@ describe("A05 예시 응답: 폐업 매장 (SCRUM-294·299)", () => {
     expect(list.items.some((store) => store.status === "closed")).toBe(false);
   });
 
+  it("개업 수는 조회 범위의 영업 중 매장 수에서 어림잡고 5건 미만이면 masked 다 (SCRUM-335)", () => {
+    const wide = sampleStores(CENTER.lat, CENTER.lng, 1000, ["cafe", "korean"], 1000);
+    expect(wide.opened_1y.status).toBe("exact");
+    expect(wide.opened_1y.count).toBe(Math.round(wide.total * 0.15));
+    const narrow = sampleStores(CENTER.lat, CENTER.lng, 150, ["bakery"], 1000);
+    expect(narrow.opened_1y).toEqual({ status: "masked", count: null, display: "5건 미만" });
+  });
+
   it("영업 중 매장이 limit 으로 잘려도 폐업 매장은 밀리지 않는다", () => {
     const list = sampleStores(CENTER.lat, CENTER.lng, 1000, ["korean", "cafe", "pub_chicken"], 10);
     expect(list.returned).toBe(10);

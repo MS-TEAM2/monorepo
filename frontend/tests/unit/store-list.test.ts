@@ -9,6 +9,7 @@ const EMPTY: StoreList = {
   returned: 0,
   truncated: false,
   category_counts: [],
+  opened_1y: { status: "masked", count: null, display: "5건 미만" },
   closed_1y: { status: "masked", count: null, display: "5건 미만" },
   base_date: null,
   items: [],

@@ -484,7 +484,7 @@ export function ExploreMapView({
     () => (singleCategory ? null : dongIndicatorRowsFrom(summaryChoices, categorySummaries.summaries)),
     [singleCategory, summaryChoices, categorySummaries.summaries],
   );
-  // 고른 기준의 합계: 영업·폐업은 A05(반경 또는 행정동), 1년 개업은 반경 A07 에서만 온다(행정동이면 비어 `-`)
+  // 고른 기준의 합계: 영업·폐업은 A05(반경 또는 행정동), 1년 개업은 반경이면 A07, 행정동이면 A05
   const areaCounts: StoreCounts = {
     active: stats?.activeCount ?? null,
     opened: stats?.opened1y ?? null,
