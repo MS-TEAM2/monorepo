@@ -193,7 +193,7 @@
 
 @theme inline {
   --font-sans:
-    var(--font-pretendard), "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    "Pretendard Variable", Pretendard, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --spacing-ctrl: var(--ctrl-h);
@@ -430,8 +430,11 @@ html[data-app] [data-map-marker] * {
 html {
   -webkit-tap-highlight-color: transparent;
 }
-:where(button, a, label, summary, input, select, textarea, [role="button"], [role="checkbox"], [role="tab"]) {
-  touch-action: manipulation;
+/* 기본값이라 base 층에 둔다. 층 밖에 두면 touch-none 같은 유틸리티를 늘 이겨, 끄는 손잡이 버튼이 스크롤로 취소된다 */
+@layer base {
+  :where(button, a, label, summary, input, select, textarea, [role="button"], [role="checkbox"], [role="tab"]) {
+    touch-action: manipulation;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   :where(button, a[class*="rounded"], label:has(> input[type="file"]), summary, [role="button"]):not([data-no-press]) {
