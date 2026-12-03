@@ -166,6 +166,29 @@ def database_url():
         admin.dispose()
 
 
+# A05 개업 수용 자리. 사직동 안이며 다른 시험과 겹치지 않게 CLOSED_CENTER에서 북쪽으로 떨어뜨렸다.
+# 카페(휴게음식점, 기준일 11-23)의 최근 1년은 2025-11-24 ~ 2026-11-23이다.
+OPENED_CENTER = (37.588, 126.9785)
+# (관리번호, 업종, 상태, 인허가일, 폐업일, 경도 차이, 좌표 있음)
+OPENED_STORES = [
+    ("rest", "OP1", "cafe", "open", "2026-01-10", None, -0.0004, True),
+    ("rest", "OP2", "cafe", "open", "2026-11-23", None, -0.0002, True),  # 기준일 당일: 포함
+    ("rest", "OP3", "cafe", "open", "2025-11-24", None, 0.0, True),  # 1년 시작일: 포함
+    # 지금은 폐업했어도 개업은 센다. 폐업 1건이라 폐업은 가려진다.
+    ("rest", "OP4", "cafe", "closed", "2026-03-01", "2026-06-01", 0.0002, True),
+    ("rest", "OP5", "cafe", "open", "2026-05-01", None, 0.0004, True),
+    # 반경 150m 밖(약 220m), 같은 동 안
+    ("rest", "OP6", "cafe", "open", "2026-08-01", None, -0.0025, True),
+    # 아래는 모두 빠져야 한다: 1년 전 같은 날, 기준일 뒤, 인허가일·좌표 없음, 미분류, 다른 업종
+    ("rest", "OX1", "cafe", "open", "2025-11-23", None, 0.0, True),
+    ("rest", "OX2", "cafe", "open", "2026-11-24", None, 0.0, True),
+    ("rest", "OX3", "cafe", "open", None, None, 0.0, True),
+    ("rest", "OX4", "cafe", "open", "2026-04-01", None, 0.0, False),
+    ("rest", "OX5", None, "open", "2026-04-01", None, 0.0, True),
+    ("rest", "OX6", "korean", "open", "2026-04-01", None, 0.0, True),
+]
+
+
 def seed(url: str) -> None:
     engine = create_engine(url)
     with engine.begin() as connection:
@@ -268,6 +291,28 @@ def seed(url: str) -> None:
                     "lng": closed_lng + dx,
                     "lat": closed_lat,
                     "run": run_ids[run_key],
+                },
+            )
+        opened_lat, opened_lng = OPENED_CENTER
+        for source, no, category, status, licensed, closed, dx, located in OPENED_STORES:
+            connection.execute(
+                text(
+                    "INSERT INTO stores (source, management_no, category_id, status, "
+                    "licensed_on, closed_on, location, ingest_run_id) VALUES (:source, :no, "
+                    ":category, :status, :licensed, :closed, CASE WHEN :located THEN "
+                    "ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) END, :run)"
+                ),
+                {
+                    "source": source,
+                    "no": no,
+                    "category": category,
+                    "status": status,
+                    "licensed": licensed,
+                    "closed": closed,
+                    "located": located,
+                    "lng": opened_lng + dx,
+                    "lat": opened_lat,
+                    "run": run_ids["rest"],
                 },
             )
         seed_area(connection)
@@ -730,6 +775,58 @@ def test_dong_code_masks_small_closed_counts(database_url):
     assert result.closed_1y.status == "masked"
     # 영업 중 매장은 그대로 오고 폐업 매장만 숨긴다.
     assert {item.status for item in result.items} == {"open"}
+
+
+def test_opened_count_is_scoped_to_the_dong_boundary(database_url):
+    result = stores(database_url, categories=["cafe"], center=OPENED_CENTER, dong_code=SAJIK)
+
+    # OP1~OP6. 개업은 인허가일이 기준이며 지금 폐업한 OP4도 센다. 경계 두 끝(1년 시작일·기준일)을
+    # 포함하고, 1년 전 같은 날·기준일 뒤·인허가일 없음·좌표 없음·미분류·다른 업종은 세지 않는다.
+    assert result.opened_1y.model_dump() == {"status": "exact", "count": 6, "display": "6"}
+    # 폐업은 OP4 한 건뿐이라 가려진다.
+    assert result.closed_1y.status == "masked"
+    # 영업 중 매장 수는 개업 수와 따로 센다(OP1·2·3·5·6과 개업일이 범위 밖인 OX1~3).
+    assert result.total == 8
+
+
+def test_opened_count_in_radius_mode_differs_from_the_dong_value(database_url):
+    # 150m 안에는 OP1~OP5(5건)만 있고, 220m 떨어진 OP6은 같은 동이어도 반경 밖이다.
+    radius_result = stores(database_url, radius=150, categories=["cafe"], center=OPENED_CENTER)
+    dong_result = stores(
+        database_url, radius=150, categories=["cafe"], center=OPENED_CENTER, dong_code=SAJIK
+    )
+
+    assert radius_result.opened_1y.model_dump() == {"status": "exact", "count": 5, "display": "5"}
+    assert dong_result.opened_1y.count == 6
+
+
+def test_dong_code_opened_count_ignores_stores_in_other_dongs(database_url):
+    # 청운효자동 경계 안에는 카페 개업이 없다. 반경 1km 안 사직동 카페는 세지 않는다.
+    result = stores(database_url, radius=1000, categories=["cafe"], dong_code="11110515")
+
+    assert result.opened_1y.status == "masked"
+
+
+def test_fewer_than_five_opened_are_masked(database_url):
+    result = stores(database_url, categories=["korean"], center=OPENED_CENTER, dong_code=SAJIK)
+
+    # OX6 한 건뿐이다. 정확한 값 1이 응답 어디에도 들어가지 않는다.
+    assert result.opened_1y.model_dump() == {
+        "status": "masked",
+        "count": None,
+        "display": "5건 미만",
+    }
+
+
+def test_opened_count_is_unavailable_without_base_date(database_url):
+    result = stores(database_url, categories=["bakery"], center=CLOSED_CENTER, dong_code=SAJIK)
+
+    assert result.base_date is None
+    assert result.opened_1y.model_dump() == {
+        "status": "unavailable",
+        "count": None,
+        "display": "자료 없음",
+    }
 
 
 @pytest.mark.parametrize("dong_code", ["11119999", "11110999"])

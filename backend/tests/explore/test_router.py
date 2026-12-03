@@ -100,6 +100,7 @@ def test_spec_lists_status_codes_without_login(url, statuses):
                 "returned",
                 "truncated",
                 "category_counts",
+                "opened_1y",
                 "closed_1y",
                 "base_date",
                 "items",
@@ -529,6 +530,7 @@ EMPTY_STORES = StoreListResponse(
     returned=0,
     truncated=False,
     category_counts=[],
+    opened_1y=CountValue(status="unavailable", count=None, display="자료 없음"),
     closed_1y=CountValue(status="unavailable", count=None, display="자료 없음"),
     base_date=None,
     items=[],
@@ -605,6 +607,7 @@ def test_stores_response_has_closed_fields(db_client, monkeypatch):
     body = EMPTY_STORES.model_copy(
         update={
             "items": [item],
+            "opened_1y": CountValue(status="masked", count=None, display="5건 미만"),
             "closed_1y": CountValue(status="exact", count=6, display="6"),
         }
     )
@@ -616,6 +619,7 @@ def test_stores_response_has_closed_fields(db_client, monkeypatch):
 
     data = db_client.get(f"{STORES}?{HERE}").json()
 
+    assert data["opened_1y"] == {"status": "masked", "count": None, "display": "5건 미만"}
     assert data["closed_1y"] == {"status": "exact", "count": 6, "display": "6"}
     assert data["items"][0]["status"] == "closed"
     assert data["items"][0]["closed_on"] == "2026-08-20"
