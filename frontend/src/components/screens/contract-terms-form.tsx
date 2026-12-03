@@ -95,17 +95,6 @@ export function ContractTermsForm({
         주세요. 월세와 계약 기간은 꼭 확인해야 해요.
       </MascotTip>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => onChange(confirmAllCards)}
-          className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
-        >
-          값 있는 항목 모두 확인
-        </button>
-      </div>
-
       <fieldset disabled={submitting} className="min-w-0">
         <ul className="space-y-3">
           {termCards(fields).map((card, index) => {
@@ -137,6 +126,18 @@ export function ContractTermsForm({
           })}
         </ul>
       </fieldset>
+
+      {/* 항목을 훑어본 뒤 누르도록 목록 바로 아래에 둔다. 고정 영역에 넣으면 훑기 전부터 보이므로 넣지 않는다 */}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => onChange(confirmAllCards)}
+          className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
+        >
+          값 있는 항목 모두 확인
+        </button>
+      </div>
 
       {error && (
         <div
