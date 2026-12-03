@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   boundaryBounds,
   dongBoundary,
+  sampleBoundaryResponse,
+  toDongBoundary,
   easeInOutCubic,
   isInsideBoundary,
   lerpRing,
@@ -99,5 +101,43 @@ describe("반경 원 ↔ 행정동 경계 전환", () => {
     expect(large).toBeGreaterThan(small);
     expect(small).toBeGreaterThanOrEqual(12);
     expect(large).toBeLessThanOrEqual(21);
+  });
+});
+
+describe("경계 API(A38) 응답 변환 (SCRUM-305)", () => {
+  it("GeoJSON [경도, 위도] 를 위경도 점으로 바꾸고 출처·기준일을 그대로 옮긴다", () => {
+    const boundary = toDongBoundary({
+      dong_code: "11110515",
+      dong_name: "청운효자동",
+      gu_name: "종로구",
+      boundary_version: "2026-10-01",
+      source: "통계청 SGIS 행정동 경계 (CC BY 4.0)",
+      boundary: {
+        type: "MultiPolygon",
+        coordinates: [
+          [
+            [
+              [126.969, 37.584],
+              [126.975, 37.584],
+              [126.975, 37.589],
+              [126.969, 37.584],
+            ],
+          ],
+        ],
+      },
+    });
+    expect(boundary.dongCode).toBe("11110515");
+    expect(boundary.name).toBe("서울특별시 종로구 청운효자동");
+    expect(boundary.version).toBe("2026-10-01");
+    expect(boundary.source).toContain("CC BY 4.0");
+    expect(boundary.polygons[0]![0]![0]).toEqual({ lat: 37.584, lng: 126.969 });
+  });
+
+  it("예시 응답은 정적 6곳과 같은 경계를 A38 형식으로 준다", () => {
+    const response = sampleBoundaryResponse("11440565")!;
+    expect(response.dong_name).toBe("공덕동");
+    expect(response.gu_name).toBe("마포구");
+    expect(toDongBoundary(response)).toEqual(dongBoundary("11440565"));
+    expect(sampleBoundaryResponse("99999999")).toBeNull();
   });
 });

@@ -619,9 +619,7 @@ function AreaSearchStep({
         </button>
       </div>
       {error}
-      <p className="text-xs text-ink-400">
-        지도를 0.6초 길게 눌러도(마우스 왼쪽 버튼·터치) 그 자리를 관심 상권으로 골라요.
-      </p>
+      <p className="text-xs text-ink-400">지도를 길게 눌러도(마우스 왼쪽 버튼·터치) 그 자리를 관심 상권으로 골라요.</p>
     </>
   );
 

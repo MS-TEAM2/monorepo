@@ -24,7 +24,9 @@ import { NaverMapLayer, type FlyTo, type MapArea, type MyLocation } from "@/comp
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
-import { dongBoundary, type DongBoundary } from "@/lib/dong-boundary";
+import { isInsideBoundary, type DongBoundary } from "@/lib/dong-boundary";
+import { peekDongCodeAt, prefetchDongBoundaryAt } from "@/lib/dong-at-point";
+import { useDongBoundary, type DongBoundaryState } from "@/lib/use-dong-boundary";
 import { NO_DATA } from "@/lib/area-summary";
 import { toDongView } from "@/lib/map-area-data";
 import { useMapAreaData } from "@/lib/use-map-area-data";
@@ -36,7 +38,12 @@ import { APP_OVERLAY_ZOOM } from "@/lib/app-mode";
 import { cn } from "@/lib/utils";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
-const LONG_PRESS_MS = 600;
+const LONG_PRESS_MS = 450;
+/**
+ * 행정동 탭의 길게 누르기 시간. 누르는 동안 그 지점의 동(A04)과 경계(A38)를 미리 받아
+ * 링이 다 차는 순간 핀과 경계가 함께 옮겨 가게 한다. 두 요청이 운영에서 각각 0.4초 안팎이라 반경보다 길게 둔다
+ */
+const DONG_LONG_PRESS_MS = 800;
 const LONG_PRESS_HINT_KEY = "ax:map-long-press-hint";
 const hintListeners = new Set<() => void>();
 function subscribeHint(listener: () => void) {
@@ -128,6 +135,38 @@ type ExploreMapViewProps = {
   /** GPS 버튼으로 찾은 내 위치. 지도에 깜빡이는 파란 점으로 보여 준다 */
   myLocation?: MyLocation | null;
 };
+
+/** 행정동 탭 아래의 경계 안내: 받는 중·실패·출처(CC BY 4.0)와 기준일 */
+function BoundaryNote({ state }: { state: DongBoundaryState }) {
+  const { boundary, loading, error, retry } = state;
+  if (boundary) {
+    return (
+      <p className="mt-2 text-[11px] leading-snug text-ink-500">
+        경계 출처: {boundary.source} · 기준일 {boundary.version}
+      </p>
+    );
+  }
+  if (loading) {
+    return (
+      <p className="mt-2 text-[11px] text-ink-500" aria-live="polite">
+        행정동 경계를 불러오는 중이에요…
+      </p>
+    );
+  }
+  if (error === "not_found") return null;
+  return (
+    <div className="mt-2 flex items-center justify-between gap-2" role="status">
+      <p className="text-[11px] text-ink-500">경계를 불러오지 못했어요. 집계는 그대로 볼 수 있어요.</p>
+      <button
+        type="button"
+        onClick={retry}
+        className="min-h-11 shrink-0 rounded-full px-3 text-[11px] font-bold text-ink-600 hover:text-primary"
+      >
+        다시 시도
+      </button>
+    </div>
+  );
+}
 
 /** 예시 그림 지도에 그릴 행정동 경계(목업 좌표의 SVG path) */
 function boundaryPath(boundary: DongBoundary, origin: { lat: number; lng: number }): string {
@@ -285,17 +324,51 @@ export function ExploreMapView({
     area,
     fallbackDongCode: neighborhood.dongCode,
     enabled: layers.stores,
-    summaryEnabled: layers.summary,
+    // 개업 수는 A07 에서 온다. 분석하기를 누른 뒤에야 부르면 폐업(A05)보다 늦게 뜨므로 조건이 반영되면 미리 받는다
+    summaryEnabled: layers.stores || layers.summary,
     authenticated: !dongLocked,
   });
   // 행정동 경계·이름은 핀이 놓인 동(A07 region)을 따른다. 매장(A05 dong_code)도 같은 동으로 조회하므로 경계와 매장이 어긋나지 않는다.
-  // 요약이 아직 없거나 실패하면 화면이 알고 있는 예시 동을 쓴다
-  const regionDongCode = mapData.summary?.region.dong_code ?? neighborhood.dongCode;
-  const boundary = useMemo(() => dongBoundary(regionDongCode), [regionDongCode]);
+  // 요약을 받는 중이면 동을 아직 모른다(null). 이때 처음 고른 동으로 되돌리면 핀을 옮길 때 이전 동 경계가 잠깐 뜨므로
+  // 지도는 직전 경계를 그대로 둔다. 요약이 없거나 실패했을 때만 화면이 알고 있는 예시 동을 쓴다
+  // 길게 누르는 동안 A04 로 미리 알아낸 동이 있으면 A07 을 기다리지 않고 그 동을 쓴다
+  const [, setPrefetchedAt] = useState(0);
+  const regionDongCode =
+    mapData.summary?.region.dong_code ??
+    peekDongCodeAt(pinLatLng.lat, pinLatLng.lng) ??
+    (mapData.summaryLoading ? null : neighborhood.dongCode);
+  // 경계는 A38 로 받는다(SCRUM-305). 받는 동안·받지 못했을 때는 경계 없이 반경 원과 집계를 그대로 보여 준다
+  const boundaryState = useDongBoundary(regionDongCode);
+  const boundary = boundaryState.boundary;
+  // 지도에는 새 경계를 받는 동안 직전 경계를 그대로 둔다(반경 원으로 되돌아가지 않게)
+  const shownBoundary = boundaryState.shownBoundary;
+  // 행정동 탭에서 다른 동으로 핀을 옮기면 새 경계가 올 때까지 지도 위 핀을 제자리에 둔다.
+  // 그래야 핀과 경계가 함께 옮겨 간다(핀만 먼저 꽂히고 영역이 뒤따라오지 않게). 같은 동 안이거나 경계를 못 받으면 바로 옮긴다.
+  // 조회(A05·A07)는 새 핀(pinCenter)으로 바로 시작한다
+  const holdPin =
+    area === "dong" &&
+    layers.radius &&
+    boundaryState.loading &&
+    shownBoundary !== null &&
+    !isInsideBoundary(pinLatLng, shownBoundary);
+  const [displayPin, setDisplayPin] = useState(pinCenter);
+  const inDongView = area === "dong" && layers.radius;
+  const longPressMs = inDongView ? DONG_LONG_PRESS_MS : LONG_PRESS_MS;
+  // 행정동 탭에서 길게 누르기 시작: 지금 경계 밖이면 그 지점의 동과 경계를 미리 받는다
+  const prefetchOnPress = (point: { lat: number; lng: number }) => {
+    if (shownBoundary && isInsideBoundary(point, shownBoundary)) return;
+    void prefetchDongBoundaryAt(point.lat, point.lng).then(() => setPrefetchedAt((n) => n + 1));
+  };
+  if (!holdPin && (displayPin.x !== pinCenter.x || displayPin.y !== pinCenter.y)) setDisplayPin(pinCenter);
+  // 동을 아직 모르는 동안은 직전에 보던 동 이름을 둔다(처음에는 고른 동네 이름)
   const dongLabel =
     boundary?.name.split(" ").at(-1) ??
     mapData.summary?.region.dong_name ??
-    (regionDongCode === neighborhood.dongCode ? neighborhood.shortName : "이 행정동");
+    (regionDongCode === null
+      ? (shownBoundary?.name.split(" ").at(-1) ?? neighborhood.shortName)
+      : regionDongCode === neighborhood.dongCode
+        ? neighborhood.shortName
+        : "이 행정동");
   const stores = mapData.stores;
   const stats = mapData.stats;
   // 행정동 지표는 로그인해야 온다. 잠겨 있거나 자료가 없으면 null
@@ -559,6 +632,7 @@ export function ExploreMapView({
             )}
           </div>
         )}
+        <BoundaryNote state={boundaryState} />
       </div>
       {/* 다음 행동 버튼은 요약을 스크롤해도 창 아래에 붙어 있다 (웹 요약 창·앱 분석창 모두 이 창 안에서 스크롤된다) */}
       <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid grid-cols-2 gap-2 border-t border-border bg-card/95 px-5 pt-3 pb-5 app:-mx-4 app:-mb-4 app:px-4 app:pt-2.5 app:pb-4">
@@ -621,6 +695,11 @@ export function ExploreMapView({
       <p className="px-5 pt-3 text-xs font-bold text-ink-500">
         {area === "dong" ? `${dongLabel} 안` : `반경 ${radiusLabel} 안`} 영업 매장 {activeInside.length}곳
       </p>
+      {area === "dong" && (
+        <div className="px-5">
+          <BoundaryNote state={boundaryState} />
+        </div>
+      )}
       {storeRows}
     </div>
   );
@@ -678,12 +757,12 @@ export function ExploreMapView({
         <NaverMapLayer
           clientId={clientId}
           origin={origin}
-          pinCenter={pinCenter}
+          pinCenter={displayPin}
           radiusM={radiusM}
           showPin={layers.pin}
           showRadius={layers.radius}
           area={area}
-          boundary={layers.radius ? boundary : null}
+          boundary={layers.radius ? shownBoundary : null}
           draftPin={draftPin}
           stores={layers.stores ? storesInside : NO_STORES}
           selectedStoreId={selectedStore?.id ?? null}
@@ -692,6 +771,8 @@ export function ExploreMapView({
             selectStore(null);
             onMovePin(point);
           }}
+          longPressMs={longPressMs}
+          onLongPressStart={inDongView ? prefetchOnPress : undefined}
           onLongPressMap={
             onLongPress
               ? (point) => {
@@ -727,7 +808,7 @@ export function ExploreMapView({
                 suppressClick.current = true;
                 selectStore(null);
                 onLongPress(point);
-              }, LONG_PRESS_MS),
+              }, longPressMs),
             };
           }}
           onPointerMove={(e) => {
@@ -839,10 +920,10 @@ export function ExploreMapView({
               </text>
             </g>
           )}
-          {layers.radius && boundary && (
+          {layers.radius && shownBoundary && (
             // 행정동 탭: 반경 원 대신 행정동 경계를 같은 모양(주황 점선·옅은 채움)으로 그린다
             <path
-              d={boundaryPath(boundary, origin)}
+              d={boundaryPath(shownBoundary, origin)}
               fill="var(--brand-light)"
               fillOpacity="0.12"
               fillRule="evenodd"
@@ -872,8 +953,8 @@ export function ExploreMapView({
               }}
             >
               <circle
-                cx={pinCenter.x}
-                cy={pinCenter.y}
+                cx={displayPin.x}
+                cy={displayPin.y}
                 r={radiusPx}
                 fill="url(#fullRadiusGrad)"
                 stroke="none"
@@ -882,8 +963,8 @@ export function ExploreMapView({
                 }}
               />
               <circle
-                cx={pinCenter.x}
-                cy={pinCenter.y}
+                cx={displayPin.x}
+                cy={displayPin.y}
                 r={radiusPx}
                 fill="none"
                 stroke="var(--card)"
@@ -895,8 +976,8 @@ export function ExploreMapView({
                 }}
               />
               <circle
-                cx={pinCenter.x}
-                cy={pinCenter.y}
+                cx={displayPin.x}
+                cy={displayPin.y}
                 r={radiusPx}
                 fill="none"
                 stroke="var(--brand)"
@@ -910,7 +991,7 @@ export function ExploreMapView({
                 }}
               />
               <g
-                transform={`translate(${pinCenter.x}, ${Math.max(26, pinCenter.y - radiusPx - 10)})`}
+                transform={`translate(${displayPin.x}, ${Math.max(26, displayPin.y - radiusPx - 10)})`}
                 style={{
                   transition: "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
                 }}
@@ -1015,7 +1096,7 @@ export function ExploreMapView({
           )}
           {layers.pin && (
             <g
-              transform={`translate(${pinCenter.x}, ${pinCenter.y}) scale(${1.3 / scaleX})`}
+              transform={`translate(${displayPin.x}, ${displayPin.y}) scale(${1.3 / scaleX})`}
               style={{
                 transition: "transform 250ms cubic-bezier(0.22, 1, 0.36, 1)",
                 pointerEvents: "none",
