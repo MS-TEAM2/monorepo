@@ -141,9 +141,10 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     const markup = render(false, undefined, picked);
     expect(markup).toContain(`${picked[0]!.label} 외 1 상권 요약`);
     expect(markup).toContain("영업 매장");
-    expect(markup).toContain(`집계 업종"`);
+    // 업종 칩은 없다. 집계는 고른 업종 전체의 합계다
+    expect(markup).not.toContain(`집계 업종"`);
     // 서버 렌더링에는 API 응답이 없으므로 분기 없이 동 이름·업종만 적는다
-    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${picked[0]!.label}`));
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${picked[0]!.label} 외 1`));
     // 집계 이름은 `행정동 집계`가 아니라 그 동 이름으로 적는다
     expect(markup).not.toContain("행정동 집계");
     expect(markup).toMatch(/반경 \d+(m|km) 기준/);

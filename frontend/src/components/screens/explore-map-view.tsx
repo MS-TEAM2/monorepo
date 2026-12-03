@@ -216,15 +216,8 @@ export function ExploreMapView({
     return { x: Number(n.toFixed(1)), y: Number(l.toFixed(1)) };
   };
   const selectionKey = `${neighborhood.dongCode}-${categories.map((c) => c.id).join(",")}-${radiusM}`;
-  // 상권 요약의 행정동 집계는 업종 1개씩 본다(A07). 여러 업종이면 칩으로 바꿔 본다
-  const summaryChoices = categories.length > 0 ? categories : CATEGORIES;
-  const [summaryPick, setSummaryPick] = useState<{ key: string; id: string } | null>(null);
-  const summaryCategory = summaryCategoryFor({
-    categories,
-    allCategories: CATEGORIES,
-    current: category,
-    pickedId: summaryPick?.key === selectionKey ? summaryPick.id : null,
-  });
+  // 요약 수치(반경·행정동 집계)는 고른 업종 전체의 합계다(A07). 진단·계약서로 갈 때만 업종 1개가 필요하다
+  const summaryCategory = summaryCategoryFor({ categories, allCategories: CATEGORIES, current: category });
   const categoriesTitle =
     categories.length === 0
       ? "전체 업종"
@@ -290,7 +283,6 @@ export function ExploreMapView({
     categoryIds: categories.map((c) => c.id),
     allCategoryIds: CATEGORIES.map((c) => c.id),
     area,
-    summaryCategoryId: summaryCategory.id,
     fallbackDongCode: neighborhood.dongCode,
     enabled: layers.stores,
     summaryEnabled: layers.summary,
@@ -459,7 +451,7 @@ export function ExploreMapView({
             <div className="text-sm text-success-700">1년 개업</div>
             {/* 개업 수는 A07 이 고른 업종 전체(없으면 9종 전체)를 합산해 준다 */}
             <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-              {countText(stats?.opened1y, mapData.loading || mapData.openedLoading)}
+              {countText(stats?.opened1y, mapData.loading || mapData.summaryLoading)}
             </div>
           </div>
           <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
@@ -502,7 +494,7 @@ export function ExploreMapView({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex rounded-full items-center gap-1.5 border border-ink-200 bg-card px-2.5 py-1 text-[11px] font-bold text-ink-700">
                 <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-ink-400" />
-                {dongLabel} 집계{dongView ? ` · ${dongView.quarter}` : ""} · {summaryCategory.label}
+                {dongLabel} 집계{dongView ? ` · ${dongView.quarter}` : ""} · {categoriesTitle}
               </span>
               {dongView && (
                 <span className="text-sm font-bold text-primary tabular-nums">
@@ -511,29 +503,6 @@ export function ExploreMapView({
                 </span>
               )}
             </div>
-            {summaryChoices.length > 1 && (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${dongLabel} 집계 업종`}>
-                {summaryChoices.map((c) => {
-                  const on = c.id === summaryCategory.id;
-                  return (
-                    <button
-                      type="button"
-                      key={c.id}
-                      aria-pressed={on}
-                      onClick={() => setSummaryPick({ key: selectionKey, id: c.id })}
-                      className={cn(
-                        "min-h-11 rounded-full border px-3.5 text-sm font-bold transition-colors",
-                        on
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-input bg-card text-ink-600 hover:border-brand-light",
-                      )}
-                    >
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
             {!dongView ? (
               mapData.summaryLoading ? (
                 <p className="text-sm text-ink-600" aria-live="polite">
