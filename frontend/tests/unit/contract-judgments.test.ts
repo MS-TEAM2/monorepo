@@ -62,18 +62,18 @@ describe("judgmentView", () => {
     expect(view.cards.map((card) => card.verdict)).toEqual(["caution", "caution", "check", "check"]);
   });
 
-  it("괜찮음은 카드가 아니라 접는 목록으로 모으고 건수를 센다", () => {
+  it("괜찮음은 카드도 목록도 만들지 않고 건수만 센다", () => {
     const view = judgmentView(
       judgments([item({ id: "o1", verdict: "ok", reason: "", question: "", check_points: [] }), item({ id: "x" })]),
     );
 
     expect(view.cards.map((card) => card.id)).toEqual(["x"]);
-    expect(view.okItems).toEqual([{ id: "o1", pageNo: 2, evidence: "시험 원문" }]);
+    expect(view).not.toHaveProperty("okItems");
     expect(view.counts).toEqual({ caution: 0, check: 1, ok: 1 });
   });
 
   it("판정이 없으면 모두 0이다", () => {
-    expect(judgmentView(judgments([]))).toEqual({ cards: [], okItems: [], counts: { caution: 0, check: 0, ok: 0 } });
+    expect(judgmentView(judgments([]))).toEqual({ cards: [], counts: { caution: 0, check: 0, ok: 0 } });
   });
 
   it("카드는 질문 복사가 쓰는 제목·질문을 담고 법령은 판정의 근거로만 넘긴다", () => {
@@ -116,7 +116,8 @@ describe("ContractJudgmentsSection", () => {
 
     expect(markup).toContain(`${VERDICT_LABELS.caution} 1`);
     expect(markup).toContain(`${VERDICT_LABELS.check} 0`);
-    expect(markup).toContain(`${VERDICT_LABELS.ok} 1`);
+    expect(markup).toContain("확인한 특약 2건 중");
+    expect(markup).not.toContain(`${VERDICT_LABELS.ok} 1`);
     expect(markup).toContain(RULE_HEADLINES.R05);
     expect(markup).not.toMatch(/<h3[^>]*>[^<]*시험법/);
   });
@@ -139,12 +140,29 @@ describe("ContractJudgmentsSection", () => {
     expect(markup).not.toContain("근거 법령");
   });
 
-  it("확인할 특약이 없으면 안내하고 괜찮음 목록만 접어 둔다", () => {
+  it("확인할 특약이 없으면 안전을 보장하지 않는다는 안내만 보여 주고 괜찮음 목록은 없다", () => {
     const markup = html(judgments([item({ verdict: "ok", reason: "", question: "", check_points: [] })]));
 
-    expect(markup).toContain("확인이 필요한 특약은 찾지 못했어요");
-    expect(markup).toContain("이상 없어 보이는 특약 1건 보기");
-    expect(markup).toContain("문제가 없다는 보증은 아니에요");
+    expect(markup).toContain("확인한 범위에서 짚을 만한 특약이 없어요");
+    expect(markup).toContain("안전을 보장하지 않으니");
+    expect(markup).not.toContain("이상 없어 보이는 특약");
+    expect(markup).not.toContain("시험 원문");
+  });
+
+  it("요약은 확인한 특약 전체 건수와 주의·확인 필요 건수만 보여 준다", () => {
+    const markup = html(
+      judgments([
+        item({ id: "a", verdict: "caution", rule_id: "R02", severity: "high" }),
+        item({ id: "b" }),
+        item({ id: "c", verdict: "ok", reason: "", question: "", check_points: [] }),
+        item({ id: "d", verdict: "ok", reason: "", question: "", check_points: [] }),
+      ]),
+    );
+
+    expect(markup).toContain("확인한 특약 4건 중");
+    expect(markup).toContain(`${VERDICT_LABELS.caution} 1`);
+    expect(markup).toContain(`${VERDICT_LABELS.check} 1`);
+    expect(markup).not.toContain("괜찮음");
   });
 
   it("법령 근거를 붙이지 못했으면(failed) 알린다", () => {
