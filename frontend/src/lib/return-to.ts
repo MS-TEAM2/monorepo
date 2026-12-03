@@ -161,6 +161,21 @@ export function needsLoginPrompt(href: string, status: SessionStatus): boolean {
   return safe !== null && isProtectedPath(new URL(safe, BASE).pathname);
 }
 
+/** 메뉴의 창업 진단 주소와, 로그아웃 상태에서 대신 여는 진단 결과 미리보기 (SCRUM-328) */
+export const DIAGNOSE_MENU_PATH = "/diagnose";
+export const DIAGNOSE_PREVIEW_PATH = "/diagnose/preview";
+
+/**
+ * 메뉴(하단 탭·사이드바·상단 메뉴)를 눌렀을 때 실제로 갈 주소 (SCRUM-328).
+ * 로그아웃 상태로 창업 진단 메뉴(쿼리 없는 /diagnose)를 누르면 로그인 창 대신 예시 결과 미리보기로 보낸다.
+ * 지도·결과 화면에서 위치·업종을 고른 뒤 들어오는 진입이나 /diagnose 직접 접근은 바꾸지 않으므로 메뉴에서만 쓴다.
+ */
+export function menuHref(href: string, status: SessionStatus): string {
+  if (status === "logged_in") return href;
+  if (/[?#]/.test(href)) return href;
+  return normalizePath(href) === DIAGNOSE_MENU_PATH ? DIAGNOSE_PREVIEW_PATH : href;
+}
+
 /** 헤더의 로그인·계정 버튼을 보이는 화면. 로그인·콜백 화면에서는 숨긴다 */
 export function showsHeaderAccount(pathname: string): boolean {
   return !matches(pathname, NO_RETURN_PATHS);
