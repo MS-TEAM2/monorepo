@@ -824,7 +824,13 @@ export function NaverMapLayer({
       dongPolygons.current.forEach((polygon) => polygon.setMap(null));
       dongPolygons.current = [];
 
-      const showDong = area === "dong" && boundary !== null && showRadius;
+      // 그릴 범위가 없으면(지도를 비웠거나 행정동 경계를 기다리는 중) 원도 숨긴다. 이때는 "반경으로 바뀜"이 아니므로
+      // 지도를 옮기지 않고 마지막으로 맞춘 범위(fittedArea)도 그대로 둔다. 다시 그릴 때 그 범위에서 이어서 바꾼다
+      if (!showRadius) {
+        ctx.circle.setMap(null);
+        return;
+      }
+      const showDong = area === "dong" && boundary !== null;
       /** 전환이 끝난 모습: 행정동이면 경계 다각형들, 반경이면 원 */
       const settle = () => {
         if (showDong) {
@@ -881,9 +887,11 @@ export function NaverMapLayer({
         }
       }
 
-      // 모양 바꾸기: 원 ↔ 경계. 처음 그릴 때나 경계가 없으면 바로 끝 모습으로
+      // 모양 바꾸기: 원 ↔ 경계(탭을 바꿀 때만). 행정동끼리 옮길 때는 원을 거치지 않고 새 경계를 바로 그린다.
+      // 처음 그릴 때나 경계가 없으면 바로 끝 모습으로
+      const dongToDong = showDong && fromKey.startsWith("dong:");
       const morphBoundary = showDong ? boundary : fromKey.startsWith("dong:") ? latest.current.boundary : null;
-      if (reduce || !showRadius || !morphBoundary || firstDraw) {
+      if (reduce || dongToDong || !morphBoundary || firstDraw) {
         settle();
         return;
       }
