@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Eye, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { alertAt } from "@/components/feedback/toast";
 import { StreetScene } from "@/components/illustrations";
@@ -11,6 +11,7 @@ import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { validateCostForm, type CostField } from "@/lib/diagnosis-costs";
+import { scrollPageTop } from "@/lib/page-scroll";
 import type { Category, FormState, Neighborhood, RadiusM } from "@/lib/mock/startup/types";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,20 @@ export function DiagnosisInputView({
   isRunning,
 }: DiagnosisInputViewProps) {
   const [page, setPage] = useState(0);
+  // 단계를 바꾸면 맨 위에서 시작하고 포커스를 단계 제목에 둔다 (SCRUM-331). 빈 칸 알림으로 데려갈 때는 그 칸으로 간다
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownPage = useRef(page);
+  const keepScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    if (keepScroll.current) {
+      keepScroll.current = false;
+      return;
+    }
+    scrollPageTop();
+    headingRef.current?.focus({ preventScroll: true });
+  }, [page]);
   // 위치·업종은 상권지도에서만 고른다. 고르지 않고 왔으면 1단계에서 지도로 안내한다 (SCRUM-230)
   const needsMap = !hasSelection;
 
@@ -99,7 +114,10 @@ export function DiagnosisInputView({
     // 지금 단계부터 보고, 앞 단계에 남은 오류가 있으면 그 단계로 돌아가 알린다
     const wrong = pageInvalid.findIndex(Boolean);
     if (wrong === -1) return onRunDiagnosis();
-    if (wrong !== page) setPage(wrong);
+    if (wrong !== page) {
+      keepScroll.current = true;
+      setPage(wrong);
+    }
     requestAnimationFrame(() => alertInvalid(wrong));
   };
 
@@ -138,7 +156,11 @@ export function DiagnosisInputView({
             className="space-y-5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
           >
             <div className="space-y-3">
-              <h2 className="flex items-baseline gap-2 text-lg font-extrabold text-foreground">
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="flex items-baseline gap-2 text-lg font-extrabold text-foreground outline-none"
+              >
                 {STEP_LABELS[current.step]}
                 {current.sub && (
                   <span className="text-sm font-bold text-ink-500">
