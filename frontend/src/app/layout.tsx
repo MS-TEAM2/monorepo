@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
 
 import { AppModeSync } from "@/components/layout/app-mode-sync";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -18,12 +17,12 @@ import { cn } from "@/lib/utils";
 import { HEADER_NAV_ITEMS } from "@/lib/navigation";
 import "./globals.css";
 
-const pretendard = localFont({
-  src: "./fonts/PretendardVariable.woff2",
-  variable: "--font-pretendard",
-  weight: "45 920",
-  display: "swap",
-});
+/**
+ * Pretendard 가변 글꼴은 jsDelivr CDN 에서 받는다 (SCRUM-332). 버전을 고정하고, 화면에 쓰인 글자 조각만 받는 dynamic subset 을 쓴다.
+ * CDN 에 닿지 않으면 globals.css `--font-sans` 의 시스템 글꼴로 보인다
+ */
+const PRETENDARD_CSS =
+  "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
 
 export const metadata: Metadata = {
   title: {
@@ -44,8 +43,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // 앱이면 첫 화면 전에 data-app 을 붙이므로 서버 HTML 과 속성이 달라도 경고하지 않는다
-    <html lang="ko" className={`${pretendard.variable} h-full`} suppressHydrationWarning>
+    <html lang="ko" className="h-full" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="anonymous" />
+        <link rel="stylesheet" href={PRETENDARD_CSS} crossOrigin="anonymous" />
         {/* 개발 서버에서는 `?app` 으로 브라우저에서도 앱 화면을 볼 수 있다 */}
         <script
           dangerouslySetInnerHTML={{
