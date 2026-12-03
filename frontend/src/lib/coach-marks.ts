@@ -91,6 +91,8 @@ export function coachPageFor(pathname: string | null | undefined): CoachPage | n
 /* ───────────── 저장: 다시 묻는 규칙 ───────────── */
 
 export const COACH_HIDDEN_KEY = "jcs.coach.hidden.v1";
+/** `나중에`로 이번 방문 동안 접어 둔 화면(sessionStorage). 앱·브라우저를 새로 열면 다시 묻는다 (SCRUM-333) */
+export const COACH_LATER_KEY = "jcs.coach.later.v1";
 /** 예시로 따라 해보기가 막 끝났음을 알리는 표시(시각). 끝난 직후 돌아간 화면에서 안내 창이 또 뜨지 않게 한다 */
 export const COACH_AFTER_DEMO_KEY = "jcs.coach.after-demo.v1";
 /** 데모가 끝난 뒤 안내 창을 다시 띄우지 않는 시간(ms) */
@@ -102,9 +104,9 @@ function isPage(value: unknown): value is CoachPage {
   return typeof value === "string" && Object.hasOwn(COACH_GUIDES, value);
 }
 
-function readPages(storage: CoachStorage | null | undefined): CoachPage[] {
+function readPages(storage: CoachStorage | null | undefined, key: string = COACH_HIDDEN_KEY): CoachPage[] {
   try {
-    const raw = storage?.getItem(COACH_HIDDEN_KEY);
+    const raw = storage?.getItem(key);
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     return Array.isArray(value) ? value.filter(isPage) : [];
@@ -113,9 +115,13 @@ function readPages(storage: CoachStorage | null | undefined): CoachPage[] {
   }
 }
 
-function writePages(storage: CoachStorage | null | undefined, pages: CoachPage[]): void {
+function writePages(
+  storage: CoachStorage | null | undefined,
+  pages: CoachPage[],
+  key: string = COACH_HIDDEN_KEY,
+): void {
   try {
-    storage?.setItem(COACH_HIDDEN_KEY, JSON.stringify(pages));
+    storage?.setItem(key, JSON.stringify(pages));
   } catch {
     // 저장소를 못 쓰는 환경(사생활 보호 모드 등)에서는 이번 화면에서만 동작한다
   }
@@ -125,9 +131,22 @@ export function isCoachHidden(page: CoachPage, local: CoachStorage | null | unde
   return readPages(local).includes(page);
 }
 
-/** 안내 창을 지금 띄워야 하는지. `다시 보지 않기`를 한 화면만 묻지 않고, 나머지는 들어올 때마다 묻는다 */
-export function shouldOfferCoach(page: CoachPage, local: CoachStorage | null | undefined): boolean {
-  return !isCoachHidden(page, local);
+/**
+ * 안내 창을 지금 띄워야 하는지. `다시 보지 않기`를 한 화면은 더 묻지 않고,
+ * `나중에`로 접은 화면은 이번 방문(같은 탭) 동안만 묻지 않는다
+ */
+export function shouldOfferCoach(
+  page: CoachPage,
+  local: CoachStorage | null | undefined,
+  session?: CoachStorage | null,
+): boolean {
+  return !isCoachHidden(page, local) && !readPages(session, COACH_LATER_KEY).includes(page);
+}
+
+/** `나중에`: 이번 방문 동안 이 화면은 다시 묻지 않는다 */
+export function postponeCoach(page: CoachPage, session: CoachStorage | null | undefined): void {
+  const pages = readPages(session, COACH_LATER_KEY);
+  if (!pages.includes(page)) writePages(session, [...pages, page], COACH_LATER_KEY);
 }
 
 /** `다시 보지 않기`: 이 화면은 더 묻지 않는다 */
