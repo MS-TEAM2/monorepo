@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 /** 손가락이 이만큼(px) 움직여야 끌기로 본다. 덜 움직이면 탭(펼치기·접기 버튼)으로 둔다 */
 const DRAG_START = 6;
@@ -29,6 +35,17 @@ type DragState = {
  */
 export function shouldStayOpen(startCollapsed: boolean, dy: number): boolean {
   return startCollapsed ? dy > SNAP : dy >= -SNAP;
+}
+
+/** 펼친 창에서 끌기를 시작할 수 있는 자리(손잡이·단계 탭 줄)에 붙이는 속성 */
+export const SHEET_DRAG_ATTR = "data-sheet-drag";
+
+/**
+ * 이 자리에서 누른 손가락으로 끌기를 시작할지. 접힌 창은 안에 스크롤할 내용이 없어 어디서든 끌 수 있고,
+ * 펼친 창은 안쪽 목록 스크롤과 겹치지 않게 SHEET_DRAG_ATTR 이 붙은 자리에서만 끈다
+ */
+export function canStartDrag(collapsed: boolean, inDragArea: boolean): boolean {
+  return collapsed || inDragArea;
 }
 
 function reducedMotion(): boolean {
@@ -77,6 +94,7 @@ function naturalHeight(el: HTMLElement): number {
  * 앱 하단 분석창을 손잡이로 끌어 올리고 내리게 한다 (SCRUM-238 비교안, 네이버 지도처럼).
  * - 접힌 창을 위로 끌면 바로 펼친 내용을 그리고, 손가락을 따라 높이가 늘어난다. SNAP 이상 끌고 놓으면 펼친 채로 붙는다.
  * - 펼친 창을 아래로 SNAP 이상 끌고 놓으면 접힌 높이까지 내려가며 접힌다.
+ * - 접힌 창은 어디서든, 펼친 창은 손잡이·단계 탭 줄(SHEET_DRAG_ATTR)에서 끌 수 있다. 손잡이 한 줄(32px)만으로는 휴대폰에서 잡기 어렵다.
  * - 끌지 않고 누르기만 하면 손잡이 버튼의 탭(펼치기·접기)이 그대로 동작한다. 끌기만으로 조작하지 않도록 남겨 둔다 (WCAG 2.5.7)
  * 창 높이는 SHEET_HEIGHT_VAR 로 알려 현위치 버튼이 창 위에 따라붙게 한다.
  */
@@ -143,8 +161,11 @@ export function useSheetDrag({
 
   function onPointerDown(e: ReactPointerEvent<HTMLElement>) {
     const el = sheetRef.current;
+    // 앞선 끌기 뒤에 click 이 오지 않았으면 남은 표시를 지워 이번 탭을 먹지 않게 한다
+    suppressClick.current = false;
     if (!enabled || !el || (e.pointerType === "mouse" && e.button !== 0)) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const target = e.target instanceof Element ? e.target : null;
+    if (!canStartDrag(collapsedRef.current, Boolean(target?.closest(`[${SHEET_DRAG_ATTR}]`)))) return;
     drag.current = {
       pointerId: e.pointerId,
       startY: e.clientY,
@@ -163,6 +184,8 @@ export function useSheetDrag({
     if (!d.moved && Math.abs(dy) < DRAG_START) return;
     if (!d.moved) {
       d.moved = true;
+      // 끌기로 판단된 뒤에야 포인터를 붙잡는다. 누르자마자 붙잡으면 안쪽 칩·탭 버튼의 click 이 창으로 가 버린다
+      e.currentTarget.setPointerCapture(e.pointerId);
       el.style.transition = "none";
       el.style.height = `${d.startHeight}px`;
     }
@@ -205,21 +228,19 @@ export function useSheetDrag({
     });
   }
 
-  /** 손잡이 버튼의 click. 끌기 직후의 click 이면 false 를 돌려 탭 동작을 건너뛰게 한다 */
-  function takeClick(): boolean {
-    if (suppressClick.current) {
-      suppressClick.current = false;
-      return false;
-    }
-    return true;
+  /** 끌기 직후 따라오는 click 은 창 안 어떤 버튼에도 닿지 않게 막는다 */
+  function onClickCapture(e: ReactMouseEvent<HTMLElement>) {
+    if (!suppressClick.current) return;
+    suppressClick.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   return {
     sheetRef,
-    takeSheetClick: takeClick,
-    /** 손잡이에 붙이는 포인터 처리. 앱이 아니면 아무것도 붙이지 않는다 */
-    sheetHandleProps: enabled
-      ? { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd }
+    /** 창(sheetRef 를 붙인 요소)에 붙이는 포인터 처리. 앱이 아니면 아무것도 붙이지 않는다 */
+    sheetDragProps: enabled
+      ? { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd, onClickCapture }
       : {},
   };
 }

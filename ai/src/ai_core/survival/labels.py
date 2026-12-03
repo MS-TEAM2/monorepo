@@ -6,7 +6,8 @@
   2025년에서 자르지 않는다. 관측 종료일 뒤의 폐업일은 중도절단으로 본다.
 - 12개월 라벨: 12개월 안에 폐업하면 0, 아니면 1.
   관측이 12개월보다 짧은 영업 중 매장은 표본에서 뺀다.
-- 표본: Kaplan-Meier는 2023–2025년 개업, 12개월은 2021–2025년 개업(2021–22년은 개발 검증용).
+- 표본: Kaplan-Meier와 12개월 모두 2022–2025년 개업. 2021년 이전은 코로나 폐업이 많아 쓰지 않는다
+  (2026-11-25 결정, SCRUM-279에서 반영).
 - 제외는 첫 사유 하나만 기록한다. Kaplan-Meier에는 좌표·면적·팝업 조건을 적용하지 않는다.
 - 팝업(2026-11-26 결정, 기획서의 100m 규칙 대신): 개업 시점에 알 수 있는 정보로 판정한다.
   확정 ① 상호 `한시적` ② 임시 장소 주소 ③ 팝업 업체(같은 핵심 상호의 직전 1년 인허가 3건 이상,
@@ -30,8 +31,8 @@ import pandas as pd
 
 from ai_core.ingest.categories import EXCLUDED
 
-KM_YEARS = (2023, 2025)
-M12_YEARS = (2021, 2025)
+KM_YEARS = (2022, 2025)
+M12_YEARS = (2022, 2025)
 REOPEN_DAYS = 90
 HORIZON_DAYS = {"12m": 365, "24m": 730, "36m": 1095}
 SOURCE_TIMEZONE = "Asia/Seoul"
@@ -121,11 +122,11 @@ def build_labels(stores: pd.DataFrame) -> pd.DataFrame:
     survived = ~(s["event"] & (clo < twelve))
     s["label_12m"] = survived.astype("Int64").where(s["m12_sample"])
 
-    # ---------- 검증 역할 (plan.md: 2023 동 분리 CV, 2021–22 → 2024, 최종 2023 → 2025 1회) ----
+    # ---------- 검증 역할 (12개월 로지스틱: 2023 동 분리 CV, 2022 → 2024, 최종 2023 → 2025) ----
     year = s["cohort_year"]
     s["role_dev"] = (
         pd.Series(pd.NA, index=s.index, dtype="object")
-        .mask(year.isin([2021, 2022]).fillna(False), "dev_train")
+        .mask((year == 2022).fillna(False), "dev_train")
         .mask((year == 2023).fillna(False), "dev_cv_by_dong")
         .mask((year == 2024).fillna(False), "dev_test")
         .where(s["m12_sample"])

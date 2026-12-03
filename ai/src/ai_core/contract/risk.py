@@ -27,6 +27,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ai_core.contract.extract import ERROR_LLM, ERROR_RESPONSE, LlmClient, build_prompt
+from ai_core.contract.line_rules import is_exempt
 from ai_core.contract.masking import MaskedContract
 from ai_core.contract.synth import RULE_IDS
 from ai_core.contract.vat import unclear_vat_positions
@@ -304,6 +305,8 @@ def _finding(item: Any, lines: dict[tuple[int, int], str]) -> Finding | None:
         or not MIN_CONFIDENCE <= confidence <= 1
     ):
         return None
+    if is_exempt(rule.rule_id, lines[(page, line)]):
+        return None  # 규칙이 찾는 위험의 반대를 분명히 적은 줄 (SCRUM-268)
     return Finding(
         rule_id=rule.rule_id,
         severity=rule.severity,

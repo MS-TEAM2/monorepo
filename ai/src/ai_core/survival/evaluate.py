@@ -3,7 +3,8 @@
 업종 Kaplan-Meier 기준선과 모델을 같은 평가 매장에서 비교한다. 서비스용 모델은 저장하지 않는다.
 아래 설정과 판정 기준은 2025년 시험 전에 정했다(2026-11-30 승인). 결과를 보고 바꾸지 않는다.
 
-- 단계: 개발 1 = 2023년 개업의 행정동 분리 교차검증, 개발 2 = 2021–22년 → 2024년,
+- 단계: 개발 1 = 2023년 개업의 행정동 분리 교차검증, 개발 2 = 2022년 → 2024년
+  (2021년은 2026-11-25 데이터 기간 결정으로 뺐다, SCRUM-279),
   최종 = 2023년 → 2025년 한 번.
 - 평가 매장: 12개월 표본 중 `인허가일 + 12개월 ≤ 관측 종료일`인 곳. 라벨의 12개월 표본은
   관측이 모자란 매장 중 영업 중인 곳만 빼서, 그대로 쓰면 최근 개업이 폐업 쪽으로 치우친다.
@@ -320,7 +321,7 @@ def run_dev(data: pd.DataFrame, names: list[str] | None = None) -> dict:
     names = names or candidate_names()
     stages = {
         "dev_cv_by_dong": dong_cv(data, names),
-        "dev_year_order": year_split(data, (2021, 2022), 2024, names),
+        "dev_year_order": year_split(data, (2022,), 2024, names),
     }
     selected = select(stages)
     return {

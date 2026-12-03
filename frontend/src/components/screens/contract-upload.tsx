@@ -267,7 +267,8 @@ export function ContractUpload({
           ) : null}
           <FilePicker
             primary={!showCamera}
-            icon={<Upload className="size-6" aria-hidden="true" />}
+            compact={!showCamera}
+            icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
             label="파일 고르기"
             hint="사진·PDF"
             accept={ACCEPTED_TYPES}
@@ -565,6 +566,7 @@ function FilePicker({
   multiple = false,
   capture = false,
   primary = false,
+  compact = false,
   locked,
   disabled,
   onLocked,
@@ -578,6 +580,8 @@ function FilePicker({
   capture?: boolean;
   /** 강조 버튼(카메라). 종이 계약서를 찍는 경우가 가장 많다 */
   primary?: boolean;
+  /** 한 줄짜리 얇은 버튼. 버튼이 하나뿐인 웹에서 쓴다 */
+  compact?: boolean;
   /** 동의 전. 눌러도 파일 창을 열지 않고 onLocked 로 동의 칸을 안내한다 */
   locked: boolean;
   disabled: boolean;
@@ -592,7 +596,10 @@ function FilePicker({
         onLocked();
       }}
       className={cn(
-        "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+        "flex rounded-2xl text-left transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+        compact
+          ? "min-h-14 items-center justify-center gap-2.5 px-4 py-3"
+          : "min-h-24 flex-col justify-between gap-3 p-4",
         disabled && "cursor-not-allowed opacity-60",
         primary
           ? locked
@@ -603,9 +610,11 @@ function FilePicker({
       )}
     >
       {icon}
-      <span>
-        <span className="block text-[15px] leading-tight font-extrabold">{label}</span>
-        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500")}>{hint}</span>
+      <span className={cn(compact && "flex min-w-0 items-baseline gap-2")}>
+        <span className={cn("block text-[15px] leading-tight font-extrabold", compact && "shrink-0")}>{label}</span>
+        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500", compact && "truncate")}>
+          {hint}
+        </span>
       </span>
       <input
         type="file"

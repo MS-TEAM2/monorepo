@@ -16,12 +16,14 @@ import {
   confirmAllCards,
   confirmationProgress,
   contractPeriod,
+  dateFromInput,
   detailSummary,
   diagnosisHeadline,
   endDateAfter,
   formatDateInput,
   fieldsFromTerms,
   formatPeriod,
+  inputFromDate,
   penaltyOverlap,
   penaltySummary,
   periodProblem,
@@ -322,6 +324,32 @@ describe("날짜 입력", () => {
     expect(contractPeriod(start, end)).toEqual({ months: years * 12, days: 0 });
   });
 
+  it("달력은 칸의 날짜를 그 날 로컬 자정으로 받는다", () => {
+    const date = dateFromInput("2027-03-01");
+
+    expect([date?.getFullYear(), date?.getMonth(), date?.getDate(), date?.getHours()]).toEqual([2027, 2, 1, 0]);
+  });
+
+  it.each(["", "2027-0", "2027-02-30", "20270301"])("덜 쳤거나 없는 날짜 %j 는 달력에서 고른 날이 없다", (input) => {
+    expect(dateFromInput(input)).toBeUndefined();
+  });
+
+  it.each([
+    [new Date(2027, 2, 1), "2027-03-01"],
+    [new Date(2028, 1, 29, 23, 59), "2028-02-29"],
+    [new Date(2030, 11, 31), "2030-12-31"],
+  ])("달력에서 고른 %s 는 숫자로 친 것과 같은 %s 로 넣는다", (date, expected) => {
+    expect(inputFromDate(date)).toBe(expected);
+    expect(formatDateInput(expected.replace(/-/g, ""))).toBe(expected);
+  });
+
+  it("달력에서 고른 시작일로도 1·2·3년 종료일을 만든다", () => {
+    const start = inputFromDate(new Date(2027, 2, 1));
+
+    expect(endDateAfter(start, 2)).toBe("2029-02-28");
+    expect(inputFromDate(dateFromInput("2029-02-28") ?? new Date(0))).toBe("2029-02-28");
+  });
+
   it("시작일이 날짜가 아니면 종료일을 만들지 않는다", () => {
     expect(endDateAfter("2027-01", 1)).toBeNull();
     expect(endDateAfter("2027-02-30", 1)).toBeNull();
@@ -576,11 +604,31 @@ describe("조건 확인 화면", () => {
     expect(html).not.toContain(">24개월</span>");
   });
 
-  it("날짜는 브라우저 달력 대신 숫자 8자리를 받는 칸이다", () => {
+  it("날짜는 숫자 8자리 칸을 그대로 두고, 칸마다 달력을 여는 버튼을 둔다", () => {
     const html = renderForm(createContractFields());
+    const start = html.indexOf('aria-label="계약 시작일 달력에서 고르기"');
 
-    expect(html).not.toContain('type="date"');
     expect(count(html, 'placeholder="숫자 8자리"')).toBe(2);
+    expect(html).not.toContain('type="date"');
+    expect(start).toBeGreaterThan(-1);
+    expect(html).toContain('aria-label="계약 종료일 달력에서 고르기"');
+    expect(count(html, 'aria-haspopup="dialog"')).toBe(2);
+    // 달력 버튼은 날짜 이름 줄에 있어 숫자 칸 위에 온다(375px 2열에서 숫자 칸 안에는 자리가 없다)
+    expect(html.indexOf(">시작일</label>")).toBeLessThan(start);
+    expect(start).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
+  });
+
+  it("날짜 칸은 가운데 정렬에 좌우 여백이 같다", () => {
+    const inputs = renderForm(createContractFields()).match(/<input[^>]*placeholder="숫자 8자리"[^>]*>/g) ?? [];
+
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      const classes = /class="([^"]*)"/.exec(input)?.[1]?.split(" ") ?? [];
+      expect(classes).toEqual(expect.arrayContaining(["text-center", "px-2"]));
+      expect(classes.filter((name) => /^(text-(left|right)|p[lrx]-|min-\[375px\]:p[lrx]-)/.test(name))).toEqual([
+        "px-2",
+      ]);
+    }
   });
 
   it("계산한 기간은 제목 옆 배지로 한 번만 보여 준다", () => {

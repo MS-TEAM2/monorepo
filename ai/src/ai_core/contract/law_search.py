@@ -169,15 +169,18 @@ async def search_laws(
     searcher: LawSearcher,
     *,
     top: int = TOP_K,
+    clauses: Sequence[Clause] | None = None,
 ) -> list[ClauseLaws]:
     """조항마다 관련 법령 조문을 찾아 계약서 순서대로 돌려준다.
+
+    clauses 를 넘기면 그 조항만 검색한다(판정할 특약만 보낼 때). 넘기지 않으면 계약서 전체다.
 
     마스킹하지 않은 입력(글, OCR 결과 등)은 아무것도 밖으로 보내기 전에 TypeError 로 거부한다.
     임베딩이나 검색이 한 번이라도 실패하면 LawSearchError 를 낸다.
     """
     if not isinstance(contract, MaskedContract):
         raise TypeError("법령 검색은 MaskedContract 만 받습니다")
-    clauses = split_clauses(contract)
+    clauses = split_clauses(contract) if clauses is None else list(clauses)
 
     async def embed(batch: list[str]) -> list[list[float]]:
         try:
