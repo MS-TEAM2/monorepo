@@ -4,6 +4,7 @@ import { Crosshair, Lock, MapPin, Sparkles, Store } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Store as StoreItem } from "@/lib/mock/startup/types";
+import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
 export type StoreInfo = StoreItem & { distM: number; inside: boolean };
@@ -64,7 +65,17 @@ function StoreInfoBody({
             closed ? "rounded-xl bg-map-closed-stroke text-white" : "rounded-full bg-primary text-primary-foreground",
           )}
         >
-          {closed ? <ClosedStoreIcon /> : <Store className="size-6" />}
+          {closed ? (
+            <ClosedStoreIcon />
+          ) : store.categoryId ? (
+            <span
+              aria-hidden="true"
+              className="flex size-8 items-center justify-center"
+              dangerouslySetInnerHTML={{ __html: categoryIconSvg(store.categoryId, 32, 1.9) }}
+            />
+          ) : (
+            <Store className="size-6" />
+          )}
         </span>
         <div className="min-w-0 pr-8">
           <div className="flex flex-wrap items-center gap-1.5">
