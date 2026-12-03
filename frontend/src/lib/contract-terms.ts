@@ -147,6 +147,22 @@ export function formatDateInput(raw: string): string {
   return [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)].filter(Boolean).join("-");
 }
 
+/**
+ * 달력에 넘길 날짜. 다 친 올바른 `YYYY-MM-DD`만 그 날의 로컬 자정으로 바꾸고, 아니면 undefined(고른 날 없음)다.
+ * 달력은 기기 시간대의 날짜를 쓰므로 UTC 로 만들면 하루가 밀릴 수 있다
+ */
+export function dateFromInput(input: string): Date | undefined {
+  if (parseDate(input) === null) return undefined;
+  const [year = 0, month = 1, day = 1] = input.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** 달력에서 고른 날짜를 숫자로 친 것과 같은 `YYYY-MM-DD`로 바꾼다 */
+export function inputFromDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /** 시작일부터 `years` 년 계약의 종료일. 시작일이 날짜가 아니면 null */
 export function endDateAfter(start: string, years: number): string | null {
   const from = parseDate(start);
