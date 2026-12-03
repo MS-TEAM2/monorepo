@@ -17,11 +17,13 @@ import {
   profitRows,
   resultStage,
   termChangeRows,
+  termsConfirmSummary,
   type ExitForm,
 } from "@/lib/contract-apply";
 import { applyFailure } from "@/lib/contract-failure";
 import { IDLE_POLL } from "@/lib/contract-progress";
-import { buildTermsRequest } from "@/lib/contract-terms";
+import { buildTermsRequest, termsToSave } from "@/lib/contract-terms";
+import { NOT_ENTERED } from "@/lib/diagnosis-summary";
 import { estimateLoss, type LossInput } from "@/lib/mock/contract-apply";
 import {
   resetSampleContracts,
@@ -378,6 +380,52 @@ describe("S07 → S08 이동", () => {
     expect(html).toContain(`href="/contract/result?id=${SAMPLE_UNLINKED_CONTRACT_ID}"`);
     expect(html).toContain("위험 특약 보기");
     expect(html).not.toContain("계약 반영 결과 보기");
+  });
+});
+
+describe("저장 전 최종 확인 요약 (SCRUM-312)", () => {
+  const summaryOf = (fields: ContractField[]) => {
+    const confirmed = termsToSave(fields).confirmed!;
+    return termsConfirmSummary(buildTermsRequest(confirmed).body!.terms);
+  };
+  const rowsOf = (fields: ContractField[]) => summaryOf(fields).flatMap((group) => group.rows);
+
+  it("창업진단 요약처럼 묶음으로 나누고, 8개 조건을 계약 기간 한 줄 포함 8줄로 보여 준다", () => {
+    const groups = summaryOf(createContractFields());
+
+    expect(groups.map((group) => group.title)).toEqual(["필수 조건", "비용", "해지·원상복구"]);
+    expect(rowsOf(createContractFields()).map((row) => row.label)).toEqual([
+      "월세 (차임)",
+      "계약 기간",
+      "보증금",
+      "월 관리비",
+      "월세 부가세",
+      "연 월세 인상률",
+      "중도해지 위약금",
+      "원상복구비",
+    ]);
+  });
+
+  it("계약 기간은 시작일 ~ 종료일과 계산한 기간을 한 줄로 쓴다", () => {
+    const period = rowsOf(createContractFields()).find((row) => row.label === "계약 기간")!;
+
+    // 날짜 가운데서 줄이 바뀌지 않게 끊기지 않는 하이픈을 쓴다
+    expect(period.value).toMatch(/^\d{4}\u2011\d{2}\u2011\d{2} ~ \d{4}\u2011\d{2}\u2011\d{2} \(.+\)$/);
+  });
+
+  it("값이 없어 저장하지 않는 항목은 '입력 안 함'이고, 값이 있는 항목은 저장되는 값이다", () => {
+    const rows = rowsOf(createContractFields());
+    const empty = rows.filter((row) => row.value === NOT_ENTERED);
+
+    // 예시 계약서는 8개 카드 중 2개가 비어 있다(조건 확인 화면과 같은 수)
+    expect(empty).toHaveLength(2);
+    expect(rows.find((row) => row.label === "월세 (차임)")!.value).not.toBe(NOT_ENTERED);
+  });
+
+  it("고친 월세는 고친 값으로 보인다", () => {
+    const fields = createContractFields().map((field) => (field.key === "rent" ? { ...field, input: "321" } : field));
+
+    expect(rowsOf(fields).find((row) => row.label === "월세 (차임)")!.value).toContain("321");
   });
 });
 

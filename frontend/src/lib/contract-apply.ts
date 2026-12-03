@@ -5,7 +5,8 @@
 
 import type { ContractApplication, ContractApplyRequest, ContractDetail } from "@/lib/api/contracts";
 import type { components } from "@/lib/api/schema";
-import { termLabel } from "@/lib/contract-terms";
+import { contractPeriod, formatPeriod, termLabel, type TermsUpdateRequest } from "@/lib/contract-terms";
+import { NOT_ENTERED, type SummaryGroup } from "@/lib/diagnosis-summary";
 import { formatManAmount } from "@/lib/mock/startup/calc";
 import type { YesNo } from "@/lib/mock/startup/types";
 
@@ -156,6 +157,37 @@ export function confirmedTermRows(terms: ContractDetail["terms"]) {
       ? []
       : [{ key: term_key, label: termLabel(term_key), value: formatTermValue(term_key, confirmed_value) }],
   );
+}
+
+type TermKey = ContractTermChange["term_key"];
+
+/** 저장 전 최종 확인 팝업의 묶음. 창업진단 입력값 요약(SCRUM-247)과 같은 모양으로 보여 준다 */
+const CONFIRM_GROUPS: readonly { title: string; keys: readonly TermKey[] }[] = [
+  { title: "필수 조건", keys: ["monthly_rent", "start_date"] },
+  { title: "비용", keys: ["deposit", "management_fee", "rent_vat_included", "annual_increase_rate"] },
+  { title: "해지·원상복구", keys: ["early_termination", "restoration"] },
+];
+
+/**
+ * 저장(A17)하기 직전 최종 확인에 보여 줄 값 (SCRUM-312). A17 본문 그대로 만들어, 저장되는 값과 보이는 값이 같다.
+ * 값이 없어 저장하지 않는 항목은 `입력 안 함`으로 보여 준다. 계약 기간은 시작일·종료일과 계산한 기간을 한 줄로 쓴다
+ */
+export function termsConfirmSummary(terms: TermsUpdateRequest["terms"]): SummaryGroup[] {
+  const valueOf = (key: TermKey) => terms.find((term) => term.term_key === key)?.confirmed_value ?? null;
+  const row = (key: TermKey) => {
+    if (key === "start_date") {
+      const start = valueOf("start_date");
+      const end = valueOf("end_date");
+      if (typeof start !== "string" || typeof end !== "string") return { label: "계약 기간", value: NOT_ENTERED };
+      const period = contractPeriod(start, end);
+      // 좁은 화면에서 날짜 가운데가 줄바꿈되지 않게 끊기지 않는 하이픈(U+2011)으로 쓴다. 줄은 `~` 뒤에서만 바뀐다
+      const day = (date: string) => date.replaceAll("-", "\u2011");
+      return { label: "계약 기간", value: `${day(start)} ~ ${day(end)}${period ? ` (${formatPeriod(period)})` : ""}` };
+    }
+    const value = valueOf(key);
+    return { label: termLabel(key), value: value === null ? NOT_ENTERED : formatTermValue(key, value) };
+  };
+  return CONFIRM_GROUPS.map(({ title, keys }) => ({ title, rows: keys.map(row) }));
 }
 
 export type ProfitRow = { label: string; before: number; after: number; lowerIsBetter: boolean };
