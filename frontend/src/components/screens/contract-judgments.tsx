@@ -124,16 +124,14 @@ function JudgmentCardItem({ card, delay }: { card: JudgmentCard; delay: number }
   );
 }
 
-/** 원문. 문제가 되는 구절을 찾았으면 그 부분만 강조한다. 강조는 굵기와 밑줄로도 알려 색만으로 구분하지 않는다 */
+/** 원문. 문제가 되는 구절을 찾았으면 그 부분만 형광펜으로 칠한다(globals.css 의 `.marker`) */
 function EvidenceText({ evidence, phrase }: { evidence: string; phrase: string | null }) {
   const parts = splitEvidence(evidence, phrase);
   if (parts === null) return <>{evidence}</>;
   return (
     <>
       {parts.before}
-      <mark className="rounded bg-warning-soft px-0.5 font-bold text-foreground underline decoration-warning-700 underline-offset-2">
-        {parts.match}
-      </mark>
+      <mark className="marker bg-transparent text-foreground">{parts.match}</mark>
       {parts.after}
     </>
   );

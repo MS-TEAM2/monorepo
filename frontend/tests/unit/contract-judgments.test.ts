@@ -190,13 +190,14 @@ describe("핵심 구절 강조", () => {
     expect(missing?.phrase).toBeNull();
   });
 
-  it("화면은 구절을 굵기와 밑줄이 있는 표시로 감싸고 구절이 없으면 원문 그대로 둔다", () => {
+  it("화면은 구절을 형광펜(marker) 표시로 감싸고 구절이 없으면 원문 그대로 둔다", () => {
     const withPhrase = html(
       judgments([item({ evidence_text: "임차인은 동의 없이 바꿀 수 없다", phrase: "동의 없이" })]),
     );
     const without = html(judgments([item({ evidence_text: "임차인은 동의 없이 바꿀 수 없다" })]));
 
-    expect(withPhrase).toMatch(/<mark[^>]*font-bold[^>]*underline[^>]*>동의 없이<\/mark>/);
+    expect(withPhrase).toMatch(/<mark[^>]*class="marker[^"]*"[^>]*>동의 없이<\/mark>/);
+    expect(withPhrase).not.toMatch(/<mark[^>]*font-bold/); // 굵게 하지 않는다
     expect(without).not.toContain("<mark");
     expect(without).toContain("임차인은 동의 없이 바꿀 수 없다");
   });
