@@ -182,6 +182,25 @@ export function consumeDemoEnded(session: CoachStorage | null | undefined, now: 
 export type Rect = { top: number; left: number; width: number; height: number };
 export type Size = { width: number; height: number };
 
+/** 투어가 요소를 보이게 스크롤할 때 화면 위아래에 남기는 여백(px) */
+export const COACH_SCROLL_EDGE = 72;
+
+/**
+ * 짚는 요소를 어떻게 보이게 스크롤할지 정한다. 위아래 여백 안에 다 보이면 스크롤하지 않는다(null).
+ * 여백을 뺀 화면보다 긴 요소는 가운데에 두면 제목이 잘리므로 위쪽부터 보이게(start) 하고, 나머지는 가운데(center)에 둔다.
+ * 다 보여도 가운데가 다른 요소(하단에 붙은 버튼 등)에 가려 있으면(covered) 눌러도 그 요소가 눌리므로 가운데로 옮긴다.
+ * 투어 중에는 페이지 스크롤이 잠겨 사용자가 직접 옮겨 볼 수 없다.
+ */
+export function coachScrollBlock(
+  box: { top: number; bottom: number; height: number },
+  viewportHeight: number,
+  { covered = false, edge = COACH_SCROLL_EDGE }: { covered?: boolean; edge?: number } = {},
+): "start" | "center" | null {
+  if (box.height > viewportHeight - edge * 2) return Math.abs(box.top - edge) < 1 ? null : "start";
+  if (covered || box.top < edge || box.bottom > viewportHeight - edge) return "center";
+  return null;
+}
+
 /** 짚는 요소 둘레를 pad 만큼 넓히되 화면 밖으로 나가지 않게 한다 */
 export function padRect(rect: Rect, pad: number, viewport: Size): Rect {
   const left = Math.max(0, rect.left - pad);
