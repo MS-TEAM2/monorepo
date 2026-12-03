@@ -78,15 +78,29 @@ _PARTY = re.compile(
     r"^\s*(?:주소|성명|연락처)\b"
 )
 _DATE_ONLY = re.compile(r"^\s*\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일\s*$")
-_PREAMBLE = re.compile(
-    r"다음과\s*같이\s*(?:합의|계약|약정)|아래\s*(?:와|과)?\s*같이\s*(?:합의|계약)"
-)
+_PREAMBLE = re.compile(r"(?:다음|아래)\s*(?:과|와)?\s*같이\s*(?:[가-힣 ]{0,10})?(?:합의|계약|약정)")
+# 마스킹 표시만 있는 줄: "[주소1]", "[이름1] [이름2]"
+_MASK_ONLY = re.compile(r"^\W*(?:\[[^\]]{1,20}\]\W*)+$")
+# 대괄호·괄호로 감싼 제목 줄: "[임차 상가건물의 표시]", "【특약사항】"
+_BRACKET_HEADING = re.compile(r"^\s*[\[(【<《][^\])】>》]{1,30}[\])】>》]\s*$")
+# 문장으로 끝맺음한 줄: "…없다", "…한다.", "…바랍니다", "…요"
+_SENTENCE_END = re.compile(r"(?:다|요|임|함|음|됨)[.。]?\s*$|[.。]\s*$")
+# 서식의 칸 이름이나 값만 적은 짧은 줄("소재지", "지목 대 면적 62.4 m2")은 문장이 아니다
+MAX_FORM_FRAGMENT_CHARS = 20
 _TITLE = re.compile(r"^[\W\s]*[가-힣 ]{0,20}계약서\s*(?:\(.*\))?\W*$")
 
 
 def _label(text: str) -> str | None:
     match = re.match(_LABEL, text)
     return re.sub(r"\s+", " ", match["label"]).strip() if match else None
+
+
+def _is_form_fragment(text: str) -> bool:
+    """서식의 제목·칸 이름·마스킹 표시·값만 있는 줄. 문장이 아니라 판정할 특약이 아니다."""
+    plain = text.strip()
+    if _MASK_ONLY.match(plain) or _BRACKET_HEADING.match(plain):
+        return True
+    return len(plain) <= MAX_FORM_FRAGMENT_CHARS and _SENTENCE_END.search(plain) is None
 
 
 def is_boilerplate_line(text: str) -> bool:
@@ -101,6 +115,7 @@ def is_boilerplate_line(text: str) -> bool:
         or _PREAMBLE.search(text)
         or _TITLE.match(text)
         or _PARTY.search(text)
+        or _is_form_fragment(text)
     ):
         return True
     return _label(text) in _CONDITION_LABELS and not _BURDEN.search(text)

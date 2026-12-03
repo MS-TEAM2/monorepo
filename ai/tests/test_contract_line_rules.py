@@ -14,7 +14,7 @@ from ai_core.contract.extract_fake import FakeLlmClient
 from ai_core.contract.law_review import LawServices, check_laws
 from ai_core.contract.law_search import LawArticle, LawHit
 from ai_core.contract.law_search_fake import FakeEmbedder, FakeLawSearcher
-from ai_core.contract.line_rules import is_exempt, is_plain_line
+from ai_core.contract.line_rules import is_boilerplate_line, is_exempt, is_plain_line
 from ai_core.contract.masking import MaskedContract, MaskedPage
 from ai_core.contract.risk import analyze_risks
 
@@ -164,3 +164,32 @@ def test_law_review_skips_plain_clauses_and_ignores_plain_picks():
     result = run(check_laws(CONTRACT, services))
     assert result.status == "ok"
     assert result.items == ()  # 이 계약서에는 추가 확인할 줄이 없다
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[주소1]",  # 마스킹 표시만 있는 줄
+        "[이름1] [이름2]",
+        "소재지",  # 서식의 칸 이름
+        "지목 대 면적 62.4 m2",  # 서식의 칸 이름과 값
+        "[임차 상가건물의 표시]",  # 대괄호 제목
+        "임대인([이름1])과 임차인([이름2])은 아래와 같이 임대차 계약을 체결한다",  # 서두
+    ],
+)
+def test_form_headings_placeholders_and_fields_are_not_judged(text):
+    assert is_boilerplate_line(text)
+    assert is_plain_line(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "임차인은 임대인의 동의 없이 점포를 다른 사람에게 빌려줄 수 없다.",
+        "건물이 팔리면 계약은 끝난다.",
+        "임차인은 계약 종료 시 모든 시설을 원상복구한다",
+        "임대인은 예고 없이 점포에 들어온다",
+    ],
+)
+def test_real_clauses_are_still_judged(text):
+    assert not is_boilerplate_line(text)
