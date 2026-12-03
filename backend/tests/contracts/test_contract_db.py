@@ -1720,14 +1720,18 @@ def test_judgments_save_rule_and_law_judgments(database_url, tmp_path, caplog):
     assert [f.rule_id for f in detail.findings] == ["R02"]
     assert detail.law_check is None  # 옛 추가 확인 항목은 더 만들지 않는다
     assert detail.judgments.status == "ok"
-    by_line = {j.evidence_text: j for j in detail.judgments.items}
-    assert list(by_line) == list(LAW_LINES[1:])  # 표제 줄은 판정하지 않고, 쪽·줄 순서다
-    assert [(j.verdict, j.rule_id) for j in detail.judgments.items] == [
+    # 시험은 사진 두 장(두 쪽)을 올리고 가짜 OCR 은 두 쪽에 같은 글을 준다. 판정은 쪽·줄 순서다
+    page_one = [j for j in detail.judgments.items if j.page_no == 1]
+    page_two = [j for j in detail.judgments.items if j.page_no == 2]
+    by_line = {j.evidence_text: j for j in page_one}
+    assert list(by_line) == list(LAW_LINES[1:])  # 표제 줄은 판정하지 않는다
+    assert [(j.verdict, j.rule_id) for j in page_one] == [
         ("ok", None),
         ("caution", "R02"),
         ("check", None),
         ("ok", None),
     ]
+    assert [j.verdict for j in page_two] == ["ok"] * 4  # 두 번째 쪽은 판정 대상 줄이 모두 괜찮음
     rule = by_line[LAW_LINES[2]]
     assert (rule.severity, rule.laws) == ("high", [])
     check = by_line[LAW_LINES[3]]
