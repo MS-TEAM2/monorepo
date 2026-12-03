@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronLeft, ClipboardCheck, Landmark } from "lucide-react";
+import { ChevronLeft, ClipboardCheck, Landmark, LockKeyhole } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
@@ -44,6 +45,7 @@ import type {
   Neighborhood,
 } from "@/lib/mock/startup/types";
 import { parseContractQuery } from "@/lib/routes";
+import { useSessionStatus } from "@/lib/use-session";
 
 const STAGES: readonly ContractStage[] = ["upload", "review", "result"];
 const STAGE_TITLES: Record<ContractStage, string> = {
@@ -100,6 +102,8 @@ export function ContractView({
     () => null,
   );
   const { diagnosisId } = parseContractQuery(new URLSearchParams(search ?? ""));
+  // 로그아웃 상태에서는 예시 계약서 흐름만 연다. 계약·진단 API 를 부르지 않는다 (SCRUM-325)
+  const guest = useSessionStatus() !== "logged_in";
 
   const [uploadLinkId, setUploadLinkId] = useState<string | null>(null);
   /** 계약서가 접수될 때마다 올려 기록 목록을 다시 불러온다 */
@@ -135,7 +139,9 @@ export function ContractView({
     goStage("review");
   };
 
-  const diagnosis = useContractDiagnosis(contractStage === "upload" ? null : (contractDraft?.diagnosisId ?? null));
+  const diagnosis = useContractDiagnosis(
+    contractStage === "upload" || guest ? null : (contractDraft?.diagnosisId ?? null),
+  );
   const headline = contractDraft ? diagnosisHeadline(diagnosis) : "마이페이지에서 다시 연 결과예요";
 
   const baseParams = useMemo(() => buildCostParams(null), [buildCostParams]);
@@ -211,6 +217,7 @@ export function ContractView({
         <SampleDataNotice>
           올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
           {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
+          {guest && " 로그인하면 내 계약서를 올려 검토할 수 있어요."}
         </SampleDataNotice>
       )}
 
@@ -236,7 +243,8 @@ export function ContractView({
       )}
 
       {/* 올리기가 이 화면의 주 행동이라 먼저 두고, 지난 기록은 그 아래에 둔다 */}
-      {showsContractRecords(contractStage, search) && <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />}
+      {showsContractRecords(contractStage, search) &&
+        (guest ? <GuestContractRecords /> : <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />)}
 
       {contractStage === "review" && (
         <>
@@ -412,6 +420,27 @@ export function ContractView({
         </div>
       )}
     </div>
+  );
+}
+
+/** 로그아웃 상태에서 내 계약서 검토 기록(A32) 대신 두는 자리. 누르면 로그인 창을 띄우고 이 화면으로 돌아온다 */
+function GuestContractRecords() {
+  const { openLogin } = useRequireLogin();
+  return (
+    <section aria-labelledby="contract-records" className="space-y-3 rounded-3xl border bg-card p-5 shadow-sm">
+      <h2 id="contract-records" className="text-base font-extrabold text-foreground">
+        내 계약서 검토 기록
+      </h2>
+      <p className="text-sm text-ink-500">로그인하면 지난번에 올린 계약서와 확인한 조건을 다시 볼 수 있어요.</p>
+      <button
+        type="button"
+        onClick={() => openLogin(undefined, "내 계약서 검토 기록")}
+        className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-input bg-card px-4 text-sm font-bold text-ink-700"
+      >
+        <LockKeyhole className="size-4" aria-hidden="true" />
+        로그인하고 기록 보기
+      </button>
+    </section>
   );
 }
 

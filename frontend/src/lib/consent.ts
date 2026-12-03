@@ -5,7 +5,7 @@
  */
 
 import type { SessionStatus, SessionStorageLike } from "@/lib/session";
-import { isProtectedPath } from "@/lib/return-to";
+import { isLoginGatedPath } from "@/lib/return-to";
 
 export type ConsentStatus = "unknown" | "checking" | "agreed" | "needed" | "error";
 
@@ -29,7 +29,8 @@ export function consentGateView(session: SessionStatus, status: ConsentStatus, p
   const free = isConsentFreePath(pathname);
   return {
     sheet: !free && (status === "needed" || status === "error"),
-    holdProtected: isProtectedPath(pathname),
+    // 로그인 없이 여는 예시 화면도 로그인한 미동의 사용자에게는 그리지 않는다. 계약 기록 등 API 를 부르기 때문이다
+    holdProtected: isLoginGatedPath(pathname),
   };
 }
 
