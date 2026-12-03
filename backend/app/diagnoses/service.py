@@ -24,8 +24,14 @@ from ai_core.survival.contract import (
     SurvivalModel,
     SurvivalQuery,
     SurvivalResult,
+    WindowHistory,
 )
-from ai_core.survival.features import SPOT_CANDIDATE_RADIUS_M, location_history
+from ai_core.survival.features import (
+    HistorySpec,
+    candidate_radius,
+    history_spec,
+    location_history,
+)
 from app.config import settings
 from app.contracts.models import Contract
 from app.data_status.service import seoul_today
@@ -338,24 +344,28 @@ class _SpotData:
 
 
 async def _read_spot_data(
-    db: AsyncSession, lat: float, lng: float, as_of: date
+    db: AsyncSession, lat: float, lng: float, as_of: date, spec: HistorySpec
 ) -> _SpotData | None:
-    """인허가 원천 중 하나라도 수집에 성공한 적이 없으면 None(이력 0건으로 세지 않는다)."""
+    """인허가 원천 중 하나라도 수집에 성공한 적이 없으면 None(이력 0건으로 세지 않는다).
+
+    후보는 모델이 쓰는 일치 반경보다 넉넉한 반경으로 읽는다(`candidate_radius`).
+    """
     base_date = await explore_service.all_licenses_base_date(db, list(SOURCES))
     if base_date is None:
         return None
     candidates = await explore_service.licenses_near(
-        db, lat, lng, SPOT_CANDIDATE_RADIUS_M, licensed_before=as_of
+        db, lat, lng, await asyncio.to_thread(candidate_radius, spec), licensed_before=as_of
     )
     return _SpotData(base_date, candidates)
 
 
 async def _location_history(
-    spot: _SpotData | None, lat: float, lng: float, as_of: date
-) -> LocationHistory | None:
+    spot: _SpotData | None, lat: float, lng: float, as_of: date, spec: HistorySpec
+) -> LocationHistory | WindowHistory | None:
+    """모델 파일에 적힌 반경·창으로 센다. 값이 없는 옛 모델은 2m 전체 과거 셈이다."""
     if spot is None:
         return None
-    return await asyncio.to_thread(location_history, spot.candidates, lat, lng, as_of)
+    return await asyncio.to_thread(location_history, spot.candidates, lat, lng, as_of, spec)
 
 
 def _stores_basis(result: SurvivalResult, spot: _SpotData | None) -> date | None:
@@ -380,10 +390,11 @@ async def create_diagnosis(
         (category_id,) = await explore_service.requested_categories(db, [body.category_id])
         region = await explore_service.find_region(db, body.lat, body.lng)
         spot = None
-        # 자리 이력을 껐거나 모델·면적이 없으면 12개월은 업종 기준선이라 매장을 읽지 않는다.
+        spec = await asyncio.to_thread(history_spec, model)
+        # 자리 이력을 껐거나 모델·면적이 없으면 생존확률은 업종 기준선이라 매장을 읽지 않는다.
         use_history = settings.survival_location_history
         if use_history and region is not None and model is not None and area is not None:
-            spot = await _read_spot_data(db, body.lat, body.lng, as_of)
+            spot = await _read_spot_data(db, body.lat, body.lng, as_of, spec)
         # 추론하는 동안 트랜잭션과 DB 연결을 잡지 않는다.
         await db.rollback()
     except SQLAlchemyError:
@@ -391,7 +402,7 @@ async def create_diagnosis(
     if region is None:
         raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
 
-    history = await _location_history(spot, body.lat, body.lng, as_of)
+    history = await _location_history(spot, body.lat, body.lng, as_of, spec)
     result = await _predict(
         model,
         # 비용은 넘기지 않는다(월세를 바꿔도 생존확률은 같다).

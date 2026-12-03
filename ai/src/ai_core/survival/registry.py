@@ -2,7 +2,9 @@
 
 - 등록한 행은 `is_active=false`다. 서버는 해시가 같은 등록 행이 있으면 모델을 쓰고(SCRUM-214),
   사용 모델 지정은 배포한 파일에 대해서만 한다(`deploy.yml`, `infra/README.md`).
-- 서비스 모델 파일 하나가 한 행이다(`method=logistic`). 파일 안의 업종 기준선은 따로 등록하지 않아,
+- 서비스 모델 파일 하나가 한 행이다(`method=logistic`). 12개월 로지스틱(SCRUM-120)과
+  1·2·3년 연차별 로지스틱(SCRUM-279, `hazard.py`)을 모두 받는다.
+  파일 안의 업종 기준선은 따로 등록하지 않아,
   기준선 버전 이름이 나온 진단의 `model_version_id`는 비어 있다.
 - `data_until`은 모델에 든 데이터 기준일(`baseline.data_as_of`)이다. 로지스틱 학습 결과를 관측한
   마감일(`model.TRAIN_CUTOFF`)과 다르다.
@@ -49,7 +51,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from ai_core.ingest.load import make_engine
-from ai_core.survival import evaluate
+from ai_core.survival import evaluate, hazard
 from ai_core.survival import model as service
 from ai_core.survival.features import SPOT_COLUMNS
 
@@ -161,6 +163,73 @@ def _metrics(evaluation: dict) -> dict[str, float]:
     }
 
 
+def _same_coefficients(weights: dict, intercept: float, columns, coef) -> bool:
+    return list(weights) == list(columns) and all(
+        math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+        for a, b in zip(
+            [intercept, *weights.values()],
+            [coef.intercept, *coef.weights.tolist()],
+            strict=True,
+        )
+    )
+
+
+def _check_hazard(model: hazard.HazardSurvivalModel, report: dict, evaluation: dict) -> None:
+    """연차별 모델(SCRUM-279): 학습 보고서·평가 보고서가 이 파일과 같은 데이터·설정인지 확인한다."""
+    curves = {
+        category: {k: v for k, v in curve.items() if k != "available"}
+        for category, curve in report["baseline"]["categories"].items()
+    }
+    spec = {
+        "radius_m": model.history_spec.radius_m,
+        "window_months": model.history_spec.window_months,
+    }
+    _require(
+        report["model_version"] == model.version
+        and report["train_n"] == model.train_n
+        and report["history_spec"] == spec
+        and report["baseline"]["data_as_of"] == model.baseline.data_as_of.isoformat()
+        and curves == _as_json({k: asdict(v) for k, v in model.baseline.curves.items()})
+        and len(report["coefficients"]) == len(model.coefficients)
+        and all(
+            _same_coefficients(r["weights"], r["intercept"], model.columns, c)
+            for r, c in zip(report["coefficients"], model.coefficients, strict=True)
+        ),
+        "학습 보고서가 모델 파일과 다릅니다",
+    )
+    _require(
+        "data_sha256" in report and evaluation["data_sha256"] == report["data_sha256"],
+        "평가 때와 학습 데이터가 다릅니다",
+    )
+    config = evaluation["config"]
+    _require(config == _as_json(hazard.config()), "평가 때와 지금 코드의 설정이 다릅니다")
+    chosen = config["candidates"][config["selected"]]
+    _require(
+        report["logistic"] == config["logistic"]
+        and {"radius_m": chosen["radius_m"], "window_months": chosen["window_months"]} == spec,
+        "평가 때와 모델 설정이 다릅니다",
+    )
+    _require(
+        evaluation.get("selected") == hazard.SELECTED
+        and evaluation.get("service_method") == METHOD
+        and evaluation.get("final_passes") is True
+        and evaluation.get("replace_baseline") is True,
+        "평가에서 이 모델이 기준선 교체를 통과하지 않았습니다",
+    )
+
+
+def _hazard_metrics(evaluation: dict) -> dict[str, float]:
+    stage = evaluation["stage"]["12"]
+    chosen = stage["models"][evaluation["selected"]]
+    return {
+        "12개월 Brier (2025 시험)": round(chosen["brier"], 5),
+        "12개월 AUC (2025 시험)": round(chosen["auc"], 5),
+        "12개월 평균 차이 (2025 시험)": round(chosen["calibration"]["mean_gap"], 5),
+        "12개월 ECE (2025 시험)": round(chosen["calibration"]["ece"], 5),
+        "12개월 평가 매장 수 (2025 시험)": stage["n"],
+    }
+
+
 def build_entry(model_path: Path, report_path: Path, evaluation_path: Path) -> Entry:
     """모델 파일·학습 보고서·평가 보고서를 대조해 등록할 값을 만든다.
 
@@ -173,11 +242,18 @@ def build_entry(model_path: Path, report_path: Path, evaluation_path: Path) -> E
         raise RegistryError(f"모델 파일을 읽을 수 없습니다: {model_path}") from error
     # 해시를 낸 내용과 읽은 모델이 같도록 한 번 읽은 내용을 쓴다.
     model = joblib.load(io.BytesIO(content))
-    _require(isinstance(model, service.LogisticSurvivalModel), "서비스 생존모델 파일이 아닙니다")
+    _require(
+        isinstance(model, service.LogisticSurvivalModel | hazard.HazardSurvivalModel),
+        "서비스 생존모델 파일이 아닙니다",
+    )
     try:
-        _check_report(model, report)
-        _check_evaluation(report, evaluation)
-        metrics = _metrics(evaluation)
+        if isinstance(model, hazard.HazardSurvivalModel):
+            _check_hazard(model, report, evaluation)
+            metrics = _hazard_metrics(evaluation)
+        else:
+            _check_report(model, report)
+            _check_evaluation(report, evaluation)
+            metrics = _metrics(evaluation)
     except (KeyError, TypeError, AttributeError, ValueError) as error:
         raise RegistryError("보고서 형식이 맞지 않습니다") from error
     return Entry(

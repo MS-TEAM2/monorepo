@@ -12,6 +12,7 @@ from ai_core.survival.contract import (
     LocationHistory,
     SurvivalQuery,
     SurvivalResult,
+    WindowHistory,
 )
 from ai_core.survival.examples import EXAMPLE_INSUFFICIENT_DATA, EXAMPLE_SURVIVAL_RESULT
 
@@ -116,7 +117,8 @@ def test_baseline_result_has_no_factors():
     [
         (0, {"method": "unknown"}),
         (0, {"scope": "unknown"}),
-        (1, {"method": "logistic"}),
+        # 24·36개월은 km_baseline 또는 logistic(SCRUM-279)만. km_baseline은 서울 업종 범위다
+        (1, {"method": "lightgbm"}),
         (1, {"scope": "location_category"}),
         (1, {"baseline": 0.66}),
     ],
@@ -131,6 +133,29 @@ def test_each_point_follows_method_and_scope_rules(index, change):
 def test_valid_location_input_is_accepted():
     query = replace(QUERY, area_sqm=33.0, location_history=LocationHistory(4, 1, 1))
     assert predict_survival(FixedModel(EXAMPLE_SURVIVAL_RESULT), query).available is True
+    window = replace(QUERY, area_sqm=33.0, location_history=WindowHistory(3, 1))
+    assert predict_survival(FixedModel(EXAMPLE_SURVIVAL_RESULT), window).available is True
+    with pytest.raises(ValueError):
+        predict_survival(
+            FixedModel(EXAMPLE_SURVIVAL_RESULT),
+            replace(window, location_history=WindowHistory(1, -1)),
+        )
+
+
+def _all_logistic(probabilities):
+    points = tuple(
+        replace(p, method="logistic", scope="location_category", probability=v, lower=v, upper=v)
+        for p, v in zip(EXAMPLE_SURVIVAL_RESULT.points, probabilities, strict=True)
+    )
+    return replace(EXAMPLE_SURVIVAL_RESULT, points=points)
+
+
+def test_all_logistic_points_are_allowed_when_non_increasing():
+    """1·2·3년 모두 로지스틱(SCRUM-279)이면 받되, 12 ≥ 24 ≥ 36개월이어야 한다."""
+    _all_logistic((0.9, 0.7, 0.6)).validate()
+    _all_logistic((0.9, 0.9, 0.6)).validate()
+    with pytest.raises(ValueError):
+        _all_logistic((0.7, 0.75, 0.6)).validate()
 
 
 def test_at_most_three_factors_per_direction():
