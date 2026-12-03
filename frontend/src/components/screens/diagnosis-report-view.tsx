@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
+import { springTransition, useEntered } from "@/components/motion";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
@@ -15,6 +16,7 @@ import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/start
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { sliderAffordableMan } from "@/lib/rent-slider";
+import { salesKrwFrom, salesSplit, type SalesSplit, type SalesSplitKey } from "@/lib/sales-split";
 
 type DiagnosisReportViewProps = {
   /** 진단 때 위치·업종. 반경은 진단에 쓰지 않아 제목에 넣지 않는다 (SCRUM-242) */
@@ -432,6 +434,8 @@ function ProfitPanel({
           />
         </dl>
 
+        <SalesSplitBar split={salesSplit(profit, salesKrwFrom(formState.expectedSalesMan))} />
+
         <div className="space-y-3 rounded-2xl bg-secondary p-4">
           <RentSliderInput
             value={sliderRentMan}
@@ -622,6 +626,67 @@ function ProfitStat({
       </dd>
       {note && (
         <dd className={cn("text-xs font-bold", tone === "bad" ? "text-destructive" : "text-ink-500")}>{note}</dd>
+      )}
+    </div>
+  );
+}
+
+const SPLIT_COLOR: Record<SalesSplitKey, string> = {
+  rent: "bg-primary",
+  variable: "bg-ink-200",
+  otherFixed: "bg-brand-300",
+  profit: "bg-success-500",
+};
+
+/**
+ * 예상 월매출이 월세·재료비·인건비 등·남는 돈으로 어떻게 나뉘는지 색 막대로 보여 준다.
+ * 처음에는 0에서 차오르고, 월세 슬라이더를 움직이면 칸 너비가 부드럽게 바뀐다. 예상 월매출이 없으면 그리지 않는다.
+ */
+export function SalesSplitBar({ split }: { split: SalesSplit | null }) {
+  const entered = useEntered();
+  if (!split) return null;
+  // 남는 돈은 막대에만 칸으로 두고, 목록 대신 아래 안내 글로 알린다 (모자랄 때와 같은 방식)
+  const leftoverKrw = split.parts.find((part) => part.key === "profit")?.krw ?? 0;
+  const costParts = split.parts.filter((part) => part.key !== "profit");
+  return (
+    <div className="space-y-3 rounded-2xl border border-border p-4">
+      <p className="text-sm font-bold text-ink-700">예상 월매출 {formatMan(split.salesKrw)}은 이렇게 나뉘어요</p>
+      <div
+        role="img"
+        aria-label={split.parts.map((part) => `${part.label} ${formatMan(part.krw)}`).join(", ")}
+        className="flex h-6 gap-0.5 overflow-hidden rounded-xl bg-muted"
+      >
+        {split.parts.map((part, index) => (
+          <div
+            key={part.key}
+            className={SPLIT_COLOR[part.key]}
+            style={{ width: entered ? `${part.pct}%` : "0%", ...springTransition("width", 700, index * 80) }}
+          />
+        ))}
+      </div>
+      <dl className="divide-y divide-border text-sm">
+        {costParts.map((part) => (
+          <div key={part.key} className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="flex items-center gap-2 whitespace-nowrap text-ink-600">
+              <span className={cn("size-2.5 rounded-sm", SPLIT_COLOR[part.key])} aria-hidden="true" />
+              {part.label}
+            </dt>
+            <dd className="text-right font-extrabold whitespace-nowrap text-foreground tabular-nums">
+              {formatMan(part.krw)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {leftoverKrw > 0 && (
+        <p className="flex items-center gap-2 rounded-xl border border-success-line bg-success-soft px-3 py-2.5 text-sm font-bold text-success-700">
+          <span className={cn("size-2.5 shrink-0 rounded-sm", SPLIT_COLOR.profit)} aria-hidden="true" />
+          비용을 다 내고 매달 {formatMan(leftoverKrw)}이 남아요
+        </p>
+      )}
+      {split.shortfallKrw > 0 && (
+        <p className="rounded-xl border border-destructive-line bg-destructive-soft px-3 py-2.5 text-sm font-bold text-destructive-700">
+          비용이 매출보다 {formatMan(split.shortfallKrw)} 많아 매달 모자라요
+        </p>
       )}
     </div>
   );
