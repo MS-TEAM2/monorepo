@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { termsConfirmSummary } from "@/lib/contract-apply";
+import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
 import {
   buildTermsRequest,
   contractPeriod,
@@ -66,9 +66,11 @@ const INPUT_CLASS =
 /** 계약 기간 빠른 버튼 */
 const PERIOD_YEARS = [1, 2, 3] as const;
 
+/** 칸 이름이 '월세 부가세'라 칩은 짧게 쓴다. 모름은 빈 값이고 저장(A17)하면 null 이다 */
 const VAT_OPTIONS = [
-  { value: "포함", label: "월세에 포함" },
-  { value: "별도", label: "월세와 별도" },
+  { value: "포함", label: "포함" },
+  { value: "별도", label: "별도" },
+  { value: "", label: UNKNOWN_LABEL },
 ] as const;
 
 /** 읽지 못했거나 신뢰도가 낮아 직접 확인해 채워야 하는 칸 */
@@ -521,6 +523,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
                 no="별도"
                 value={detail.coversRent ?? ""}
                 onChange={(coversRent) => patchDetail({ coversRent })}
+                unknown
               />
             </div>
             <OptionalDetail name="세부 조건" summary={detailSummary(field)}>
@@ -530,6 +533,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
                 no="불가"
                 value={detail.allowed ?? ""}
                 onChange={(allowed) => patchDetail({ allowed })}
+                unknown
               />
               <Labeled label="해지 통보 기간 (개월)">
                 {(id) => (
@@ -568,7 +572,7 @@ function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: 
       <Labeled group={field.kind === "vat"} label={field.label} badge={badge} required={required} hint={evidence}>
         {(id, hintId, labelId) =>
           field.kind === "vat" ? (
-            <ChipChoice
+            <ChipRadio
               options={VAT_OPTIONS}
               value={field.input}
               onChange={(input) => onPatch({ input })}
@@ -665,8 +669,61 @@ function Labeled({
 }
 
 /**
+ * 계약 조건 확인(S07)에서 셋 중 하나를 고르는 칩 (SCRUM-326). 빈 값은 '모름' 칩이 고른 것으로 보이고, 해제 동작은 없다.
+ * 같은 너비 3칸에 글자를 가운데 둔다. 화살표 키 이동·읽기는 네이티브 라디오가 맡는다.
+ */
+function ChipRadio<T extends string>({
+  options,
+  value,
+  onChange,
+  labelledBy,
+  describedBy,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: string;
+  onChange: (value: T) => void;
+  labelledBy: string;
+  describedBy?: string;
+}) {
+  const name = useId();
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className="grid grid-cols-3 gap-2"
+    >
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <label
+            key={option.label}
+            className={cn(
+              "relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-full border px-2 text-center text-sm whitespace-nowrap transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2",
+              selected
+                ? "border-primary bg-primary font-bold text-primary-foreground"
+                : "border-input bg-card font-medium text-ink-600 hover:border-brand-light hover:text-brand",
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={selected}
+              onChange={() => onChange(option.value)}
+              className="sr-only"
+            />
+            {option.label}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * 둘 중 하나를 고르는 칩. 고른 칩을 다시 누르면 해제해 빈 값이 된다.
- * 값·더하기 버튼처럼 오른쪽에 두고, 고른 칩은 색으로만 표시한다.
+ * 값·더하기 버튼처럼 오른쪽에 두고, 고른 칩은 색으로만 표시한다. 반영 결과(S08)의 종료 조건이 쓴다.
  */
 function ChipChoice<T extends string>({
   options,
@@ -711,33 +768,51 @@ function ChipChoice<T extends string>({
   );
 }
 
-/** 예·아니오 고르기. 아무것도 고르지 않으면 모름이다. 반영 결과(S08)의 종료 조건도 같이 쓴다 */
+/**
+ * 예·아니오 고르기. 아무것도 고르지 않으면 모름이다. 반영 결과(S08)의 종료 조건도 같이 쓴다.
+ * `unknown` 이면 '모름' 칩을 함께 보여 셋 중 하나를 고른다(S07). 없으면 지금처럼 다시 눌러 해제한다(S08).
+ */
 export function YesNoChoice({
   label,
   yes,
   no,
   value,
   onChange,
+  unknown,
 }: {
   label: string;
   yes: string;
   no: string;
   value: YesNo;
   onChange: (value: YesNo) => void;
+  unknown?: boolean;
 }) {
   return (
     <Labeled group label={label}>
-      {(_id, _hintId, labelId) => (
-        <ChipChoice
-          options={[
-            { value: "yes", label: yes },
-            { value: "no", label: no },
-          ]}
-          value={value}
-          onChange={onChange}
-          labelledBy={labelId}
-        />
-      )}
+      {(_id, _hintId, labelId) =>
+        unknown ? (
+          <ChipRadio
+            options={[
+              { value: "yes", label: yes },
+              { value: "no", label: no },
+              { value: "", label: UNKNOWN_LABEL },
+            ]}
+            value={value}
+            onChange={onChange}
+            labelledBy={labelId}
+          />
+        ) : (
+          <ChipChoice
+            options={[
+              { value: "yes", label: yes },
+              { value: "no", label: no },
+            ]}
+            value={value}
+            onChange={onChange}
+            labelledBy={labelId}
+          />
+        )
+      }
     </Labeled>
   );
 }
