@@ -12,6 +12,18 @@ export type ContractErrorCode = NonNullable<ContractDetail["error_code"]>;
 /** 업로드는 A15 접수로 끝났고, 뒤의 넷은 A16 `step` 순서다 */
 export const ANALYSIS_STEP_LABELS = ["업로드 완료", "글자 인식", "개인정보 가리기", "조항 분석", "원본 삭제"] as const;
 
+/**
+ * 각 단계에서 지금 하는 일. ANALYSIS_STEP_LABELS 와 순서가 같다.
+ * 개인정보·삭제 문구는 동의 문구(lib/contract-consent)와 스펙 R6·R7에 있는 사실만 쓴다. 걸리는 시간은 말하지 않는다.
+ */
+export const ANALYSIS_STEP_DETAILS = [
+  "계약서를 받았어요.",
+  "올린 계약서에서 글자를 읽고 있어요.",
+  "이름·전화번호 같은 개인정보를 찾아 가리고 있어요. 외부 AI에는 가린 글만 보내요.",
+  "가린 글에서 계약 조건을 뽑고, 특약을 관련 법령과 함께 살펴보고 있어요.",
+  "분석을 마치고 서비스에 올린 원본을 지우고 있어요.",
+] as const satisfies readonly string[] & { length: (typeof ANALYSIS_STEP_LABELS)["length"] };
+
 const STEP_INDEX: Record<ContractStep, number> = { ocr: 1, masking: 2, analysis: 3, deletion: 4 };
 
 /** 끝난 단계 수. 이 순번의 단계가 진행 중이다. `step` 이 비었으면 업로드만 끝난 것으로 본다 */
