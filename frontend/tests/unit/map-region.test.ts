@@ -8,7 +8,9 @@ import {
   resolveSampleMapRegion,
   withRegion,
 } from "@/lib/map-region";
+import { peekDongCodeAt } from "@/lib/dong-at-point";
 import { INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
+import { mapPointToLatLng } from "@/lib/mock/startup/geo";
 
 const GONGDEOK = NEIGHBORHOODS[0]!;
 const noAddress = async () => null;
@@ -37,6 +39,12 @@ describe("지도에서 누른 곳의 행정동을 관심 상권 이름으로 (SC
     const result = await lookupRegion(GONGDEOK, INITIAL_PIN, { resolve, reverse: noAddress });
     expect(resolve).toHaveBeenCalledWith(expect.closeTo(GONGDEOK.lat, 3), expect.closeTo(GONGDEOK.lng, 3));
     expect(result.kind === "found" && result.neighborhood.shortName).toBe("효창동");
+  });
+
+  it("A04 로 찾은 동 코드를 그 자리에 기억해 지도가 예시 동 대신 그 동 경계를 그리게 한다 (SCRUM-305)", async () => {
+    await lookupRegion(GONGDEOK, INITIAL_PIN, { resolve: found("효창동", "용산구"), reverse: noAddress });
+    const at = mapPointToLatLng(INITIAL_PIN, GONGDEOK);
+    expect(peekDongCodeAt(at.lat, at.lng)).toBe("1117061000");
   });
 
   it("서울 밖이면 outside, A04 오류면 failed", async () => {

@@ -1,11 +1,13 @@
+import type { RegionBoundaryResponse } from "@/lib/api/regions";
 import boundaries from "@/lib/mock/dong-boundaries.json";
 
 /**
  * 행정동 경계 (상권 지도 `행정동` 탭).
- * 프로토타입: 예시 상권 6곳의 경계만 정적 파일(lib/mock/dong-boundaries.json)로 둔다.
- * 원본은 DB `regions.boundary` 와 같은 통계청 SGIS 경계(vuski/admdongkor ver20261001, CC BY 4.0)이고,
- * 꼭짓점을 줄여(약 4m 허용) 넣었다. 정식 서비스는 API(A07 응답 또는 경계 API)로 받기로 했다.
- * 그때 이 모듈의 `dongBoundary` 만 API 호출로 바꾸면 화면은 그대로 쓴다.
+ * 화면은 경계 API(A38)로 받는다: `lib/dong-boundary-loader.ts` 가 받아 `toDongBoundary` 로 이 모양으로 바꾼다.
+ * 예시 응답 모드(NEXT_PUBLIC_API_MODE 가 live 가 아닐 때)는 예시 상권 6곳의 경계만 정적 파일
+ * (lib/mock/dong-boundaries.json)에서 A38 형식으로 돌려준다(`sampleBoundaryResponse`). 원본은 DB `regions.boundary` 와
+ * 같은 통계청 SGIS 경계(vuski/admdongkor ver20261001, CC BY 4.0)이고 꼭짓점을 줄여(약 4m 허용) 넣었다.
+ * `dongBoundary` 는 예시 매장 생성(mock/stores.ts)처럼 동기로 필요한 예시 응답 쪽에서만 쓴다.
  */
 
 export type LatLngPoint = { lat: number; lng: number };
@@ -30,7 +32,35 @@ type RawBoundaries = {
 
 const RAW = boundaries as RawBoundaries;
 
-/** 예시 동의 경계. 없으면 null (화면은 행정동 탭에서 경계 없이 집계만 보여 준다) */
+/** 경계 API(A38) 응답을 화면 모양으로 바꾼다. GeoJSON 좌표는 `[경도, 위도]` 다 */
+export function toDongBoundary(response: RegionBoundaryResponse): DongBoundary {
+  return {
+    dongCode: response.dong_code,
+    name: `서울특별시 ${response.gu_name} ${response.dong_name}`,
+    version: response.boundary_version,
+    source: response.source,
+    polygons: response.boundary.coordinates.map((polygon) =>
+      polygon.map((ring) => ring.map(([lng, lat]) => ({ lat: lat ?? 0, lng: lng ?? 0 }))),
+    ),
+  };
+}
+
+/** 예시 응답 모드용 A38 응답. 정적 파일에 없는 동은 null (호출하는 쪽이 404 로 돌려준다) */
+export function sampleBoundaryResponse(dongCode: string): RegionBoundaryResponse | null {
+  const raw = RAW.dongs[dongCode];
+  if (!raw) return null;
+  const [, gu = "", dong = ""] = raw.name.split(" ");
+  return {
+    dong_code: dongCode,
+    dong_name: dong,
+    gu_name: gu,
+    boundary_version: RAW.version,
+    source: RAW.source,
+    boundary: { type: "MultiPolygon", coordinates: raw.polygons },
+  };
+}
+
+/** 예시 동의 경계(동기). 없으면 null. 예시 매장 생성 등 예시 응답 쪽에서만 쓴다 */
 export function dongBoundary(dongCode: string): DongBoundary | null {
   const raw = RAW.dongs[dongCode];
   if (!raw) return null;

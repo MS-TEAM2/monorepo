@@ -47,10 +47,10 @@ import {
 
 export type MapLayerStore = Store & { inside: boolean };
 
-/** 이만큼 누르고 있으면 길게 누르기로 본다 (0.5~0.7초) */
-const LONG_PRESS_MS = 600;
+/** 이만큼 누르고 있으면 길게 누르기로 본다. 화면이 `longPressMs` 로 바꿀 수 있다(행정동 탭은 더 길게) */
+const LONG_PRESS_MS = 450;
 /** 누르고 이 시간(ms)이 지나서야 진행 링을 보여 준다. 그냥 누르는 클릭에는 링이 번쩍이지 않게 한다 */
-const PRESS_RING_DELAY_MS = 150;
+const PRESS_RING_DELAY_MS = 80;
 /** 누른 채로 이만큼(px) 넘게 움직이면 길게 누르기를 취소하고 지도 이동으로 본다 */
 const PRESS_SLOP_PX = 8;
 /** 마커에서 시작한 누르기를 가려내는 시간(ms) */
@@ -78,6 +78,12 @@ type Props = {
   onPressMap: (point: Point) => void;
   /** 지도를 길게 누른 지점(목업 좌표) */
   onLongPressMap?: (point: Point) => void;
+  /** 길게 누르기로 고르기까지의 시간(ms). 진행 링은 이 시간에 맞춰 다 찬다. 없으면 LONG_PRESS_MS */
+  longPressMs?: number;
+  /**
+   * 길게 누르기가 시작돼 진행 링이 보일 때 그 지점(실제 위경도). 고르기 전에 미리 받아 둘 자료(행정동 경계 등)를 부른다
+   */
+  onLongPressStart?: (point: { lat: number; lng: number }) => void;
   /** 묶이지 않은 매장(영업·폐업, 반경 안팎 모두)을 누름. 화면이 매장 정보 창을 띄운다 */
   onSelectStore: (storeId: string) => void;
   /** 스크립트 로드·인증 실패. 화면은 예시 지도로 돌아간다 */
@@ -165,6 +171,8 @@ export function NaverMapLayer({
   selectedStoreId,
   onPressMap,
   onLongPressMap,
+  longPressMs = LONG_PRESS_MS,
+  onLongPressStart,
   onSelectStore,
   onLoadError,
   cursor = null,
@@ -182,7 +190,7 @@ export function NaverMapLayer({
   /** 마지막으로 마커를 누르기 시작한 때. 마커 위에서 시작한 길게 누르기는 반경을 옮기지 않는다 */
   const markerDownAt = useRef(0);
   /** 길게 누르는 중인 지점(지도 영역 안 좌표). 진행 링을 그린다 */
-  const [press, setPress] = useState<{ x: number; y: number; id: number } | null>(null);
+  const [press, setPress] = useState<{ x: number; y: number; id: number; duration: number } | null>(null);
   /** 최대 확대에도 풀리지 않는 묶음(같은 건물 등)의 매장 목록 창 */
   const [groupList, setGroupList] = useState<MapLayerStore[] | null>(null);
   /** 길게 누르기가 끝난 자리. 링이 퍼지며 사라지는 마무리 효과를 잠깐 그린다 */
@@ -215,6 +223,8 @@ export function NaverMapLayer({
     selectedStoreId,
     onPressMap,
     onLongPressMap,
+    longPressMs,
+    onLongPressStart,
     onSelectStore,
     onLoadError,
     flyTo,
@@ -231,6 +241,8 @@ export function NaverMapLayer({
       selectedStoreId,
       onPressMap,
       onLongPressMap,
+      longPressMs,
+      onLongPressStart,
       onSelectStore,
       onLoadError,
       flyTo,
@@ -573,6 +585,7 @@ export function NaverMapLayer({
             if (!coord || !latest.current.onLongPressMap) return;
             if (event.pointerEvent && "button" in event.pointerEvent && event.pointerEvent.button !== 0) return;
             const startedAt = performance.now();
+            const holdMs = latest.current.longPressMs;
             const from = clientPoint(event);
             pressFrom = from;
             ringTimer = window.setTimeout(() => {
@@ -580,7 +593,9 @@ export function NaverMapLayer({
               const box = element.current?.getBoundingClientRect();
               if (disposed || !from || !box || markerDownAt.current >= startedAt - MARKER_PRESS_GUARD_MS) return;
               ringAt = { x: from.x - box.left, y: from.y - box.top };
-              setPress({ ...ringAt, id: startedAt });
+              // 링은 고르는 순간 정확히 다 차도록 남은 시간 동안 차오른다
+              setPress({ ...ringAt, id: startedAt, duration: (holdMs - PRESS_RING_DELAY_MS) / 1000 });
+              latest.current.onLongPressStart?.({ lat: coord.lat(), lng: coord.lng() });
             }, PRESS_RING_DELAY_MS);
             pressTimer = window.setTimeout(() => {
               pressTimer = null;
@@ -596,7 +611,7 @@ export function NaverMapLayer({
               suppressClick = true;
               const point = { lat: coord.lat(), lng: coord.lng() };
               latest.current.onLongPressMap?.(latLngToMapPoint(point, latest.current.origin));
-            }, LONG_PRESS_MS);
+            }, holdMs);
           };
           const movePress = (event: PressEvent) => {
             if (pressTimer === null || !pressFrom) return;
@@ -949,9 +964,7 @@ export function NaverMapLayer({
         </DialogContent>
       </Dialog>
       <AnimatePresence>
-        {press && (
-          <PressRing key={press.id} x={press.x} y={press.y} duration={(LONG_PRESS_MS - PRESS_RING_DELAY_MS) / 1000} />
-        )}
+        {press && <PressRing key={press.id} x={press.x} y={press.y} duration={press.duration} />}
       </AnimatePresence>
       {burst && (
         // 다 차면 링이 한 번 퍼지며 사라진다
