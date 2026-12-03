@@ -9,8 +9,8 @@ import { isProtectedPath } from "@/lib/return-to";
 
 export type ConsentStatus = "unknown" | "checking" | "agreed" | "needed" | "error";
 
-/** 약관 문서와 로그인 화면은 동의 창 없이 볼 수 있어야 한다 */
-const CONSENT_FREE_PATHS = ["/terms", "/privacy", "/login", "/auth"] as const;
+/** 로그인·콜백 화면에는 동의 창을 띄우지 않는다. 약관 본문은 동의 창 안에서 펼쳐 보므로 별도 경로가 없다(SCRUM-173) */
+const CONSENT_FREE_PATHS = ["/login", "/auth"] as const;
 
 function isConsentFreePath(pathname: string): boolean {
   const path = pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";

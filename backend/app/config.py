@@ -43,8 +43,9 @@ class Settings(BaseSettings):
     web_base_url: str = "http://localhost:3000"
     app_return_url: str = "axservice://auth/callback"
     # 로그인 시작에서 허용하는 약관 동의 버전이며 마지막 값이 현재 버전이다.
-    # 웹의 TERMS_VERSION과 맞춘다.
-    terms_versions: list[str] = ["draft-2026-11"]
+    # 웹의 TERMS_VERSION과 맞춘다. 배포 중 예전 화면이 보내는 버전도 받도록 이전 값을 남긴다.
+    # draft-2026-12: 이용약관 초안 본문 반영(SCRUM-173).
+    terms_versions: list[str] = ["draft-2026-11", "draft-2026-12"]
     # 동의하지 않고 가입만 한 사용자를 정리 작업이 지우기까지의 일수. 제안값이며 확정 전이다
     # (API 명세서 11장).
     unconsented_retention_days: int = 7
