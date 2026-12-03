@@ -5,7 +5,16 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { padRect, placeCard, type CoachStep, type Rect, type Size } from "@/lib/coach-marks";
+import {
+  COACH_SCROLL_EDGE,
+  coachScrollBlock,
+  padRect,
+  placeCard,
+  type CoachStep,
+  type Rect,
+  type Size,
+} from "@/lib/coach-marks";
+import { lockPageScroll } from "@/lib/scroll-lock";
 import { cn } from "@/lib/utils";
 
 /** 짚는 요소 둘레 여백(px) */
@@ -25,6 +34,18 @@ function findTarget(id: string | null): HTMLElement | null {
     if (box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden") return el;
   }
   return null;
+}
+
+/** 투어가 화면 위에 덮는 요소 표시. 요소가 가려졌는지 볼 때 투어 자신은 빼고 본다 */
+const OVERLAY_ATTR = "data-coach-overlay";
+
+/** 요소 가운데를 누르면 다른 요소(하단에 붙은 버튼 등)가 눌리는지 */
+function isCovered(el: HTMLElement, box: DOMRect): boolean {
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  if (y < 0 || y > window.innerHeight) return false;
+  const hit = document.elementsFromPoint(x, y).find((node) => !node.closest(`[${OVERLAY_ATTR}]`));
+  return hit !== undefined && !el.contains(hit);
 }
 
 function viewportSize(): Size {
@@ -59,6 +80,7 @@ type TourProps = {
  * - advance:"click" 단계는 밝은 영역을 뚫어 두어 사용자가 실제 버튼을 직접 누르게 한다. 누르면 다음 단계로 간다.
  * - 스크롤·크기 변화·창이 움직이는 중에도 요소를 따라간다(매 프레임 위치를 읽는다). 요소가 화면 밖이면 보이게 스크롤한다.
  * - 어두운 바탕을 눌러도 아무 일도 없다(실수로 닫히지 않게). `그만 보기`·Esc 로 닫는다.
+ * - 떠 있는 동안 페이지 스크롤을 잠근다. 밝힌 버튼은 누를 수 있지만 끌어서 화면을 움직일 수는 없다.
  * - 동작 줄이기면 이동·떠오르는 움직임 없이 바로 바뀐다.
  */
 export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSkip, onEmpty }: TourProps) {
@@ -81,6 +103,10 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
   useEffect(() => {
     latest.current = { onStepChange, onFinish, onEmpty };
   });
+
+  // 투어가 떠 있는 동안 페이지를 끌거나 휠을 굴려도 움직이지 않게 잠근다. 요소로 데려가는 스크롤(scrollIntoView)은 그대로 된다.
+  // 마치기·그만 보기·Esc·다른 화면으로 나가기 모두 투어가 사라지며 풀린다
+  useEffect(() => lockPageScroll(document), []);
 
   // 짚을 요소가 하나도 없으면 바로 닫는다
   useEffect(() => {
@@ -132,8 +158,13 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
         if (!scrolled) {
           scrolled = true;
           const box = el.getBoundingClientRect();
-          if (box.top < 72 || box.bottom > viewportSize().height - 72) {
-            el.scrollIntoView({ block: "center", inline: "nearest", behavior: reduce ? "auto" : "smooth" });
+          const block = coachScrollBlock(box, viewportSize().height, { covered: isCovered(el, box) });
+          if (block) {
+            // 긴 요소는 위쪽 여백을 남기고 맞춘다(scroll-margin 은 scrollIntoView 를 부를 때만 읽힌다)
+            const margin = el.style.scrollMarginTop;
+            if (block === "start") el.style.scrollMarginTop = `${COACH_SCROLL_EDGE}px`;
+            el.scrollIntoView({ block, inline: "nearest", behavior: reduce ? "auto" : "smooth" });
+            el.style.scrollMarginTop = margin;
           }
         }
         const box = el.getBoundingClientRect();
@@ -213,7 +244,12 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
   // 요소를 찾는 동안은 어둡게만 덮어 아래 화면을 누르지 못하게 한다
   if (!step || !ready) {
     return createPortal(
-      <div aria-hidden="true" className="fixed inset-0 z-[80] touch-none" onKeyDown={onKeyDown} />,
+      <div
+        aria-hidden="true"
+        data-coach-overlay=""
+        className="fixed inset-0 z-[80] touch-none"
+        onKeyDown={onKeyDown}
+      />,
       document.body,
     );
   }
@@ -234,6 +270,7 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
 
   return createPortal(
     <div
+      data-coach-overlay=""
       className="pointer-events-none fixed inset-0 z-[80] select-none"
       onKeyDown={onKeyDown}
       // 어두운 바탕 위의 누름은 아래 화면에 닿지 않게 막는다
