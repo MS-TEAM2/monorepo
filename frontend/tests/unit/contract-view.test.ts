@@ -58,6 +58,13 @@ function renderResult(draft: ContractDraft | null, endDate = "2028-12-31") {
   ).replaceAll("<!-- -->", "");
 }
 
+/** texts 가 html 에 모두 있고 이 순서로 나오는지 본다 */
+function expectInOrder(html: string, texts: string[]) {
+  const positions = texts.map((text) => html.indexOf(text));
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+}
+
 /** 비교표에서 `계약 기간` 줄만 잘라 낸다 */
 const periodRow = (html: string) => html.slice(html.indexOf(">계약 기간<"), html.indexOf(">중도해지 위약금<"));
 
@@ -101,10 +108,40 @@ describe("S08 예시 결과 화면", () => {
     for (const hidden of COMPARISON_TEXTS) expect(html).not.toContain(hidden);
   });
 
+  it("조건 비교는 실제 결과 화면과 같은 항목·내 입력·계약서 표이고 화살표가 없다 (SCRUM-313)", () => {
+    const html = renderResult(LINKED);
+    const table = html.slice(html.indexOf("내 입력과 계약서 조건 비교"), html.indexOf("손익 전후 변화"));
+
+    expect(table).toContain("<table");
+    expect(table).not.toContain("lucide-arrow-right");
+    expectInOrder(table, [
+      ">항목</th>",
+      ">내 입력</th>",
+      ">계약서</th>",
+      ">보증금</th>",
+      ">월세</th>",
+      ">원상복구비</th>",
+    ]);
+    expect(table.match(/<th scope="row"/g)).toHaveLength(8);
+  });
+
+  it("예시 표는 계약서 칸에 차이 배지를 두고, 같은 값은 강조하지 않는다", () => {
+    const row = periodRow(renderResult(LINKED));
+
+    expect(row).toMatch(
+      /<td class="[^"]*text-foreground[^"]*">24개월<span.*?2028-12-31<\/span><\/span><span[^>]*bg-muted[^>]*>같음<\/span>/,
+    );
+    expect(periodRow(renderResult(LINKED, "2029-01-15"))).toMatch(
+      /<td class="[^"]*text-primary[^"]*">24개월 .*?<\/span><span[^>]*bg-warning-soft[^>]*>다름<\/span>/,
+    );
+  });
+
   it("계약 기간은 개월 수가 같으면 같음으로 비교한다", () => {
     const row = periodRow(renderResult(LINKED));
 
-    expect(row).toContain("24개월 (2027-01-01 ~ 2028-12-31)");
+    expect(row).toContain(
+      '24개월<span class="mt-0.5 block text-xs font-normal text-ink-500"><span class="whitespace-nowrap">2027-01-01 ~</span> <span class="whitespace-nowrap">2028-12-31</span></span>',
+    );
     expect(row).toContain("같음");
   });
 
