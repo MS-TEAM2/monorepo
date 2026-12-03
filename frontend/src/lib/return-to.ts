@@ -20,6 +20,13 @@ export const PROTECTED_PATHS = [
   "/policy",
 ] as const;
 
+/**
+ * 보호 경로 아래에 있지만 로그인 없이 여는 예시 화면 (SCRUM-325). 이 주소와 정확히 같을 때만 연다.
+ * - /diagnose/preview: 진단 결과 미리보기(예시 값)
+ * - /contract: 예시 계약서 흐름. 올리기·내 기록은 화면에서 로그인 창을 띄운다. 실제 계약(/contract/review·result)은 보호한다
+ */
+export const GUEST_PREVIEW_PATHS = ["/diagnose/preview", "/contract"] as const;
+
 /** 로그인 화면으로 다시 돌아가면 안 되는 경로 */
 const NO_RETURN_PATHS = ["/login", "/auth"] as const;
 
@@ -39,8 +46,20 @@ function matches(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
-export function isProtectedPath(pathname: string): boolean {
+/** 로그인 없이 쓰는 예시 화면인지 */
+export function isGuestPreviewPath(pathname: string): boolean {
+  const path = normalizePath(pathname);
+  return GUEST_PREVIEW_PATHS.some((preview) => path === preview);
+}
+
+/** 로그인한 사용자만 쓰는 기능 영역인지. 예시 화면도 포함한다. 약관 미동의 사용자를 막을 때 쓴다 (R8) */
+export function isLoginGatedPath(pathname: string): boolean {
   return matches(pathname, PROTECTED_PATHS);
+}
+
+/** 로그아웃 상태로 열면 로그인 화면으로 보내는 경로. 예시 화면은 뺀다 */
+export function isProtectedPath(pathname: string): boolean {
+  return isLoginGatedPath(pathname) && !isGuestPreviewPath(pathname);
 }
 
 /**

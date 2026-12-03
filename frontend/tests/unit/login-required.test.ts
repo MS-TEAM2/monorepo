@@ -30,7 +30,7 @@ function memoryStorage(): SessionStorageLike {
 }
 
 describe("로그인 필요 안내 창을 띄울 곳 (SCRUM-193)", () => {
-  it.each(["/diagnose", "/report?id=1", "/contract", "/guide?category=cafe", "/policy"])(
+  it.each(["/diagnose", "/report?id=1", "/contract/review?id=c1", "/guide?category=cafe", "/policy"])(
     "로그아웃 상태로 %s 를 누르면 안내 창을 띄운다",
     (href) => {
       expect(needsLoginPrompt(href, "logged_out")).toBe(true);
@@ -38,6 +38,10 @@ describe("로그인 필요 안내 창을 띄울 곳 (SCRUM-193)", () => {
   );
 
   it.each(["/", "/explore", "/about-data", "/login"])("%s 는 로그인 없이 바로 간다", (href) => {
+    expect(needsLoginPrompt(href, "logged_out")).toBe(false);
+  });
+
+  it.each(["/contract", "/diagnose/preview"])("%s 는 예시 화면이라 로그인 없이 바로 간다 (SCRUM-325)", (href) => {
     expect(needsLoginPrompt(href, "logged_out")).toBe(false);
   });
 

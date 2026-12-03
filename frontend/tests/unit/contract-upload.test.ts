@@ -280,7 +280,7 @@ describe("동의 문구 (R1, SCRUM-201)", () => {
 });
 
 describe("S06 화면", () => {
-  it("동의 전에는 파일 선택·올리기를 막고 예시 계약서만 열 수 있다", () => {
+  it("로그아웃 상태(정적 HTML)에서는 파일 선택·올리기를 막고 예시 계약서만 열 수 있다 (SCRUM-325)", () => {
     const markup = renderToStaticMarkup(createElement(ContractUpload, { diagnosisId: null, onShowExample: vi.fn() }));
     const inputs = markup.match(/<input[^>]*type="file"[^>]*>/g) ?? [];
 
@@ -289,8 +289,9 @@ describe("S06 화면", () => {
     expect(inputs.every((input) => input.includes('disabled=""'))).toBe(true);
     expect(inputs.filter((input) => input.includes('capture="environment"'))).toHaveLength(0);
     expect(markup).not.toContain("카메라로 찍기");
-    // 올리기 버튼은 누를 수 있게 두되(누르면 동의 칸으로 데려간다) 준비가 안 됐음을 알린다
-    expect(markup).toMatch(/<button[^>]*aria-disabled="true"[^>]*>계약서 올리기<\/button>/);
+    // 올리기 버튼은 누를 수 있게 두되(누르면 로그인 창을 띄운다) 준비가 안 됐음을 알린다
+    expect(markup).toMatch(/<button[^>]*aria-disabled="true"[^>]*>로그인하고 계약서 올리기<\/button>/);
+    expect(markup).toContain("로그인하면 내 계약서를 올려 검토할 수 있어요");
     expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>계약서가 없어요/);
     expect(markup).toContain("파일당 10MB · 합계 20MB · 최대 10쪽");
     expect(markup).not.toContain("예시 결과 보기");
