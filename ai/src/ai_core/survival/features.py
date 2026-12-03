@@ -30,6 +30,7 @@ import argparse
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -39,12 +40,43 @@ from pyproj import Transformer
 from sklearn.neighbors import KDTree
 
 from ai_core.ingest.categories import EXCLUDED, classify_store
-from ai_core.survival.contract import LocationHistory
+from ai_core.survival.contract import LocationHistory, WindowHistory
 from ai_core.survival.labels import POPUP_LOOKBACK_DAYS, _address, build_labels
 
 SPOT_RADIUS_M = 2.0
 # 추론용 후보를 DB에서 넉넉히 고르는 반경. DB와 여기의 거리 계산이 조금 달라도 빠지지 않게 한다.
 SPOT_CANDIDATE_RADIUS_M = 10.0
+CANDIDATE_MARGIN_M = 5.0
+# 생존 모델의 기반 자료는 2022년 이후만 쓴다(코로나 폐업 제외, 2026-11-25 결정).
+DATA_START = date(2022, 1, 1)
+
+
+@dataclass(frozen=True)
+class HistorySpec:
+    """모델이 쓰는 자리 이력의 셈. 모델 파일에 담겨 학습과 서버가 같은 값을 쓴다.
+
+    `window_months`가 None이면 SCRUM-118의 전체 과거 셈(`LocationHistory`)이고,
+    값이 있으면 SCRUM-279의 고정 창 셈(`WindowHistory`)이다.
+    """
+
+    radius_m: float
+    window_months: int | None = None
+
+
+# 반경 값이 없는 옛 모델 파일(SCRUM-120 로지스틱)의 셈
+LEGACY_HISTORY = HistorySpec(radius_m=SPOT_RADIUS_M, window_months=None)
+
+
+def candidate_radius(spec: HistorySpec) -> float:
+    """DB에서 후보 매장을 읽을 반경. 일치 반경보다 넉넉히 넓다."""
+    return max(SPOT_CANDIDATE_RADIUS_M, spec.radius_m + CANDIDATE_MARGIN_M)
+
+
+def history_spec(model) -> HistorySpec:
+    """모델이 쓰는 이력 셈. 값이 없는 모델(옛 로지스틱, 기준선)은 옛 셈이다."""
+    return getattr(model, "history_spec", None) or LEGACY_HISTORY
+
+
 # `location_history`에 넘기는 후보 매장의 열. 백엔드 `stores`에서 읽는다.
 CANDIDATE_COLUMNS = (
     "source", "name", "source_type", "category_id", "licensed_on", "closed_on",
@@ -151,13 +183,58 @@ def _count_by_address(
     return out
 
 
-def location_history(
-    candidates: Sequence[Mapping], lat: float, lng: float, as_of: date
-) -> LocationHistory:
-    """추론 입력의 자리 이력. 학습 피처(`build_features`)와 같은 `_pool`·`_count`로 센다.
+def window_pool(pool: pd.DataFrame) -> pd.DataFrame:
+    """고정 창 셈에 쓸 매장: 좌표 있음, 2022년 이후 인허가."""
+    keep = pool["lat"].notna() & pool["lon"].notna() & (pool["lic"] >= pd.Timestamp(DATA_START))
+    return pool[keep].reset_index(drop=True)
 
-    `candidates`는 `CANDIDATE_COLUMNS`를 가진 매장이고, 좌표에서 `SPOT_CANDIDATE_RADIUS_M` 안의
-    매장을 빠짐없이 담아야 한다. 2m 판정과 기준일·비대상 제외는 여기서 한다.
+
+def window_counts(
+    pool: pd.DataFrame, q_xy: np.ndarray, q_asof: np.ndarray, spec: HistorySpec
+) -> tuple[np.ndarray, np.ndarray]:
+    """질의점마다 반경 안, 기준일 직전 창 안에 인허가된 수와 그중 기준일 전에 폐업한 수.
+
+    `pool`은 `window_pool`을 거친 표다. 기준일 당일 인허가·폐업은 세지 않는다.
+    """
+    if spec.window_months is None:
+        raise ValueError("고정 창이 없는 셈입니다")
+    n = len(q_xy)
+    opened, closed = np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64)
+    if not len(pool) or not n:
+        return opened, closed
+    lic, clo = _days(pool["lic"]), _days(pool["clo"])
+    asof = np.asarray(q_asof, dtype="datetime64[D]")
+    start = (pd.to_datetime(asof) - pd.DateOffset(months=spec.window_months)).to_numpy(
+        dtype="datetime64[D]"
+    )
+    tree = KDTree(_xy(pool))
+    for begin in range(0, n, CHUNK):
+        part = slice(begin, min(begin + CHUNK, n))
+        ind = tree.query_radius(q_xy[part], r=spec.radius_m)
+        lens = np.fromiter((len(i) for i in ind), dtype=np.int64, count=len(ind))
+        if lens.sum() == 0:
+            continue
+        flat = np.concatenate(ind)
+        qi = np.repeat(np.arange(len(ind)), lens)
+        in_window = (lic[flat] < asof[part][qi]) & (lic[flat] >= start[part][qi])
+        # NaT와의 비교는 False라서 폐업일 없는 매장은 폐업으로 세지 않는다.
+        shut = in_window & (clo[flat] < asof[part][qi])
+        opened[part] = np.bincount(qi, weights=in_window, minlength=len(ind)).astype(np.int64)
+        closed[part] = np.bincount(qi, weights=shut, minlength=len(ind)).astype(np.int64)
+    return opened, closed
+
+
+def location_history(
+    candidates: Sequence[Mapping],
+    lat: float,
+    lng: float,
+    as_of: date,
+    spec: HistorySpec = LEGACY_HISTORY,
+) -> LocationHistory | WindowHistory:
+    """추론 입력의 자리 이력. 학습과 같은 `_pool`과 셈(`_count` 또는 `window_counts`)을 쓴다.
+
+    `candidates`는 `CANDIDATE_COLUMNS`를 가진 매장이고, 좌표에서 `candidate_radius(spec)` 안의
+    매장을 빠짐없이 담아야 한다. 반경 판정과 기준일·비대상 제외는 여기서 한다.
     `stores` 테이블에는 비대상 표시가 없어 상호·원천·업태로 다시 분류한다.
     """
     stores = pd.DataFrame(list(candidates), columns=list(CANDIDATE_COLUMNS))
@@ -168,13 +245,15 @@ def location_history(
         )
     ]
     pool = _pool(stores)
+    point = _xy(pd.DataFrame({"lat": [lat], "lon": [lng]}))
+    day = np.array([as_of], dtype="datetime64[D]")
+    if spec.window_months is not None:
+        opened, closed = window_counts(window_pool(pool), point, day, spec)
+        return WindowHistory(spot_open_window=int(opened[0]), spot_close_window=int(closed[0]))
     pool = pool[pool["lat"].notna() & pool["lon"].notna()].reset_index(drop=True)
     if pool.empty:
         return LocationHistory(spot_open_total=0, spot_open_1y=0, spot_early_close=0)
-    point = _xy(pd.DataFrame({"lat": [lat], "lon": [lng]}))
-    counts = _count(
-        KDTree(_xy(pool)), pool, point, np.array([as_of], dtype="datetime64[D]"), SPOT_RADIUS_M
-    )
+    counts = _count(KDTree(_xy(pool)), pool, point, day, spec.radius_m)
     return LocationHistory(
         spot_open_total=int(counts["open"][0]),
         spot_open_1y=int(counts["open_1y"][0]),
