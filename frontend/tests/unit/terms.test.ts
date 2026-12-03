@@ -39,8 +39,26 @@ describe("받은 본문 (2026-12-03 초안)", () => {
     );
   });
 
-  it("개인정보 처리방침은 아직 받지 못해 준비 중으로 둔다", () => {
-    expect(policyParagraphs(PRIVACY_BODY)).toEqual([]);
+  it("개인정보 처리방침은 제1조부터 부칙까지 받은 순서대로 들어 있다", () => {
+    const body = policyParagraphs(PRIVACY_BODY);
+    expect(body[0].startsWith("제1조 (목적 및 적용 범위)\n")).toBe(true);
+    expect(body.at(-1)).toBe("부칙\n이 개인정보 처리방침은 [시행일]부터 시행합니다.");
+    const articles = body.filter((paragraph) => /^제\d+조 /.test(paragraph));
+    expect(articles.map((paragraph) => paragraph.match(/^제(\d+)조/)?.[1])).toEqual(
+      Array.from({ length: 12 }, (_, index) => String(index + 1)),
+    );
+    expect(articles).toHaveLength(body.length - 1);
+  });
+
+  it("개인정보 처리방침의 [ ] 빈칸은 채우지 않고 그대로 둔다 (법률 검토 전 초안)", () => {
+    const text = PRIVACY_BODY.join("\n");
+    for (const blank of ["[회사명]", "[7]", "[30]", "[연락처]", "[개인정보 보호책임자 성명 및 직책]", "[시행일]"]) {
+      expect(text).toContain(blank);
+    }
+  });
+
+  it("두 문서 모두 본문이 있어 준비 중 안내가 나오지 않는다", () => {
+    for (const doc of POLICY_DOCUMENTS) expect(policyParagraphs(doc.body).length).toBeGreaterThan(0);
   });
 });
 
