@@ -98,6 +98,7 @@ export function generateStores(neighborhood: Neighborhood, category: Category): 
     stores.push({
       id: `cls-${neighborhood.dongCode}-${category.id}-${index}`,
       status: "closed_1y",
+      categoryLabel: category.label,
       x: Number(x.toFixed(1)),
       y: Number(y.toFixed(1)),
     });

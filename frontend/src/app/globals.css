@@ -5,6 +5,30 @@
 @custom-variant app ([data-app] &);
 
 /*
+ * 상권 지도 하단 시트 모양. 앱(웹뷰)이거나 좁은 화면(768px 미만) 웹이면 적용한다.
+ * 탭바·위쪽 버튼처럼 앱에만 있는 자리에 맞추는 값은 app: 에 둔다(같은 속성을 sheet: 와 app: 에 함께 두지 않는다)
+ */
+@custom-variant sheet {
+  [data-app] & {
+    @slot;
+  }
+  @media (width < 48rem) {
+    & {
+      @slot;
+    }
+  }
+}
+
+/* 넓은 화면(768px 이상) 웹에서만 적용하는 스타일. 앱(웹뷰)은 태블릿이어도 빼고, 상권 지도 사이드 패널에 쓴다 */
+@custom-variant side {
+  @media (width >= 48rem) {
+    &:where(:root:not([data-app]) *) {
+      @slot;
+    }
+  }
+}
+
+/*
  * 디자인 토큰. 색·모서리·그림자는 여기에서만 정한다 (다크 모드는 범위 밖).
  * 컴포넌트에 색을 직접 쓰지 않는다. 팔레트 설명은 아래 :root 의 색 묶음 위에 있다.
  */

@@ -120,7 +120,7 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
   const neighborhood = NEIGHBORHOODS[0] as Neighborhood;
   const category = CATEGORIES[0] as Category;
   const dongSummary = buildDongSummary(neighborhood, category);
-  const render = (dongLocked: boolean, layers?: MapLayers, categories?: Category[]) =>
+  const render = (dongLocked: boolean, layers?: MapLayers, categories?: Category[], area: "radius" | "dong" = "dong") =>
     renderToStaticMarkup(
       createElement(ExploreMapView, {
         neighborhood,
@@ -137,19 +137,44 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
         onLogin: () => {},
         layers,
         categories,
+        area,
       }),
     );
 
-  it("업종을 여러 개 고르면 요약 제목에 묶어 보여 주고, 행정동 집계는 업종 칩으로 하나씩 본다(A07)", () => {
+  it("업종을 여러 개 고르면 칩 없이 합계를 보여 주고, 행정동은 업종별 표로 본다(A07)", () => {
     const picked = [CATEGORIES[0] as Category, CATEGORIES[1] as Category];
     const markup = render(false, undefined, picked);
     expect(markup).toContain(`${picked[0]!.label} 외 1 상권 요약`);
+    // 결과 안에는 업종 칩을 다시 두지 않는다. 반경은 고른 업종 합계다
+    expect(markup).not.toContain(`aria-label="분석 업종"`);
     expect(markup).toContain("영업 매장");
-    expect(markup).toContain(`집계 업종"`);
-    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label}`));
+    expect(markup).toContain(`인허가 기준 · ${picked[0]!.label} 외 1`);
+    expect(markup).toContain("업종별 집계");
+    for (const c of picked)
+      expect(markup).toContain(`<th scope="row" class="py-1.5 text-left font-bold text-foreground">${c.label}</th>`);
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label} 외 1`));
     // 집계 이름은 `행정동 집계`가 아니라 그 동 이름으로 적는다
     expect(markup).not.toContain("행정동 집계");
-    expect(markup).toMatch(/반경 \d+(m|km) 기준/);
+    // 행정동 기준이면 반경 매장 수는 접어 둔다
+    expect(markup).toContain("반경 500m 매장 수도 보기");
+  });
+
+  it("업종을 고르지 않았으면(전체) 9종 합계를 보이고, 업종별 표는 5줄만 보인 뒤 더보기로 펼친다", () => {
+    const markup = render(false, undefined, []);
+    expect(markup).toContain("인허가 기준 · 전체");
+    for (const c of CATEGORIES.slice(0, 5)) expect(markup).toContain(`>${c.label}</th>`);
+    for (const c of CATEGORIES.slice(5)) expect(markup).not.toContain(`>${c.label}</th>`);
+    expect(markup).toContain(`더보기 (${CATEGORIES.length - 5}개 더)`);
+    // 5개 이하면 더보기가 없다
+    expect(render(false, undefined, CATEGORIES.slice(0, 5))).not.toContain("더보기");
+  });
+
+  it("업종을 하나만 고르면 그 업종 하나의 행정동 집계를 보여 준다", () => {
+    const picked = [CATEGORIES[2] as Category];
+    const markup = render(false, undefined, picked);
+    expect(markup).toContain("영업 동일업종");
+    expect(markup).not.toContain("업종별 집계");
+    expect(markup).toMatch(new RegExp(`\\S+동 집계 · ${dongSummary.quarter} · ${picked[0]!.label}`));
   });
 
   it("조건을 고르기 전에는 바탕 지도만 보여 주고 지역·반경·요약을 그리지 않는다", () => {
@@ -176,13 +201,38 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     expect(markup).not.toContain(">150m<");
   });
 
-  it("로그인 전에는 행정동 지표 대신 잠금 안내와 로그인 버튼을 보여 준다", () => {
+  it("업종을 여러 개 고르면 반경 매장 수 아래에 업종별 표를 두고, 행을 누르면 그 업종으로 진단한다", () => {
+    const picked = [CATEGORIES[0] as Category, CATEGORIES[1] as Category];
+    const markup = render(false, undefined, picked, "radius");
+    expect(markup).toContain("반경 500m 업종별 매장 수");
+    for (const c of picked) expect(markup).toContain(`aria-label="${c.label}으로 진단하기"`);
+    // 업종이 하나면 표 없이 카드만
+    expect(render(false, undefined, [picked[0]!], "radius")).not.toContain("업종별 매장 수");
+  });
+
+  it("반경 기준이면 반경 매장 수를 위에 보이고, 행정동 지표는 접어 둔다", () => {
+    const markup = render(false, undefined, undefined, "radius");
+    expect(markup).toContain('aria-label="반경 500m 매장 수"');
+    expect(markup).toMatch(/\S+동 상권 지표도 보기/);
+    expect(markup).not.toContain("일평균 유동");
+  });
+
+  it("행정동 기준이면 동 안 매장 수와 상권 지표를 위에 보이고, 반경 매장 수는 접어 둔다", () => {
+    const markup = render(false);
+    expect(markup).toMatch(/aria-label="\S+동 안 매장 수"/);
+    expect(markup).toContain("일평균 유동");
+    expect(markup).toContain("반경 500m 매장 수도 보기");
+    expect(markup).not.toContain('aria-label="반경 500m 매장 수"');
+  });
+
+  it("로그인 전에 행정동 기준을 골라도 동 안 매장 수는 보이고, 상권 지표만 잠근다", () => {
     const markup = render(true);
+    expect(markup).toMatch(/aria-label="\S+동 안 매장 수"/);
     expect(markup).toContain("로그인하고 보기");
     expect(markup).not.toContain("일평균 유동");
     expect(markup).not.toContain(`추정매출 ${dongSummary.avgSalesMan.toLocaleString("ko-KR")}만`);
     expect(markup).not.toContain(`폐업 ${dongSummary.closeRate}%`);
-    // 반경 지표는 로그인 전에도 보인다
+    // 매장 수는 로그인 전에도 보인다
     expect(markup).toContain("1년 개업");
   });
 

@@ -1,5 +1,8 @@
 import type { Category, Neighborhood, Point, RadiusM } from "@/lib/mock/startup/types";
 
+/** 분석 범위의 기준. 반경이면 핀 중심 원, 행정동이면 관심 상권이 속한 행정동 경계 안을 본다 */
+export type AreaBasis = "radius" | "dong";
+
 /**
  * 상권 지도 시작 선택 패널의 조건. 관심 상권(동·핀)까지 고르면 바꾸는 즉시 지도에 반영한다 (SCRUM-219).
  * pin 은 관심 상권의 중심점이다. 동을 목록에서 고르면 그 동의 기본 위치, 현재 위치·지도에서 고르면 그 위치다.
@@ -9,6 +12,8 @@ export type EntryDraft = {
   neighborhood: Neighborhood | null;
   categories: Category[];
   radiusM: RadiusM;
+  /** 분석 범위 기준. 기본은 반경 */
+  areaBasis: AreaBasis;
   pin: Point | null;
 };
 
@@ -16,7 +21,13 @@ export type CompleteEntryDraft = EntryDraft & { neighborhood: Neighborhood; pin:
 
 export const DEFAULT_RADIUS_M: RadiusM = 500;
 
-export const EMPTY_DRAFT: EntryDraft = { neighborhood: null, categories: [], radiusM: DEFAULT_RADIUS_M, pin: null };
+export const EMPTY_DRAFT: EntryDraft = {
+  neighborhood: null,
+  categories: [],
+  radiusM: DEFAULT_RADIUS_M,
+  areaBasis: "radius",
+  pin: null,
+};
 
 /** 관심 상권(위치)만 고르면 지도에 반영할 수 있다. 업종은 비면 9종 전체, 반경은 기본값이 있다 */
 export function isCompleteDraft(draft: EntryDraft): draft is CompleteEntryDraft {

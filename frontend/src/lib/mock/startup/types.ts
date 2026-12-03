@@ -67,7 +67,8 @@ export type Store =
       x: number;
       y: number;
     }
-  | { id: string; status: "closed_1y"; x: number; y: number };
+  /** categoryLabel: 매장 수를 업종별로 나눠 셀 때 쓴다 (영업 매장과 같은 업종 이름) */
+  | { id: string; status: "closed_1y"; categoryLabel: string; x: number; y: number };
 
 export type RadiusStats = { activeCount: number; open1yCount: number; close1yCount: number };
 
