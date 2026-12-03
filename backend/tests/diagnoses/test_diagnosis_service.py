@@ -12,8 +12,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
-from ai_core.survival.contract import LocationHistory, SurvivalQuery, SurvivalResult
+from ai_core.survival.contract import (
+    LocationHistory,
+    SurvivalQuery,
+    SurvivalResult,
+    WindowHistory,
+)
 from ai_core.survival.examples import EXAMPLE_INSUFFICIENT_DATA, EXAMPLE_SURVIVAL_RESULT
+from ai_core.survival.features import HistorySpec
 from app.auth import service as auth_service
 from app.config import Settings
 from app.deps import LoginUser, get_db, get_login_user
@@ -289,6 +295,19 @@ def test_model_input_has_no_costs_and_has_location_history(client, licenses, his
         ("base_date", ["bakery", "general", "rest"]),
         ("near", 10.0, query.as_of),
     ]
+
+
+def test_history_follows_model_spec(client, licenses, history_enabled):
+    """모델 파일에 반경·창이 있으면(SCRUM-279) 그 값으로 후보를 읽고 창 이력을 센다."""
+    model = FixedModel(BASELINE_RESULT)
+    model.history_spec = HistorySpec(10.0, 12)
+    setup(model, None)
+
+    create(client)
+
+    [query] = model.queries
+    assert isinstance(query.location_history, WindowHistory)
+    assert licenses["calls"][-1] == ("near", 15.0, query.as_of)
 
 
 @pytest.mark.parametrize(("model", "area"), [(None, 33.0), (FixedModel(BASELINE_RESULT), None)])

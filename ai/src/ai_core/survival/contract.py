@@ -47,6 +47,17 @@ class LocationHistory:
 
 
 @dataclass(frozen=True)
+class WindowHistory:
+    """고정 창 자리 이력(SCRUM-279). 좌표 반경 안, as_of 직전 창 안에 인허가된 외식 매장을 센다.
+
+    반경과 창 길이는 모델 파일(`HistorySpec`)에 적힌 값을 쓴다. 학습과 같은 셈이다.
+    """
+
+    spot_open_window: int  # 창 안에 인허가된 수
+    spot_close_window: int  # 그중 as_of 전에 폐업한 수
+
+
+@dataclass(frozen=True)
 class SurvivalQuery:
     """생존 추론 입력. 월세 등 비용은 받지 않는다 (스펙 R4)."""
 
@@ -56,7 +67,8 @@ class SurvivalQuery:
     as_of: date  # 이 날짜에 이미 공개된 자료만 쓴다 (누수 방지, 스펙 R8)
     dong_code: str | None = None  # 행정동 코드 (8자리)
     area_sqm: float | None = None  # 없으면 12개월도 업종 기준선 (스펙 R6)
-    location_history: LocationHistory | None = None  # 없으면 12개월도 업종 기준선
+    # 모델이 쓰는 형식(`features.HistorySpec`)으로 센 이력. 없으면 12개월도 업종 기준선
+    location_history: LocationHistory | WindowHistory | None = None
 
     def validate(self) -> None:
         if self.category_id not in CATEGORY_IDS:
@@ -121,8 +133,8 @@ class SurvivalResult:
                 raise ValueError(f"{p.month}개월 method·scope 값이 올바르지 않습니다")
             if p.method == "km_baseline" and p.scope != "seoul_category":
                 raise ValueError("km_baseline 의 scope는 seoul_category 입니다")
-            if p.month != 12 and p.method != "km_baseline":
-                raise ValueError("24·36개월은 항상 km_baseline 입니다")
+            if p.month != 12 and p.method not in ("km_baseline", "logistic"):
+                raise ValueError("24·36개월은 km_baseline 또는 logistic 입니다")
             if p.method == "km_baseline" and p.probability != p.baseline:
                 raise ValueError("km_baseline 이면 probability와 baseline이 같습니다")
             values = [p.probability, p.lower, p.upper, p.baseline]
@@ -131,6 +143,11 @@ class SurvivalResult:
             if p.lower is not None and p.upper is not None:
                 if not p.lower <= p.probability <= p.upper:
                     raise ValueError(f"{p.month}개월: lower ≤ probability ≤ upper 가 아닙니다")
+        values = [p.probability for p in self.points]
+        if all(p.method == "logistic" for p in self.points) and any(
+            values[i] < values[i + 1] for i in range(len(values) - 1)
+        ):
+            raise ValueError("모든 기간이 logistic 이면 12 ≥ 24 ≥ 36개월 순서여야 합니다")
         if self.points[0].method == "km_baseline" and self.factors:
             raise ValueError("12개월이 km_baseline 이면 factors는 빈 배열입니다")
         for direction in FACTOR_DIRECTIONS:

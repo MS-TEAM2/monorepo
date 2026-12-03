@@ -238,6 +238,13 @@ describe("반영 결과 표시", () => {
     expect(html).toContain('aria-label="1,200만원"');
   });
 
+  it("조건 차이는 항목·내 입력·계약서 세 칸 표로 보여 준다 (SCRUM-308)", () => {
+    const html = render(createElement(ContractComparison, { application: specExample() }));
+
+    expect(html).toContain("<table");
+    expectInOrder(html, [">항목</th>", ">내 입력</th>", ">계약서</th>", "월세", "250만원"]);
+  });
+
   it("다른 조건이 없으면 그렇게 적는다", () => {
     const application = { ...specExample(), term_changes: [] };
 
@@ -329,18 +336,13 @@ describe("S08 화면 상태", () => {
   it("확인을 마친 계약은 종료 조건 아래에 위험 특약을 보여 준다", () => {
     confirm(SAMPLE_CONTRACT_ID);
 
-    expectInOrder(content(stored()), ["전후 비교 보기", "꼭 확인할 특약 4건", "조건 다시 확인"]);
+    expectInOrder(content(stored()), ["전후 비교 보기", "특약 검토 결과", "조건 다시 확인"]);
   });
 
   it("진단에 연결되지 않은 계약도 위험 특약은 보여 준다", () => {
     const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    expectInOrder(html, [
-      "확인한 계약이에요",
-      "진단에 연결되지 않은 계약이에요",
-      "꼭 확인할 특약 4건",
-      "확인한 조건 보기",
-    ]);
+    expectInOrder(html, ["확인한 계약이에요", "진단에 연결되지 않은 계약이에요", "특약 검토 결과", "확인한 조건 보기"]);
     expect(html).not.toContain("계약 조건을 반영한 손익");
   });
 
@@ -348,6 +350,7 @@ describe("S08 화면 상태", () => {
     const html = content({ ...sampleContractDetail(), status });
 
     expect(html).not.toContain("꼭 확인할 특약");
+    expect(html).not.toContain("특약 검토 결과");
     expect(html).not.toContain("중개사에게 물어볼 질문");
   });
 

@@ -1,21 +1,25 @@
 "use client";
 
-import { ChevronLeft, ClipboardCheck } from "lucide-react";
-import { Fragment, useId, type ChangeEvent, type ReactNode } from "react";
+import { CalendarDays, ChevronLeft, ClipboardCheck } from "lucide-react";
+import { Fragment, useId, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { CheckCircle } from "@/components/screens/check-circle";
 import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
 import { StickyActions } from "@/components/screens/sticky-actions";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   confirmAllCards,
   confirmationProgress,
   contractPeriod,
+  dateFromInput,
   detailSummary,
   endDateAfter,
   formatDateInput,
   formatPeriod,
+  inputFromDate,
   LOW_CONFIDENCE,
   MAX_SCOPE_LENGTH,
   periodProblem,
@@ -91,17 +95,6 @@ export function ContractTermsForm({
         주세요. 월세와 계약 기간은 꼭 확인해야 해요.
       </MascotTip>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => onChange(confirmAllCards)}
-          className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
-        >
-          값 있는 항목 모두 확인
-        </button>
-      </div>
-
       <fieldset disabled={submitting} className="min-w-0">
         <ul className="space-y-3">
           {termCards(fields).map((card, index) => {
@@ -133,6 +126,18 @@ export function ContractTermsForm({
           })}
         </ul>
       </fieldset>
+
+      {/* 항목을 훑어본 뒤 누르도록 목록 바로 아래에 둔다. 고정 영역에 넣으면 훑기 전부터 보이므로 넣지 않는다 */}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => onChange(confirmAllCards)}
+          className="min-h-11 rounded-xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary hover:bg-brand-100"
+        >
+          값 있는 항목 모두 확인
+        </button>
+      </div>
 
       {error && (
         <div
@@ -195,6 +200,65 @@ function ConfidenceBadge({ field }: { field: ContractField }) {
 
 const evidenceOf = (field: ContractField) =>
   field.src ? `원문${field.page ? ` ${field.page}쪽` : ""}: “${field.src}”` : "원문 근거 없음";
+
+/** 달력 연도 드롭다운의 범위. 계약 시작·종료일이 들어갈 만큼 앞뒤로 둔다 */
+const CALENDAR_YEARS_BEFORE = 10;
+const CALENDAR_YEARS_AFTER = 15;
+
+/**
+ * 날짜 이름 줄 오른쪽의 `달력` 버튼. 375px 2열에서는 숫자 칸 안에 아이콘을 둘 자리가 없어 이름 줄에 둔다.
+ * 누르면 달력(shadcn Calendar)이 떠서 날짜를 고르면 숫자로 친 것과 같은 `YYYY-MM-DD`가 들어가고 닫힌다.
+ * 칸에 날짜가 있으면 그 달을, 없으면 `fallback`(종료일이면 시작일) 달을, 그것도 없으면 이번 달을 연다
+ */
+function DatePickerButton({
+  value,
+  fallback,
+  label,
+  onPick,
+}: {
+  value: string;
+  fallback?: string;
+  label: string;
+  onPick: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = dateFromInput(value);
+  const thisYear = new Date().getFullYear();
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            SMALL_TAP,
+            "ml-auto inline-flex h-7 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-bold transition-colors before:-inset-y-2",
+            open ? "bg-primary text-primary-foreground" : "bg-primary-soft text-brand",
+          )}
+        >
+          <CalendarDays className="size-3.5" aria-hidden="true" />
+          달력
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto p-0">
+        <Calendar
+          mode="single"
+          captionLayout="dropdown"
+          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
+          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
+          selected={selected}
+          defaultMonth={selected ?? dateFromInput(fallback ?? "")}
+          onSelect={(date) => {
+            // 고른 날을 다시 누르면 선택이 풀리는데, 칸은 그대로 두고 닫기만 한다(지우기는 숫자 칸에서 한다)
+            if (date) onPick(inputFromDate(date));
+            setOpen(false);
+          }}
+          autoFocus
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** 계약 기간 카드. 시작일·종료일을 한 번에 확인하고, 계산한 기간은 제목 옆에 보여 준다 */
 function PeriodField({
@@ -269,6 +333,14 @@ function PeriodField({
                   {shortName(field)}
                 </>
               }
+              badge={
+                <DatePickerButton
+                  value={field.input}
+                  fallback={field.key === "end" ? start : undefined}
+                  label={`계약 ${shortName(field)} 달력에서 고르기`}
+                  onPick={(date) => onPatch(field.key, { input: date })}
+                />
+              }
             >
               {(id) => (
                 <input
@@ -284,7 +356,8 @@ function PeriodField({
                   aria-required
                   className={cn(
                     INPUT_CLASS,
-                    "min-w-0 tabular-nums min-[375px]:px-2",
+                    // 날짜는 길이가 같아 가운데 두고, 좌우 여백을 같게 한다(오른쪽 정렬이면 375px 2열에서 오른쪽이 붙어 보인다)
+                    "min-w-0 px-2 text-center tabular-nums",
                     problem && "border-destructive focus:border-destructive",
                   )}
                 />

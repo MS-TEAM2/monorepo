@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -12,7 +11,6 @@ import { isAuthMockMode } from "@/lib/api/mock";
 import { callApp, getAppInfo, isInApp } from "@/lib/bridge";
 import { LOGIN_ERROR_COPY, parseCallbackQuery, type LoginError, type LoginProvider } from "@/lib/auth";
 import { takeLoginReturn } from "@/lib/return-to";
-import { PRIVACY_HREF, TERMS_HREF } from "@/lib/terms";
 
 type LoginPanelProps = {
   /** 로그인에 실패하고 돌아온 경우의 오류 (로그인 화면의 주소 쿼리) */
@@ -125,15 +123,7 @@ export function LoginPanel({ initialError = null, onDone }: LoginPanelProps) {
       </div>
 
       <p className="text-center text-sm text-muted-foreground">
-        처음 로그인하면{" "}
-        <Link href={TERMS_HREF} className="text-primary underline underline-offset-2">
-          이용약관
-        </Link>
-        ·
-        <Link href={PRIVACY_HREF} className="text-primary underline underline-offset-2">
-          개인정보 처리방침
-        </Link>{" "}
-        동의를 받아요.
+        처음 로그인하면 이용약관·개인정보 처리방침 동의를 받아요.
       </p>
     </div>
   );

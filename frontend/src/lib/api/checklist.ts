@@ -16,8 +16,13 @@ export const getChecklistRecord = (signal?: AbortSignal) =>
   apiRequest<ChecklistRecordResponse>(CHECKLIST_RECORD_PATH, { signal, redirectOnUnauthorized: false });
 
 /** A36. 기록을 통째로 저장한다. 다른 업종을 보내면 이전 기록을 대체한다 */
-export const putChecklistRecord = (body: ChecklistRecordRequest) =>
-  apiRequest<ChecklistRecordResponse>(CHECKLIST_RECORD_PATH, { method: "PUT", body, redirectOnUnauthorized: false });
+export const putChecklistRecord = (body: ChecklistRecordRequest, { keepalive }: { keepalive?: boolean } = {}) =>
+  apiRequest<ChecklistRecordResponse>(CHECKLIST_RECORD_PATH, {
+    method: "PUT",
+    body,
+    redirectOnUnauthorized: false,
+    keepalive,
+  });
 
 /** A37. 기록이 없어도 204 다. 예시 응답은 204 를 null 로 흉내 낸다 */
 export async function deleteChecklistRecord(): Promise<void> {

@@ -123,6 +123,9 @@ class Contract(Base):
     error_code: Mapped[str | None] = mapped_column(Text)
     # R01–R08 밖 조항의 법령 확인. 실행하지 않았으면 NULL이다.
     law_check_status: Mapped[str | None] = mapped_column(Text)
+    # 특약별 판정 `{ status, items }` (SCRUM-268). 키는 테이블 정의서 11장을 따른다.
+    # 실행하지 않았으면 NULL이다.
+    judgments: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # 단계가 바뀔 때마다 갱신한다. 10분 초과 작업 판정에 쓴다.
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

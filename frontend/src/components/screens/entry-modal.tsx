@@ -146,7 +146,14 @@ type SearchState =
   { kind: "idle" } | { kind: "searching" } | { kind: "results"; items: Neighborhood[] } | { kind: "error" };
 
 /** 고른 위치. 화면이 A04 로 행정동 이름을 확인한 뒤 반영한다. address 는 검색으로 고른 주소 */
-export type LocatedArea = { neighborhood: Neighborhood; pin: Point; address?: string; label?: string };
+/** coords 는 검색 후보(카카오)의 정확한 좌표다. 진단에 그대로 보낸다 (SCRUM-298) */
+export type LocatedArea = {
+  neighborhood: Neighborhood;
+  pin: Point;
+  address?: string;
+  label?: string;
+  coords?: { lat: number; lng: number };
+};
 
 /** 검색 결과가 모두 서울 밖일 때 */
 export const SEOUL_ONLY_MESSAGE =
@@ -175,7 +182,15 @@ export function locateCandidate(
   if (!isSeoulAddress(item.address)) return { kind: "outside" };
   const found = locateInSample({ lat: item.lat, lng: item.lng });
   if (!found) return { kind: "sample_outside" };
-  return { kind: "found", location: { ...found, address: item.address, label: candidateLabel(item) } };
+  return {
+    kind: "found",
+    location: {
+      ...found,
+      address: item.address,
+      label: candidateLabel(item),
+      coords: { lat: item.lat, lng: item.lng },
+    },
+  };
 }
 
 /**
@@ -819,7 +834,7 @@ export function EntryModal({
     if (pane === "conditions" && step === null) setStep(lastStepRef.current);
     setCollapsed(false);
   }
-  const { sheetRef, sheetHandleProps, takeSheetClick } = useSheetDrag({
+  const { sheetRef, sheetDragProps } = useSheetDrag({
     enabled: inApp,
     collapsed,
     onExpand: expandSheet,
@@ -883,6 +898,7 @@ export function EntryModal({
     <>
       <section
         ref={sheetRef}
+        {...sheetDragProps}
         aria-label="상권 · 업종 · 반경 선택"
         data-coach="explore-panel"
         data-entry-open={appOpen || undefined}
@@ -905,6 +921,8 @@ export function EntryModal({
           // 앱: 창을 자기 층(will-change)에 따로 둔다. 지도 위에 뜬 다른 요소(탭바 등)와 한 층으로 묶이면
           // 지도가 움직일 때마다 그 층이 다시 그려지며 창(분석하기 줄 포함)이 깜빡인다
           "app:will-change-transform",
+          // 앱: 접힌 창은 어디서 끌어도 펼친다(useSheetDrag). 끄는 손가락에 화면이 같이 움직이지 않게 막는다
+          inApp && collapsed && "touch-none",
         )}
       >
         {inApp && (
@@ -912,9 +930,8 @@ export function EntryModal({
           // 끌지 않고 누르거나 키보드로 눌러도 펼치고 접을 수 있게 버튼으로 둔다 (WCAG 2.5.7)
           <button
             type="button"
-            {...sheetHandleProps}
+            data-sheet-drag=""
             onClick={() => {
-              if (!takeSheetClick()) return;
               if (collapsed) expandSheet();
               else setCollapsed(true);
             }}
@@ -972,7 +989,8 @@ export function EntryModal({
           >
             {appOpen ? (
               // 앱: 펼치면 제목 줄 대신 단계 탭을 알약 모양 한 줄로 두어 옵션이 들어갈 자리를 넓힌다 (SCRUM-238)
-              <div className="flex h-11 shrink-0 items-center gap-2 px-3">
+              // 이 줄을 위아래로 끌어도 창을 접는다(useSheetDrag). 끄는 동안 화면이 같이 움직이지 않게 touch-none
+              <div data-sheet-drag="" className="flex h-11 shrink-0 touch-none items-center gap-2 px-3">
                 <h2 className="sr-only">상권 · 업종 · 반경 선택</h2>
                 {STEPS.map((e) => {
                   const active = step === e.id;

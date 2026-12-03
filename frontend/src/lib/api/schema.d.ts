@@ -230,6 +230,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/regions/{dong_code}/boundary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 행정동 경계 (A38)
+         * @description 로그인 없이 부른다. 현재 경계(`is_active`)의 행정동만 준다. 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 8자리 숫자가 아니면 422다. 경계는 화면에 그릴 수 있게 꼭짓점을 줄인 GeoJSON MultiPolygon이며 좌표는 `[경도, 위도]`다. `source`(CC BY 4.0 출처 표시 문구)와 `boundary_version`(경계 기준일)을 함께 준다. 응답은 하루 동안 캐시할 수 있어, 경계 기준일이 바뀌는 날 최대 하루는 이전 경계가 보일 수 있다.
+         */
+        get: operations["get_region_boundary_api_v1_regions__dong_code__boundary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stores": {
         parameters: {
             query?: never;
@@ -239,7 +259,7 @@ export interface paths {
         };
         /**
          * 주변 매장 조회 (A05)
-         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장만 가까운 순(같으면 ID 순)으로 준다. 중심이 서울 밖이면 400 `out_of_service_area`, 결과가 없으면 200과 빈 배열이다.
+         * @description 영업 중이고 업종이 매핑됐으며 좌표가 있는 매장과, 최근 1년 안에 폐업한 같은 조건의 매장을 가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 `closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `dong_code`가 있으면 `radius`를 무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, 없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다.
          */
         get: operations["list_stores_api_v1_stores_get"];
         put?: never;
@@ -259,7 +279,7 @@ export interface paths {
         };
         /**
          * 상권 요약 (A07)
-         * @description 인증 선택. 로그인하지 않으면 `dong_stats`는 null, `locked`는 `["dong_stats"]`이고 `missing`에는 넣지 않는다. 로그인하면 `locked`는 빈 배열이다. 약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. 없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 400 `out_of_service_area`다. 개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다.
+         * @description 인증 선택. 로그인하지 않으면 `dong_stats`는 null, `locked`는 `["dong_stats"]`이고 `missing`에는 넣지 않는다. 로그인하면 `locked`는 빈 배열이다. 약관에 동의하지 않은 사용자도 로그인하지 않은 것처럼 응답한다. 없는 토큰·만료된 토큰·형식이 잘못된 토큰은 401, 중심이 서울 밖이면 400 `out_of_service_area`다. `category`를 여러 번 보내면 선택한 업종 전체를 합산해 계산한다. 개업·폐업 수가 5건 미만이면 정확한 값을 주지 않는다.
          */
         get: operations["get_area_summary_api_v1_areas_summary_get"];
         put?: never;
@@ -539,6 +559,22 @@ export interface components {
              */
             locked: "dong_stats"[];
         };
+        /**
+         * BoundaryGeometry
+         * @description GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다.
+         */
+        BoundaryGeometry: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "MultiPolygon";
+            /**
+             * Coordinates
+             * @description 다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. 각 고리는 첫 점으로 닫힌다
+             */
+            coordinates: number[][][][];
+        };
         /** CategoryCount */
         CategoryCount: {
             /**
@@ -795,6 +831,8 @@ export interface components {
             findings: components["schemas"]["ContractFinding"][];
             /** @description 법령 확인을 실행하지 않았거나 분석 전·실패면 null */
             law_check: components["schemas"]["ContractLawCheck"] | null;
+            /** @description 특약별 판정. 실행하지 않았거나 분석 전·실패면 null */
+            judgments: components["schemas"]["ContractJudgments"] | null;
             /** @description 가장 최근 계약 반영 결과 */
             application: components["schemas"]["ContractApplication"] | null;
             /** Error Code */
@@ -891,6 +929,102 @@ export interface components {
             law: components["schemas"]["ContractLaw"] | null;
             /** Confidence */
             confidence: number;
+        };
+        /**
+         * ContractJudgment
+         * @description 특약 한 줄의 판정. ok의 reason·question은 빈 문자열이고 check_points·laws는 빈 배열이다.
+         */
+        ContractJudgment: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Page No */
+            page_no: number;
+            /**
+             * Evidence Text
+             * @description 마스킹한 원문
+             */
+            evidence_text: string;
+            /**
+             * Verdict
+             * @description ok(괜찮음)는 위험 신호를 찾지 못했다는 뜻이며 문제가 없다는 보증이 아니다
+             * @enum {string}
+             */
+            verdict: "ok" | "check" | "caution";
+            /**
+             * Phrase
+             * @description 줄에서 문제가 되는 구절. 줄에 그대로 있는 글이며 알 수 없으면 null
+             */
+            phrase: string | null;
+            /**
+             * Rule Id
+             * @description R01–R08이 찾은 줄만 값이 있고 나머지는 null
+             */
+            rule_id: string | null;
+            /**
+             * Severity
+             * @description rule_id가 있을 때만
+             */
+            severity: ("high" | "medium" | "low") | null;
+            /**
+             * Reason
+             * @description 규칙별·유형별 고정 문구
+             */
+            reason: string;
+            /** Check Points */
+            check_points: string[];
+            /**
+             * Question
+             * @description 중개사에게 물을 질문
+             */
+            question: string;
+            /**
+             * Laws
+             * @description 규칙 주제의 조문. 검색 결과에 있던 조문이며 그 줄에 적용된다는 뜻은 아니다
+             */
+            laws: components["schemas"]["ContractJudgmentLaw"][];
+        };
+        /**
+         * ContractJudgmentLaw
+         * @description 판정의 근거 조문. 분석할 때 검색한 조문의 값이다. 규칙 주제의 조문만 담는다.
+         */
+        ContractJudgmentLaw: {
+            /** Law Name */
+            law_name: string;
+            /**
+             * Article No
+             * @description '10' 또는 '19의2' 형식
+             */
+            article_no: string;
+            /** Title */
+            title: string;
+            /**
+             * Effective On
+             * Format: date
+             */
+            effective_on: string;
+            /** Source Url */
+            source_url: string;
+            /**
+             * Plain
+             * @description 팀이 미리 쓴 쉬운 설명. 없으면 null
+             */
+            plain: string | null;
+        };
+        /**
+         * ContractJudgments
+         * @description 특약별 판정. failed는 법령 근거를 붙이지 못했다는 뜻이고 items에 R01–R08 판정은 있다.
+         */
+        ContractJudgments: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "failed";
+            /** Items */
+            items: components["schemas"]["ContractJudgment"][];
         };
         /** ContractLaw */
         ContractLaw: {
@@ -1680,7 +1814,7 @@ export interface components {
             radius_m: number;
             /**
              * Same Category Count
-             * @description 반경 안 같은 업종 영업 매장 수
+             * @description 반경 안 선택한 업종의 영업 매장 수. 업종이 여러 개면 합계
              * @example 24
              */
             same_category_count: number;
@@ -1692,6 +1826,72 @@ export interface components {
              * @example 2026-11-22
              */
             base_date: string | null;
+        };
+        /**
+         * RegionBoundaryResponse
+         * @description 화면에 그릴 수 있게 꼭짓점을 줄인 현재 행정동 경계.
+         * @example {
+         *       "boundary": {
+         *         "coordinates": [
+         *           [
+         *             [
+         *               [
+         *                 126.969,
+         *                 37.584
+         *               ],
+         *               [
+         *                 126.975,
+         *                 37.584
+         *               ],
+         *               [
+         *                 126.975,
+         *                 37.589
+         *               ],
+         *               [
+         *                 126.969,
+         *                 37.584
+         *               ]
+         *             ]
+         *           ]
+         *         ],
+         *         "type": "MultiPolygon"
+         *       },
+         *       "boundary_version": "2026-10-01",
+         *       "dong_code": "11110515",
+         *       "dong_name": "청운효자동",
+         *       "gu_name": "종로구",
+         *       "source": "통계청 SGIS 행정동 경계 (vuski/admdongkor ver20261001 가공, CC BY 4.0)"
+         *     }
+         */
+        RegionBoundaryResponse: {
+            /**
+             * Dong Code
+             * @example 11110515
+             */
+            dong_code: string;
+            /**
+             * Dong Name
+             * @example 청운효자동
+             */
+            dong_name: string;
+            /**
+             * Gu Name
+             * @example 종로구
+             */
+            gu_name: string;
+            /**
+             * Boundary Version
+             * Format: date
+             * @description 경계 기준일
+             * @example 2026-10-01
+             */
+            boundary_version: string;
+            /**
+             * Source
+             * @description 출처 표시 문구(CC BY 4.0). 경계를 화면에 보일 때 함께 표시한다
+             */
+            source: string;
+            boundary: components["schemas"]["BoundaryGeometry"];
         };
         /**
          * RegionResolveResponse
@@ -1850,12 +2050,25 @@ export interface components {
              * @example 120
              */
             distance_m: number;
+            /**
+             * Status
+             * @description 영업 중이면 open, 최근 1년 안에 폐업했으면 closed
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /**
+             * Closed On
+             * @description 폐업일. 영업 중이면 null
+             * @example null
+             * @example 2026-08-20
+             */
+            closed_on: string | null;
         };
         /** StoreListResponse */
         StoreListResponse: {
             /**
              * Total
-             * @description 잘리기 전 전체 건수
+             * @description 영업 중 매장의 잘리기 전 전체 건수
              * @example 1280
              */
             total: number;
@@ -1868,9 +2081,11 @@ export interface components {
             truncated: boolean;
             /**
              * Category Counts
-             * @description 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다
+             * @description 영업 중 매장의 잘리기 전 전체 건수. 조회한 업종은 0건도 넣는다
              */
             category_counts: components["schemas"]["CategoryCount"][];
+            /** @description 조회 범위 안 최근 1년 폐업 매장 수(좌표 있는 것만). 5건 미만이면 masked이고 폐업 매장은 items에 넣지 않는다 */
+            closed_1y: components["schemas"]["CountValue"];
             /**
              * Base Date
              * @description 조회 업종의 인허가 자료 기준일 중 가장 이른 날. 성공한 수집이 없으면 null
@@ -1879,7 +2094,7 @@ export interface components {
             base_date: string | null;
             /**
              * Items
-             * @description 가까운 순, 같으면 ID 순
+             * @description 영업 중 매장을 가까운 순(같으면 ID 순)으로, 뒤이어 폐업 매장을 같은 순으로
              */
             items: components["schemas"]["StoreItem"][];
         };
@@ -2612,6 +2827,67 @@ export interface operations {
             };
         };
     };
+    get_region_boundary_api_v1_regions__dong_code__boundary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 행정동 코드 8자리 */
+                dong_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description `public, max-age=86400`. 하루 동안 캐시할 수 있다 */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionBoundaryResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_stores_api_v1_stores_get: {
         parameters: {
             query: {
@@ -2623,8 +2899,10 @@ export interface operations {
                 radius?: components["schemas"]["Radius"];
                 /** @description 업종 ID. 여러 번 보낸다. 없으면 외식 9종 전체 */
                 category?: string[] | null;
-                /** @description 이 API만 기본·최대 1000 */
+                /** @description 이 API만 기본·최대 1000. 영업 중 매장에만 적용 */
                 limit?: number;
+                /** @description 행정동 코드. 있으면 radius 대신 그 행정동 경계 안을 조회한다 */
+                dong_code?: string | null;
             };
             header?: never;
             path?: never;
@@ -2643,6 +2921,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2686,8 +2973,8 @@ export interface operations {
                 lat: number;
                 /** @description 중심 경도 (WGS84) */
                 lng: number;
-                /** @description 업종 ID 1개 */
-                category: string;
+                /** @description 업종 ID. 1개 이상, 여러 번 보내면 합산한다 */
+                category: string[];
                 /** @description 반경(m) */
                 radius?: components["schemas"]["Radius"];
             };

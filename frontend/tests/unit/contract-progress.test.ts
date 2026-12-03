@@ -2,11 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Mascot } from "@/components/mascot";
 import { ContractAnalysisStatus } from "@/components/screens/contract-progress";
+import { ProgressSteps } from "@/components/screens/diagnosis-progress";
 import type { ContractDetail } from "@/lib/api/contracts";
 import { ApiError, errorKindFromStatus } from "@/lib/api/errors";
 import { findMock } from "@/lib/api/mock";
 import {
+  ANALYSIS_STEP_DETAILS,
   ANALYSIS_STEP_LABELS,
   doneSteps,
   failureGuide,
@@ -108,6 +111,76 @@ describe("분석 단계 표시", () => {
     expect(html).toContain("자동 확인을 멈췄어요");
     expect(html).toContain("다시 확인</button>");
     expect(html).not.toContain("자동으로 확인해요");
+  });
+});
+
+describe("기다리는 동안의 안내와 움직임", () => {
+  it("안내 문구는 단계 이름과 같은 수다", () => {
+    expect(ANALYSIS_STEP_DETAILS).toHaveLength(ANALYSIS_STEP_LABELS.length);
+  });
+
+  it.each([
+    ["ocr", 1],
+    ["masking", 2],
+    ["analysis", 3],
+    ["deletion", 4],
+  ] as const)("%s 단계면 그 단계의 안내를 상태 영역 안에 보여 준다", (step, index) => {
+    const html = view(processing({ step }));
+    const status = html.slice(html.indexOf('role="status"'), html.indexOf("</div>", html.indexOf('role="status"')));
+
+    expect(status).toContain(`${ANALYSIS_STEP_LABELS[index]} 단계예요`);
+    expect(status).toContain(ANALYSIS_STEP_DETAILS[index]);
+  });
+
+  it("개인정보 단계 안내는 외부 AI에 가린 글만 보낸다는 동의 문구의 사실을 따른다", () => {
+    expect(ANALYSIS_STEP_DETAILS[2]).toContain("가린 글만 보내요");
+  });
+
+  it.each([IDLE_POLL, { slow: true, notice: null }, { slow: false, notice: "retrying" }] as const)(
+    "자동 확인 중(%o)이면 마스코트·점·진행 막대가 움직인다",
+    (poll) => {
+      const html = view(processing(), poll);
+
+      expect(html).toContain("data-mascot-animated");
+      expect(html.match(/data-loading-dot/g)).toHaveLength(3);
+      expect(html.match(/data-loading-bar/g)).toHaveLength(1);
+    },
+  );
+
+  it.each(["unreachable", "too_long"] as const)("%s 로 자동 확인이 멈추면 움직임도 멈춘다", (notice) => {
+    const html = view(processing(), { slow: false, notice });
+
+    expect(html).not.toContain("data-mascot-animated");
+    expect(html).not.toContain("data-loading-dot");
+    expect(html).not.toContain("data-loading-bar");
+  });
+
+  it("분석 중 화면은 반복 스캔 그림 대신 마스코트를 쓴다", () => {
+    const html = view(processing());
+
+    expect(html).toContain("data-mascot-body");
+    expect(html).not.toContain("scan-beam");
+  });
+
+  it("실패 화면에는 기다리는 움직임이 없다", () => {
+    const html = view(failed("timeout"));
+
+    expect(html).not.toContain("data-mascot-animated");
+    expect(html).not.toContain("data-loading-dot");
+  });
+});
+
+describe("공통 컴포넌트의 기본 모습", () => {
+  it("ProgressSteps 는 live 없이 쓰면(진단 실행 화면) 막대·튀는 체크가 없다", () => {
+    const html = renderToStaticMarkup(createElement(ProgressSteps, { steps: ["가", "나", "다"], done: 1 }));
+
+    expect(html).not.toContain("data-loading-bar");
+    expect(html).not.toContain("zoom-in");
+  });
+
+  it("Mascot 은 animated 없이 쓰면(헤더·사이드바) 움직이지 않는다", () => {
+    expect(renderToStaticMarkup(createElement(Mascot))).not.toContain("data-mascot-animated");
+    expect(renderToStaticMarkup(createElement(Mascot, { animated: true }))).toContain("data-mascot-animated");
   });
 });
 

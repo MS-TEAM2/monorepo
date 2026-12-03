@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, ClipboardCheck, FileText, Info, ListChecks, RefreshCw } from "lucide-react";
 
 import { Mascot } from "@/components/mascot";
+import { springTransition, useEntered } from "@/components/motion";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
@@ -15,6 +16,7 @@ import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/start
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { sliderAffordableMan } from "@/lib/rent-slider";
+import { salesKrwFrom, salesSplit, type SalesSplit, type SalesSplitKey } from "@/lib/sales-split";
 
 type DiagnosisReportViewProps = {
   /** 진단 때 위치·업종. 반경은 진단에 쓰지 않아 제목에 넣지 않는다 (SCRUM-242) */
@@ -432,6 +434,8 @@ function ProfitPanel({
           />
         </dl>
 
+        <SalesSplitBar split={salesSplit(profit, salesKrwFrom(formState.expectedSalesMan))} />
+
         <div className="space-y-3 rounded-2xl bg-secondary p-4">
           <RentSliderInput
             value={sliderRentMan}
@@ -508,8 +512,8 @@ function LossSection({
         <h3 className="font-extrabold text-foreground">중도에 그만두면 예상 손실</h3>
         <p className="text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
       </div>
-      {/* 휴대폰 폭은 문구 아래에 금액을 둬서 둘 다 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝 */}
-      <div className="flex flex-col gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 sm:flex-row sm:items-baseline sm:justify-between">
+      {/* 휴대폰 폭은 문구 아래에 금액을 가운데로 크게 둔다. 넓은 화면은 한 줄 양 끝 */}
+      <div className="flex flex-col items-center gap-1 rounded-2xl border border-destructive-line bg-destructive-soft p-4 text-center sm:flex-row sm:items-baseline sm:justify-between sm:text-left">
         <span className="text-sm whitespace-nowrap text-destructive-700">
           {Math.max(1, Number(formState.exitMonth) || 12)}개월 차에 그만두면
         </span>
@@ -517,7 +521,8 @@ function LossSection({
           {formatMan(loss.totalConservativeLossKrw)}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 text-sm">
+      {/* 휴대폰 폭은 1열 목록(이름 왼쪽, 금액 오른쪽)이라 칸이 좁아 금액이 줄바꿈되지 않는다. 넓은 화면은 2열 */}
+      <dl className="grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2 sm:gap-2">
         <LossRow label="권리금+시설비" value={formatMan(loss.sunkInitialKrw)} />
         <LossRow label="누적 영업손실" value={formatMan(loss.cumulativeOperatingLossKrw)} />
         <LossRow label="남은 월세·관리비" value={formatMan(loss.postExitRentBurdenKrw)} />
@@ -626,12 +631,73 @@ function ProfitStat({
   );
 }
 
+const SPLIT_COLOR: Record<SalesSplitKey, string> = {
+  rent: "bg-primary",
+  variable: "bg-ink-200",
+  otherFixed: "bg-brand-300",
+  profit: "bg-success-500",
+};
+
+/**
+ * 예상 월매출이 월세·재료비·인건비 등·남는 돈으로 어떻게 나뉘는지 색 막대로 보여 준다.
+ * 처음에는 0에서 차오르고, 월세 슬라이더를 움직이면 칸 너비가 부드럽게 바뀐다. 예상 월매출이 없으면 그리지 않는다.
+ */
+export function SalesSplitBar({ split }: { split: SalesSplit | null }) {
+  const entered = useEntered();
+  if (!split) return null;
+  // 남는 돈은 막대에만 칸으로 두고, 목록 대신 아래 안내 글로 알린다 (모자랄 때와 같은 방식)
+  const leftoverKrw = split.parts.find((part) => part.key === "profit")?.krw ?? 0;
+  const costParts = split.parts.filter((part) => part.key !== "profit");
+  return (
+    <div className="space-y-3 rounded-2xl border border-border p-4">
+      <p className="text-sm font-bold text-ink-700">예상 월매출 {formatMan(split.salesKrw)}은 이렇게 나뉘어요</p>
+      <div
+        role="img"
+        aria-label={split.parts.map((part) => `${part.label} ${formatMan(part.krw)}`).join(", ")}
+        className="flex h-6 gap-0.5 overflow-hidden rounded-xl bg-muted"
+      >
+        {split.parts.map((part, index) => (
+          <div
+            key={part.key}
+            className={SPLIT_COLOR[part.key]}
+            style={{ width: entered ? `${part.pct}%` : "0%", ...springTransition("width", 700, index * 80) }}
+          />
+        ))}
+      </div>
+      <dl className="divide-y divide-border text-sm">
+        {costParts.map((part) => (
+          <div key={part.key} className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="flex items-center gap-2 whitespace-nowrap text-ink-600">
+              <span className={cn("size-2.5 rounded-sm", SPLIT_COLOR[part.key])} aria-hidden="true" />
+              {part.label}
+            </dt>
+            <dd className="text-right font-extrabold whitespace-nowrap text-foreground tabular-nums">
+              {formatMan(part.krw)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {leftoverKrw > 0 && (
+        <p className="flex items-center gap-2 rounded-xl border border-success-line bg-success-soft px-3 py-2.5 text-sm font-bold text-success-700">
+          <span className={cn("size-2.5 shrink-0 rounded-sm", SPLIT_COLOR.profit)} aria-hidden="true" />
+          비용을 다 내고 매달 {formatMan(leftoverKrw)}이 남아요
+        </p>
+      )}
+      {split.shortfallKrw > 0 && (
+        <p className="rounded-xl border border-destructive-line bg-destructive-soft px-3 py-2.5 text-sm font-bold text-destructive-700">
+          비용이 매출보다 {formatMan(split.shortfallKrw)} 많아 매달 모자라요
+        </p>
+      )}
+    </div>
+  );
+}
+
 function LossRow({ label, value }: { label: string; value: string }) {
   return (
-    // 휴대폰 폭은 항목 이름 아래에 금액을 둬서 칸이 좁아도 줄바꿈하지 않는다. 넓은 화면은 한 줄 양 끝
-    <div className="flex flex-col gap-0.5 rounded-xl bg-secondary p-2.5 sm:flex-row sm:justify-between sm:gap-2">
-      <dt className="text-xs whitespace-nowrap text-ink-500 sm:text-sm sm:whitespace-normal">{label}</dt>
-      <dd className="font-bold whitespace-nowrap tabular-nums sm:whitespace-normal">{value}</dd>
+    // 한 줄 양 끝에 이름과 금액을 둔다. 금액은 끊지 않고, 칸이 모자라면 이름 쪽이 줄바꿈한다
+    <div className="flex items-baseline justify-between gap-3 rounded-xl bg-secondary px-3 py-2.5">
+      <dt className="min-w-0 text-ink-500 break-keep">{label}</dt>
+      <dd className="shrink-0 font-bold whitespace-nowrap text-foreground tabular-nums">{value}</dd>
     </div>
   );
 }

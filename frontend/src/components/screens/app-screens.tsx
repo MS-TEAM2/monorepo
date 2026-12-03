@@ -47,7 +47,7 @@ import {
 } from "@/lib/entry-draft";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
-import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE } from "@/lib/map-region";
+import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE, pickedCoords, toPinCoords } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
 import {
@@ -146,10 +146,19 @@ export function ExploreScreen() {
    * 매장·요약은 지금 보던 예시 동 데이터를 그대로 쓴다. 서울 밖이면 옮기지 않고 안내한다.
    * A04 를 부르지 못하면 이름은 그대로 두고 핀만 옮긴다.
    */
-  function placeAt(base: Neighborhood, pin: Point, address?: string, label?: string, onPlaced?: () => void) {
+  function placeAt(
+    base: Neighborhood,
+    pin: Point,
+    {
+      address,
+      label,
+      coords,
+      onPlaced,
+    }: { address?: string; label?: string; coords?: { lat: number; lng: number }; onPlaced?: () => void } = {},
+  ) {
     const request = ++regionRequest.current;
     setLocateError(null);
-    void lookupRegion(base, pin, { address, label }).then((result) => {
+    void lookupRegion(base, pin, { address, label, coords }).then((result) => {
       if (request !== regionRequest.current) return;
       if (result.kind === "outside") {
         setLocateError(OUTSIDE_REGION_MESSAGE);
@@ -158,8 +167,13 @@ export function ExploreScreen() {
       const neighborhood =
         result.kind === "found"
           ? result.neighborhood
-          : // A04 를 부르지 못해도 고른 위치이므로 주소를 붙인다 (추천 상권 칩을 켜지 않는다)
-            { ...base, pinAddress: address ?? fallbackPinAddress(base), pinLabel: label };
+          : // A04 를 부르지 못해도 고른 위치이므로 주소와 좌표를 붙인다 (추천 상권 칩을 켜지 않는다)
+            {
+              ...base,
+              pinAddress: address ?? fallbackPinAddress(base),
+              pinLabel: label,
+              ...toPinCoords(pickedCoords(base, pin, coords)),
+            };
       changeRef.current({ neighborhood, pin }, "neighborhood");
       // 핀을 옮기는 그리기와 같은 때에 알려야 지도가 순간 이동하지 않고 움직여 옮겨 간다
       onPlaced?.();
@@ -207,13 +221,17 @@ export function ExploreScreen() {
     void locateCurrent().then((result) => {
       if (cancelled || latest.current.skip || result.kind !== "found") return;
       // 관심 상권 이름은 A04 로 찾은 행정동으로 보여 준다. 찾지 못하면 가까운 예시 동 이름을 쓴다
-      return lookupRegion(result.neighborhood, result.pin).then((region) => {
+      return lookupRegion(result.neighborhood, result.pin, { coords: result.coords }).then((region) => {
         if (cancelled || latest.current.skip || region.kind === "outside") return;
         latest.current.applySelection({
           neighborhood:
             region.kind === "found"
               ? region.neighborhood
-              : { ...result.neighborhood, pinAddress: fallbackPinAddress(result.neighborhood) },
+              : {
+                  ...result.neighborhood,
+                  pinAddress: fallbackPinAddress(result.neighborhood),
+                  ...toPinCoords(result.coords),
+                },
           categories: [],
           radiusM: DEFAULT_RADIUS_M,
           pinCenter: result.pin,
@@ -280,7 +298,7 @@ export function ExploreScreen() {
         return;
       }
       // 동이 바뀌면 지도가 바로 옮겨 가지 않고, 같은 그리기에서 바뀐 flyTo 로 부드럽게 날아간다
-      placeAt(result.neighborhood, result.pin, undefined, undefined, fly);
+      placeAt(result.neighborhood, result.pin, { coords: result.coords, onPlaced: fly });
     });
   }
 
@@ -339,7 +357,13 @@ export function ExploreScreen() {
         applied={applied !== null}
         picking={picking}
         onPickingChange={changePicking}
-        onLocate={(location) => placeAt(location.neighborhood, location.pin, location.address, location.label)}
+        onLocate={(location) =>
+          placeAt(location.neighborhood, location.pin, {
+            address: location.address,
+            label: location.label,
+            coords: location.coords,
+          })
+        }
         collapseKey={collapseKey}
         // 조건 패널을 펼치면 분석 결과 창을 접는다 (SCRUM-219)
         onExpand={() => setSummaryFoldKey((n) => n + 1)}
@@ -774,9 +798,11 @@ export function GuideScreen() {
     if (!hydrated || !loggedIn || !accountSyncEnabled()) return;
     const controller = new AbortController();
     const startRevision = checklistSync.revision();
-    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal }).then((result) => {
+    // 불러오는 동안 체크하면 예전 기록으로 이 브라우저 기록을 덮지 않는다 (SCRUM-287)
+    const isStale = () => controller.signal.aborted || checklistSync.revision() !== startRevision;
+    void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal, isStale }).then((result) => {
       // 불러오는 동안 사용자가 체크했으면 지금 화면의 값이 더 새롭다
-      if (controller.signal.aborted || checklistSync.revision() !== startRevision) return;
+      if (isStale()) return;
       if (result.status === "failed") {
         // 로그인이 끝나 실패한 것이면(401) 로그인 전처럼 이 브라우저 기록만 쓰면 되므로 알리지 않는다
         if (accountSyncEnabled()) {

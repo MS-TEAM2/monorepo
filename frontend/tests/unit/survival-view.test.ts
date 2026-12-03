@@ -81,7 +81,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: 80,
         high: 91,
         baseline: 84,
-        method: "이 위치 · 같은 업종 · 로지스틱 모델",
+        scope: "이 위치 · 같은 업종",
         usesBaseline: false,
       },
       {
@@ -90,7 +90,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: null,
         high: null,
         baseline: 69,
-        method: "서울 같은 업종 · Kaplan-Meier 기준선",
+        scope: "서울 같은 업종",
         usesBaseline: true,
       },
       {
@@ -99,7 +99,7 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
         low: 45,
         high: 62,
         baseline: 54,
-        method: "서울 같은 업종 · Kaplan-Meier 기준선",
+        scope: "서울 같은 업종",
         usesBaseline: true,
       },
     ]);

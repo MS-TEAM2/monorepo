@@ -1,4 +1,5 @@
-"""실제 PostGIS에서 A03 업종 목록, A04 행정동 판정, A05 주변 매장, A07 반경 지표 쿼리를 확인한다.
+"""실제 PostGIS에서 A03 업종 목록, A04 행정동 판정, A05 주변 매장, A07 반경 지표, A38 경계 쿼리를
+확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -6,10 +7,13 @@ TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 �
 
 import asyncio
 import json
+import math
 import os
 import subprocess
 import sys
 import uuid
+from datetime import date
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -100,6 +104,36 @@ FAR_STORES = [
     ("rest", "Z1", "chinese", "open", "2026-06-01", None, 0.007, "rest"),
     # 제과점은 성공한 수집이 없다
     ("bakery", "B1", "bakery", "open", "2026-06-01", None, 0.001, "bakery"),
+]
+
+
+# A05 폐업 매장용 자리. 사직동 안이며 A05 중심(청운효자동)에서 1.1km 넘게 떨어져 있어
+# 반경 1km까지의 다른 시험에 섞이지 않는다. 경도 0.0001도는 약 9m다.
+CLOSED_CENTER = (37.585, 126.9785)
+# 중식(휴게음식점, 기준일 11-23)의 최근 1년은 2025-11-24 ~ 2026-11-23이다.
+# 한식(일반음식점, 기준일 11-05)의 최근 1년은 2025-11-06 ~ 2026-11-05이다.
+# (원천, 관리번호, 상호, 업종, 상태, 폐업일, 경도 차이, 좌표 있음, 수집)
+CLOSED_STORES = [
+    ("rest", "C1", "폐업1", "chinese", "closed", "2026-02-01", -0.0004, True, "rest"),
+    ("rest", "C2", "폐업2", "chinese", "closed", "2026-03-01", -0.0003, True, "rest"),
+    ("rest", "C3", "폐업3", "chinese", "closed", "2026-06-01", -0.0002, True, "rest"),
+    ("rest", "C4", "폐업4", "chinese", "closed", "2026-10-01", -0.0001, True, "rest"),
+    ("rest", "C5", "폐업5 기준일", "chinese", "closed", "2026-11-23", 0.0001, True, "rest"),
+    ("rest", "C6", "폐업6 1년 시작", "chinese", "closed", "2025-11-24", 0.0002, True, "rest"),
+    # 아래는 모두 빠져야 한다: 1년 전 같은 날, 기준일 뒤, 폐업일 없음, 좌표 없음, 미분류
+    ("rest", "N1", "1년 전", "chinese", "closed", "2025-11-23", 0.0003, True, "rest"),
+    ("rest", "N2", "기준일 뒤", "chinese", "closed", "2026-11-24", 0.0003, True, "rest"),
+    ("rest", "N3", "폐업일 없음", "chinese", "closed", None, 0.0003, True, "rest"),
+    ("rest", "N4", "좌표 없음", "chinese", "closed", "2026-04-01", 0.0003, False, "rest"),
+    ("rest", "N5", "미분류", None, "closed", "2026-04-01", 0.0003, True, "rest"),
+    # 영업 중. 폐업 매장 앞에 와야 한다.
+    ("rest", "P1", "영업1", "chinese", "open", None, 0.0004, True, "rest"),
+    ("rest", "P2", "영업2", "chinese", "open", None, 0.0005, True, "rest"),
+    # 한식 폐업은 3건이라 5건 미만이다. 마지막 건은 한식 기준일(11-05) 뒤라 세지 않는다.
+    ("general", "G1", "한식 폐업1", "korean", "closed", "2026-01-01", 0.0004, True, "general"),
+    ("general", "G2", "한식 폐업2", "korean", "closed", "2026-05-01", 0.0004, True, "general"),
+    ("general", "G3", "한식 폐업3", "korean", "closed", "2026-09-01", 0.0004, True, "general"),
+    ("general", "G4", "한식 기준일 뒤", "korean", "closed", "2026-11-20", 0.0004, True, "general"),
 ]
 
 
@@ -214,6 +248,28 @@ def seed(url: str) -> None:
                     "run": run_ids[run_key],
                 },
             )
+        closed_lat, closed_lng = CLOSED_CENTER
+        for source, no, name, category, status, closed, dx, located, run_key in CLOSED_STORES:
+            connection.execute(
+                text(
+                    "INSERT INTO stores (source, management_no, name, category_id, status, "
+                    "licensed_on, closed_on, location, ingest_run_id) VALUES (:source, :no, "
+                    ":name, :category, :status, '2019-01-01', :closed, CASE WHEN :located THEN "
+                    "ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) END, :run)"
+                ),
+                {
+                    "source": source,
+                    "no": no,
+                    "name": name,
+                    "category": category,
+                    "status": status,
+                    "closed": closed,
+                    "located": located,
+                    "lng": closed_lng + dx,
+                    "lat": closed_lat,
+                    "run": run_ids[run_key],
+                },
+            )
         seed_area(connection)
     engine.dispose()
 
@@ -248,11 +304,14 @@ AREA_STORE_STATS = [
     ("20254", "11110531", "korean", 4, 3, 1, 1, 0, 0.25, 0.0),
     ("20254", "11110532", "korean", 6, 4, 2, 2, 1, 0.33, 0.17),
     ("20254", "11110540", "korean", 20, 15, 5, 2, 2, 0.1, 0.1),
+    # 여러 업종 합산 시험용. 한식과 같은 동의 중식.
+    ("20254", "11110515", "chinese", 5, 4, 1, 2, 1, 0.4, 0.2),
 ]
 # (분기, 원천 동, 업종, 분기 매출 원천 금액)
 AREA_SALES = [
     ("20254", "11110515", "korean", 30_000_000),
     ("20254", "11110531", "korean", 1_200_000),
+    ("20254", "11110515", "chinese", 3_000_000),
 ]
 TIME = {"00_06": 300, "06_11": 600, "11_14": 900, "14_17": 600, "17_21": 450, "21_24": 150}
 AGE = {"10": 300, "20": 600, "30": 900, "40": 600, "50": 300, "60_plus": 300}
@@ -444,9 +503,12 @@ def test_database_error_is_503_without_details():
 # --- A05 주변 매장 ---
 
 
-def stores(url, radius=500, categories=None, limit=1000, center=CENTER):
+def stores(url, radius=500, categories=None, limit=1000, center=CENTER, dong_code=None):
     lat, lng = center
-    return run(url, lambda db: service.list_stores(db, lat, lng, radius, categories, limit))
+    return run(
+        url,
+        lambda db: service.list_stores(db, lat, lng, radius, categories, limit, dong_code),
+    )
 
 
 def test_stores_are_open_mapped_located_and_nearest_first(database_url):
@@ -549,12 +611,152 @@ def test_unknown_or_inactive_category_is_422(database_url, categories):
     assert (raised.value.status, raised.value.code) == (422, "validation_error")
 
 
+# --- A05 최근 1년 폐업 매장과 행정동 조회 (SCRUM-299) ---
+
+SAJIK = "11110530"
+CLOSED_IN_WINDOW = ["rest:C1", "rest:C2", "rest:C3", "rest:C4", "rest:C5", "rest:C6"]
+
+
+def test_default_query_has_only_open_items_and_masked_zero_closed(database_url):
+    result = stores(database_url)
+
+    assert {item.status for item in result.items} == {"open"}
+    assert {item.closed_on for item in result.items} == {None}
+    # 중심 근처에는 폐업일이 최근 1년 안인 매장이 없다.
+    assert result.closed_1y.model_dump() == {
+        "status": "masked",
+        "count": None,
+        "display": "5건 미만",
+    }
+
+
+def test_closed_stores_follow_open_stores_when_five_or_more(database_url):
+    result = stores(database_url, categories=["chinese"], center=CLOSED_CENTER, radius=150)
+
+    # 영업 중이 먼저 오고, 폐업은 가까운 순이다. 1년 전 같은 날·기준일 뒤·폐업일 없음·좌표 없음·
+    # 미분류는 세지도 주지도 않는다. 기준일 당일(C5)과 1년 시작일(C6)은 포함한다.
+    assert [item.id for item in result.items[:2]] == ["rest:P1", "rest:P2"]
+    assert [item.status for item in result.items] == ["open"] * 2 + ["closed"] * 6
+    assert result.closed_1y.model_dump() == {"status": "exact", "count": 6, "display": "6"}
+    closed = [item for item in result.items if item.status == "closed"]
+    assert {item.id for item in closed} == set(CLOSED_IN_WINDOW)
+    assert {item.closed_on.isoformat() for item in closed} == {
+        "2026-02-01",
+        "2026-03-01",
+        "2026-06-01",
+        "2026-10-01",
+        "2026-11-23",
+        "2025-11-24",
+    }
+    distances = [item.distance_m for item in closed]
+    assert distances == sorted(distances)
+    # 개수와 제한은 영업 중 매장만 본다.
+    assert (result.total, result.returned, result.truncated) == (2, 2, False)
+
+
+def test_fewer_than_five_closed_are_masked_and_not_listed(database_url):
+    result = stores(database_url, categories=["korean"], center=CLOSED_CENTER, radius=150)
+
+    assert result.closed_1y.model_dump() == {
+        "status": "masked",
+        "count": None,
+        "display": "5건 미만",
+    }
+    assert [item.status for item in result.items] == []
+    assert result.total == 0
+
+
+def test_closed_count_is_unavailable_without_base_date(database_url):
+    result = stores(database_url, categories=["bakery"], center=CLOSED_CENTER, radius=150)
+
+    assert result.base_date is None
+    assert result.closed_1y.model_dump() == {
+        "status": "unavailable",
+        "count": None,
+        "display": "자료 없음",
+    }
+    assert result.items == []
+
+
+def test_limit_applies_to_open_stores_only(database_url):
+    result = stores(database_url, categories=["chinese"], center=CLOSED_CENTER, radius=150, limit=1)
+
+    assert [item.status for item in result.items] == ["open"] + ["closed"] * 6
+    assert (result.total, result.returned, result.truncated) == (2, 1, True)
+    assert result.closed_1y.count == 6
+
+
+def test_closed_items_are_capped_but_count_is_not(database_url, monkeypatch):
+    monkeypatch.setattr(service, "MAX_CLOSED_ITEMS", 2)
+
+    # 중심(청운효자동)에서 가까운 순이라 서쪽 C1, C2가 먼저다.
+    result = stores(database_url, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in result.items if item.status == "closed"] == [
+        "rest:C1",
+        "rest:C2",
+    ]
+    assert result.closed_1y.count == 6
+
+
+def test_dong_code_uses_boundary_instead_of_radius(database_url):
+    # 중심은 청운효자동이지만 사직동 경계 안을 조회한다. 반경 150m로는 닿지 않는 거리다.
+    result = stores(database_url, radius=150, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in result.items if item.status == "open"] == ["rest:P1", "rest:P2"]
+    assert {item.id for item in result.items if item.status == "closed"} == set(CLOSED_IN_WINDOW)
+    assert (result.total, result.closed_1y.count) == (2, 6)
+
+
+def test_dong_code_ignores_radius(database_url):
+    small = stores(database_url, radius=150, categories=["chinese"], dong_code=SAJIK)
+    large = stores(database_url, radius=1000, categories=["chinese"], dong_code=SAJIK)
+
+    assert [item.id for item in small.items] == [item.id for item in large.items]
+
+
+def test_dong_code_counts_only_inside_boundary(database_url):
+    # 청운효자동 경계 안에는 중식 매장이 없다. 반경 1km 안에 사직동 매장이 있어도 세지 않는다.
+    result = stores(database_url, radius=1000, categories=["chinese"], dong_code="11110515")
+
+    assert result.items == []
+    assert result.total == 0
+    assert result.closed_1y.status == "masked"
+
+
+def test_dong_code_masks_small_closed_counts(database_url):
+    result = stores(database_url, categories=["korean"], dong_code=SAJIK)
+
+    assert result.closed_1y.status == "masked"
+    # 영업 중 매장은 그대로 오고 폐업 매장만 숨긴다.
+    assert {item.status for item in result.items} == {"open"}
+
+
+@pytest.mark.parametrize("dong_code", ["11119999", "11110999"])
+def test_unknown_or_inactive_dong_code_is_404(database_url, dong_code):
+    with pytest.raises(AppError) as raised:
+        stores(database_url, dong_code=dong_code)
+
+    assert (raised.value.status, raised.value.code) == (404, "not_found")
+
+
+def test_dong_code_with_center_outside_seoul_is_400(database_url):
+    with pytest.raises(AppError) as raised:
+        stores(database_url, center=(37.70, 127.20), dong_code=SAJIK)
+
+    assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
+
+
 # --- A07 반경 지표 ---
+
+
+def as_list(category):
+    return [category] if isinstance(category, str) else category
 
 
 def radius(url, radius_m, category="chinese"):
     lat, lng = FAR
-    return run(url, lambda db: service.radius_stats(db, lat, lng, radius_m, category))
+    return run(url, lambda db: service.radius_stats(db, lat, lng, radius_m, as_list(category)))
 
 
 def test_small_counts_are_masked_without_exact_value(database_url):
@@ -621,7 +823,9 @@ def test_unknown_category_is_422(database_url):
 def dong(url, dong_code, category="korean", suspended=False):
     return run(
         url,
-        lambda db: service.dong_stats(db, dong_code, category, population_suspended=suspended),
+        lambda db: service.dong_stats(
+            db, dong_code, as_list(category), population_suspended=suspended
+        ),
     )
 
 
@@ -720,7 +924,7 @@ def summary(url, logged_in, category="korean", center=CENTER):
     return run(
         url,
         lambda db: service.get_area_summary(
-            db, lat, lng, 500, category, logged_in=logged_in, population_suspended=False
+            db, lat, lng, 500, as_list(category), logged_in=logged_in, population_suspended=False
         ),
     )
 
@@ -738,9 +942,9 @@ def test_summary_keeps_radius_and_dong_values_apart(database_url):
     assert (result.missing, result.locked) == ([], [])
 
 
-def radius_of(url):
+def radius_of(url, categories=("korean",)):
     lat, lng = CENTER
-    return run(url, lambda db: service.radius_stats(db, lat, lng, 500, "korean"))
+    return run(url, lambda db: service.radius_stats(db, lat, lng, 500, list(categories)))
 
 
 def test_summary_without_login_locks_dong_values(database_url):
@@ -764,3 +968,229 @@ def test_summary_outside_seoul_is_400(database_url):
         summary(database_url, logged_in=True, center=(37.70, 127.20))
 
     assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
+
+
+# --- A07 여러 업종 합산 (SCRUM-304) ---
+
+
+def test_radius_single_category_list_matches_previous_values(database_url):
+    # 업종 1개를 리스트로 보내도 값이 같고, 중복은 한 번만 센다.
+    assert radius(database_url, 500, ["chinese", "chinese"]) == radius(database_url, 500, "chinese")
+
+
+def test_radius_sums_selected_categories(database_url):
+    # 중식(휴게, 기준일 11-23)과 한식(일반, 11-05)을 같이 고르면 기준일은 더 이른 11-05이고
+    # 최근 1년은 2025-11-06 ~ 2026-11-05이다.
+    # 영업 중 I1·I2·I4·O1·O2(중식)와 K1(한식) 6곳, 개업 I1·I3·I4·O1·O2·K1 6건(I2는 기준일 뒤),
+    # 폐업 I3·I5·O3·O4·O5 5건(O6은 기준일 뒤)이다.
+    stats = radius(database_url, 500, ["chinese", "korean"])
+
+    assert stats.base_date.isoformat() == "2026-11-05"
+    assert stats.same_category_count == 6
+    assert stats.opened_1y.model_dump() == {"status": "exact", "count": 6, "display": "6"}
+    assert stats.closed_1y.model_dump() == {"status": "exact", "count": 5, "display": "5"}
+
+
+def test_radius_masks_the_sum_not_each_category(database_url):
+    # 150m 중식+한식: 개업 I1·I3·I4·K1 4건, 폐업 I3·I5 2건. 각각 5건 미만이다.
+    stats = radius(database_url, 150, ["chinese", "korean"])
+
+    assert stats.same_category_count == 4
+    assert stats.opened_1y.status == "masked"
+    assert stats.closed_1y.status == "masked"
+    # 반경을 500m로 넓혀 합계가 5건에 닿으면 정확한 값이다(위 시험). 한식만으로는 가려진다.
+    assert radius(database_url, 500, "korean").opened_1y.status == "masked"
+
+
+def test_radius_base_date_ignores_sources_without_a_successful_run(database_url):
+    # 제과점은 성공한 수집이 없다. 중식과 같이 고르면 성공한 원천(휴게음식점)의 기준일을 쓴다.
+    stats = radius(database_url, 500, ["chinese", "bakery"])
+
+    assert stats.base_date.isoformat() == "2026-11-23"
+
+
+@pytest.mark.parametrize("categories", [[], ["unknown"], ["korean", "unknown"], ["retired"]])
+def test_summary_empty_or_unknown_categories_are_422(database_url, categories):
+    with pytest.raises(AppError) as raised:
+        summary(database_url, logged_in=False, category=categories)
+
+    assert (raised.value.status, raised.value.code) == (422, "validation_error")
+
+
+def test_dong_stats_sum_selected_categories(database_url):
+    # 한식(유사 10, 프랜차이즈 2, 개업 1, 폐업 2)과 중식(5, 1, 2, 1)을 더하고 비율은 다시 계산한다.
+    stats = dong(database_url, "11110515", ["korean", "chinese"])
+
+    assert stats.open_rate == pytest.approx(3 / 15)
+    assert stats.close_rate == pytest.approx(3 / 15)
+    assert stats.franchise_ratio == pytest.approx(3 / 15)
+    # 분기 매출 3,300만 원 ÷ (유사 점포 15 × 3개월)
+    assert stats.avg_sales_per_store == 733_333
+
+
+def test_dong_stats_single_category_list_matches_previous_values(database_url):
+    assert dong(database_url, "11110515", ["korean"]) == dong(database_url, "11110515")
+    assert dong(database_url, "11110515", ["korean", "korean"]) == dong(database_url, "11110515")
+
+
+def test_summary_with_multiple_categories_sums_both_units(database_url):
+    categories = ["korean", "chinese"]
+    result = summary(database_url, logged_in=True, category=categories)
+
+    assert result.radius_stats == radius_of(database_url, categories)
+    assert result.dong_stats == dong(database_url, "11110515", categories)
+    assert result.dong_stats != dong(database_url, "11110515")
+
+
+# --- A38 행정동 경계 ---
+
+# 다른 시험의 행정동 판정과 섞이지 않게 서울 밖 좌표(경도 127.5, 위도 36)에 만들고 시험마다 지운다.
+BOUNDARY_CODES = ("11999001", "11999002", "11999003")
+
+
+def circle_wkt(center_lng, center_lat, radius, points=360) -> str:
+    ring = [
+        (
+            round(center_lng + radius * math.cos(2 * math.pi * k / points), 8),
+            round(center_lat + radius * math.sin(2 * math.pi * k / points), 8),
+        )
+        for k in range(points)
+    ]
+    ring.append(ring[0])
+    return "POLYGON((" + ",".join(f"{x} {y}" for x, y in ring) + "))"
+
+
+@pytest.fixture
+def add_region(database_url):
+    engine = create_engine(database_url)
+
+    def add(code, wkt, version="2026-10-01", name="시험동", gu="시험구", active=True):
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO regions (dong_code, dong_name, gu_name, boundary, "
+                    "boundary_version, is_active) VALUES (:code, :name, :gu, "
+                    "ST_Multi(ST_GeomFromText(:wkt, 4326)), :version, :active)"
+                ),
+                {
+                    "code": code,
+                    "name": name,
+                    "gu": gu,
+                    "wkt": wkt,
+                    "version": version,
+                    "active": active,
+                },
+            )
+
+    yield add
+    with engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM regions WHERE dong_code = ANY(:codes)"),
+            {"codes": list(BOUNDARY_CODES)},
+        )
+    engine.dispose()
+
+
+def boundary_of(url, code):
+    return run(url, lambda db: service.get_region_boundary(db, code))
+
+
+def ring_area(ring) -> float:
+    """고리의 넓이(제곱도). 신발끈 공식이다."""
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairwise(ring))) / 2
+
+
+def test_boundary_of_a_seeded_region_is_its_rectangle(database_url):
+    result = boundary_of(database_url, "11110515")
+
+    assert result.dong_code == "11110515"
+    assert (result.dong_name, result.gu_name) == ("청운효자동", "종로구")
+    assert result.boundary_version == date(2026, 10, 1)
+    assert result.source == service.boundary_source(date(2026, 10, 1))
+    assert result.boundary.type == "MultiPolygon"
+    (polygon,) = result.boundary.coordinates
+    (ring,) = polygon
+    # 고리는 첫 점으로 닫히고 네 모서리가 모두 남는다.
+    assert ring[0] == ring[-1]
+    assert {tuple(point) for point in ring[:-1]} == {
+        (126.96, 37.58),
+        (126.97, 37.58),
+        (126.97, 37.59),
+        (126.96, 37.59),
+    }
+
+
+@pytest.mark.parametrize("code", ["11110999", "99999999", "11110516"])
+def test_boundary_of_inactive_or_unknown_region_is_404(database_url, code):
+    # 11110999는 없어진 동(is_active = false)이다.
+    with pytest.raises(AppError) as raised:
+        boundary_of(database_url, code)
+
+    assert (raised.value.status, raised.value.code) == (404, "not_found")
+
+
+def test_boundary_is_simplified_but_keeps_shape(database_url, add_region):
+    radius = 0.005
+    add_region("11999001", circle_wkt(127.5, 36.0, radius))
+
+    result = boundary_of(database_url, "11999001")
+
+    (polygon,) = result.boundary.coordinates
+    (ring,) = polygon
+    # 360개 꼭짓점이 크게 줄어도 모양(넓이·범위)은 허용 오차 안에서 같다.
+    assert 5 <= len(ring) < 60
+    assert ring[0] == ring[-1]
+    assert ring_area(ring) == pytest.approx(math.pi * radius**2, rel=0.02)
+    tolerance = 2 * service.BOUNDARY_TOLERANCE_DEG
+    assert min(x for x, _ in ring) == pytest.approx(127.5 - radius, abs=tolerance)
+    assert max(x for x, _ in ring) == pytest.approx(127.5 + radius, abs=tolerance)
+    assert min(y for _, y in ring) == pytest.approx(36.0 - radius, abs=tolerance)
+    assert max(y for _, y in ring) == pytest.approx(36.0 + radius, abs=tolerance)
+
+
+def test_boundary_coordinates_have_at_most_six_decimals(database_url, add_region):
+    add_region("11999001", circle_wkt(127.5, 36.0, 0.005))
+
+    (polygon,) = boundary_of(database_url, "11999001").boundary.coordinates
+
+    for x, y in polygon[0]:
+        assert round(x, service.BOUNDARY_DECIMALS) == x
+        assert round(y, service.BOUNDARY_DECIMALS) == y
+
+
+def test_boundary_keeps_holes(database_url, add_region):
+    add_region(
+        "11999002",
+        "POLYGON((127.50 36.00,127.52 36.00,127.52 36.02,127.50 36.02,127.50 36.00),"
+        "(127.505 36.005,127.515 36.005,127.515 36.015,127.505 36.015,127.505 36.005))",
+    )
+
+    (polygon,) = boundary_of(database_url, "11999002").boundary.coordinates
+
+    outer, hole = polygon
+    assert outer[0] == outer[-1] and hole[0] == hole[-1]
+    # 바깥 고리 넓이에서 구멍을 빼면 0.0004 - 0.0001이다.
+    assert ring_area(outer) - ring_area(hole) == pytest.approx(0.0003)
+
+
+def test_boundary_keeps_every_part_of_a_multipart_region(database_url, add_region):
+    add_region(
+        "11999003",
+        "MULTIPOLYGON(((127.50 36.00,127.51 36.00,127.51 36.01,127.50 36.01,127.50 36.00)),"
+        "((127.60 36.10,127.61 36.10,127.61 36.11,127.60 36.11,127.60 36.10)))",
+    )
+
+    result = boundary_of(database_url, "11999003")
+
+    assert result.boundary.type == "MultiPolygon"
+    assert len(result.boundary.coordinates) == 2
+
+
+def test_boundary_source_and_date_follow_the_stored_version(database_url, add_region):
+    add_region("11999001", circle_wkt(127.5, 36.0, 0.005), version="2027-04-01", name="새동")
+
+    result = boundary_of(database_url, "11999001")
+
+    assert (result.dong_name, result.gu_name) == ("새동", "시험구")
+    assert result.boundary_version == date(2027, 4, 1)
+    assert "ver20270401" in result.source

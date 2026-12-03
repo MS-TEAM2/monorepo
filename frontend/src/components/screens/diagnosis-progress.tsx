@@ -44,10 +44,16 @@ export function ProgressSteps({
   steps,
   done,
   className,
+  live = false,
 }: {
   steps: readonly string[];
   done: number;
   className?: string;
+  /**
+   * 서버 진행을 기다리는 동안 진행 중 단계 아래로 막대가 지나가고, 새로 끝난 단계의 체크가 통 튀어나온다(계약서 분석).
+   * 기다림이 멈추면 false 로 둔다. 진단 실행 화면은 쓰지 않는다.
+   */
+  live?: boolean;
 }) {
   return (
     <ol className={cn("space-y-2 text-left", className)}>
@@ -58,7 +64,7 @@ export function ProgressSteps({
           <li
             key={label}
             className={cn(
-              "flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-bold transition-colors duration-300",
+              "relative flex items-center gap-3 overflow-hidden rounded-2xl border px-4 py-3 text-sm font-bold transition-colors duration-300",
               isDone && "border-success-line bg-success-soft text-success-700",
               isCurrent && "border-brand-200 bg-card text-foreground",
               !isDone && !isCurrent && "border-border bg-card text-ink-400",
@@ -71,10 +77,28 @@ export function ProgressSteps({
                 isCurrent && "motion-safe:animate-pulse",
               )}
             >
-              {isDone ? <Check className="size-4" aria-hidden="true" /> : index + 1}
+              {isDone ? (
+                <Check
+                  className={cn(
+                    "size-4",
+                    live && "motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-300",
+                  )}
+                  aria-hidden="true"
+                />
+              ) : (
+                index + 1
+              )}
             </span>
             {label}
             <span className="sr-only">{isDone ? " 완료" : isCurrent ? " 진행 중" : " 대기"}</span>
+            {live && isCurrent && (
+              <span
+                className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden motion-reduce:hidden"
+                aria-hidden="true"
+              >
+                <span data-loading-bar="" className="block h-full w-2/5 rounded-full bg-brand" />
+              </span>
+            )}
           </li>
         );
       })}
