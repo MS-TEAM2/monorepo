@@ -8,6 +8,101 @@ import { cn } from "@/lib/utils";
 
 const CARD_CLASS = "space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm";
 
+export type TermDiffRow = {
+  key: string;
+  label: string;
+  mine: string;
+  contract: string;
+  /** 항목 이름 아래 작은 안내(예: 손익 계산에는 넣지 않아요) */
+  note?: string;
+  /** 계약서 값 아래 작은 글씨로 덧붙이는 설명(예: 계약 기간의 날짜 범위) */
+  contractDetail?: string;
+  /** 계약서 값 아래 차이 배지(예: +30만원, 같음) */
+  diff?: string;
+  /** 내 입력과 달라 강조할지. 기본값 true 는 실제 결과 화면처럼 차이 있는 항목만 받는 경우다 */
+  changed?: boolean;
+};
+
+const DATE_PATTERN = /(\d{4}-\d{2}-\d{2}(?: ~)?)/;
+
+/** 좁은 칸에서도 날짜가 하이픈에서 끊기거나 범위의 `~`만 혼자 줄바꿈되지 않게, 날짜(와 뒤의 `~`)를 한 덩어리로 묶는다 */
+function KeepDates({ text }: { text: string }) {
+  return text.split(DATE_PATTERN).map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={index} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+/**
+ * 내 입력과 계약서 조건을 `항목 | 내 입력 | 계약서` 표로 보여 준다(SCRUM-308 에서 처음 만든 표, SCRUM-313 에서 공통으로 꺼냄).
+ * 375px 에서도 가로 스크롤 없이 세 칸에 들어가게 열 너비를 고정하고, 긴 값은 칸 안에서 단어 단위로 줄바꿈한다
+ */
+export function TermDiffTable({ rows }: { rows: readonly TermDiffRow[] }) {
+  return (
+    <table className="w-full table-fixed border-collapse text-sm">
+      <colgroup>
+        <col className="w-[30%]" />
+        <col className="w-[32%]" />
+        <col />
+      </colgroup>
+      <thead>
+        <tr className="border-b border-border text-left text-xs text-ink-500">
+          <th scope="col" className="py-2 pr-2 font-bold">
+            항목
+          </th>
+          <th scope="col" className="px-2 py-2 font-bold">
+            내 입력
+          </th>
+          <th scope="col" className="py-2 pl-2 font-bold text-primary">
+            계약서
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map(({ key, label, mine, contract, contractDetail, note, diff, changed = true }) => (
+          <tr key={key} className="align-top">
+            <th scope="row" className="py-3 pr-2 text-left font-bold text-foreground break-keep wrap-break-word">
+              {label}
+              {note && <span className="mt-0.5 block text-xs font-normal text-ink-500">{note}</span>}
+            </th>
+            <td className="px-2 py-3 text-ink-500 break-keep wrap-break-word tabular-nums">
+              <KeepDates text={mine} />
+            </td>
+            <td
+              className={cn(
+                "py-3 pl-2 font-bold break-keep wrap-break-word tabular-nums",
+                changed ? "text-primary" : "text-foreground",
+              )}
+            >
+              <KeepDates text={contract} />
+              {contractDetail && (
+                <span className="mt-0.5 block text-xs font-normal text-ink-500">
+                  <KeepDates text={contractDetail} />
+                </span>
+              )}
+              {diff && (
+                <span
+                  className={cn(
+                    "mt-1 block w-fit rounded-full px-2 py-0.5 text-xs font-bold",
+                    changed ? "bg-warning-soft text-warning-700" : "bg-muted text-ink-500",
+                  )}
+                >
+                  {diff}
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** S08 계약 반영 결과(A18). 조건 차이 → 손익 전후 → 가정과 안내 순서다 */
 export function ContractComparison({ application }: { application: ContractApplication }) {
   const changes = termChangeRows(application.term_changes);
@@ -25,43 +120,15 @@ export function ContractComparison({ application }: { application: ContractAppli
             진단 입력과 다른 확인 조건이 없어요.
           </p>
         ) : (
-          // 375px 에서도 가로 스크롤 없이 세 칸에 들어가게 열 너비를 고정하고, 긴 값은 칸 안에서 단어 단위로 줄바꿈한다
-          <table className="w-full table-fixed border-collapse text-sm">
-            <colgroup>
-              <col className="w-[30%]" />
-              <col className="w-[32%]" />
-              <col />
-            </colgroup>
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-ink-500">
-                <th scope="col" className="py-2 pr-2 font-bold">
-                  항목
-                </th>
-                <th scope="col" className="px-2 py-2 font-bold">
-                  내 입력
-                </th>
-                <th scope="col" className="py-2 pl-2 font-bold text-primary">
-                  계약서
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {changes.map((change) => (
-                <tr key={change.key} className="align-top">
-                  <th scope="row" className="py-3 pr-2 text-left font-bold text-foreground break-keep wrap-break-word">
-                    {change.label}
-                    {!change.affectsProfit && (
-                      <span className="mt-0.5 block text-xs font-normal text-ink-500">손익 계산에는 넣지 않아요</span>
-                    )}
-                  </th>
-                  <td className="px-2 py-3 text-ink-500 break-keep wrap-break-word tabular-nums">{change.before}</td>
-                  <td className="py-3 pl-2 font-bold text-primary break-keep wrap-break-word tabular-nums">
-                    {change.after}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <TermDiffTable
+            rows={changes.map((change) => ({
+              key: change.key,
+              label: change.label,
+              mine: change.before,
+              contract: change.after,
+              note: change.affectsProfit ? undefined : "손익 계산에는 넣지 않아요",
+            }))}
+          />
         )}
       </section>
 

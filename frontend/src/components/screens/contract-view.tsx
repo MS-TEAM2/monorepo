@@ -1,13 +1,13 @@
 "use client";
 
-import { ArrowRight, ChevronLeft, ClipboardCheck, Landmark } from "lucide-react";
+import { ChevronLeft, ClipboardCheck, Landmark } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
-import { ChangeRow, ContractNotices } from "@/components/screens/contract-comparison";
+import { ChangeRow, ContractNotices, TermDiffTable } from "@/components/screens/contract-comparison";
 import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/contract-findings";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
@@ -44,7 +44,6 @@ import type {
   Neighborhood,
 } from "@/lib/mock/startup/types";
 import { parseContractQuery } from "@/lib/routes";
-import { cn } from "@/lib/utils";
 
 const STAGES: readonly ContractStage[] = ["upload", "review", "result"];
 const STAGE_TITLES: Record<ContractStage, string> = {
@@ -181,10 +180,11 @@ export function ContractView({
       ? contractPeriod(appliedContract.start, appliedContract.end)
       : null;
   const appliedTerm = appliedPeriod
-    ? `${formatPeriod(appliedPeriod)} (${appliedContract?.start} ~ ${appliedContract?.end})`
+    ? formatPeriod(appliedPeriod)
     : appliedContract?.term !== undefined
       ? `${appliedContract.term}개월`
       : undefined;
+  const appliedRange = appliedPeriod ? `${appliedContract?.start} ~ ${appliedContract?.end}` : undefined;
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
@@ -288,45 +288,22 @@ export function ContractView({
                   진단의 값으로 계산한 것이 아니에요.
                   {typeof appliedContract.penalty === "number" && " 위약금 금액은 이 손익 계산에 넣지 않았어요."}
                 </p>
-                <ul className="divide-y divide-border">
-                  {[
+                <TermDiffTable
+                  rows={[
                     compareMan("보증금", Number(formState.depositMan) || 0, appliedContract.deposit),
                     compareMan("월세", Number(formState.rentMan) || 0, appliedContract.rent),
                     compareMan("월 관리비", Number(formState.maintenanceMan) || 0, appliedContract.mgmt),
                     compareText("월세 부가세", formState.rentVatSeparate ? "별도" : "포함", appliedContract.vat),
                     compareNumber("연 인상률", Number(formState.annualEscalationPct) || 0, appliedContract.raise, "%"),
-                    comparePeriod(appliedTerm, appliedContract.term, appliedPeriod?.days ?? 0),
+                    comparePeriod(appliedTerm, appliedRange, appliedContract.term, appliedPeriod?.days ?? 0),
                     compareText(
                       "중도해지 위약금",
                       formatManAmount(Number(formState.penaltyMan) || 0),
                       penaltySummary(appliedContract),
                     ),
                     compareMan("원상복구비", Number(formState.restorationMan) || 0, appliedContract.restore),
-                  ].map((row) => (
-                    <li key={row.label} className="flex items-start justify-between gap-3 py-3">
-                      <span className="text-sm font-bold text-foreground">{row.label}</span>
-                      <span className="text-right tabular-nums">
-                        <span className="block text-sm">
-                          <span className="text-ink-400">{row.mine}</span>
-                          <ArrowRight className="mx-1 inline size-3.5 text-ink-300" aria-label="에서" />
-                          <span className={cn("font-bold", row.changed ? "text-primary" : "text-foreground")}>
-                            {row.contract ?? "확인 안 함"}
-                          </span>
-                        </span>
-                        {row.diff && (
-                          <span
-                            className={cn(
-                              "mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-bold",
-                              row.changed ? "bg-warning-soft text-warning-700" : "bg-muted text-ink-500",
-                            )}
-                          >
-                            {row.diff}
-                          </span>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                  ].map((row) => ({ ...row, key: row.label, contract: row.contract ?? "확인 안 함" }))}
+                />
               </section>
 
               <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
@@ -446,7 +423,14 @@ function resultSummary(before: number, after: number): string {
   return `계약서 조건을 넣으니 손익분기 매출이 월 ${formatMan(Math.abs(diff))} ${diff > 0 ? "늘었어요" : "줄었어요"}. 아래 특약도 확인해 보세요.`;
 }
 
-type CompareRow = { label: string; mine: string; contract?: string; diff?: string; changed: boolean };
+type CompareRow = {
+  label: string;
+  mine: string;
+  contract?: string;
+  contractDetail?: string;
+  diff?: string;
+  changed: boolean;
+};
 
 function compareMan(label: string, mine: number, contract: number | string | undefined): CompareRow {
   if (contract === undefined || contract === "") return { label, mine: formatManAmount(mine), changed: false };
@@ -475,11 +459,16 @@ function compareNumber(label: string, mine: number, contract: number | string | 
 }
 
 /** 계약 기간은 날짜가 붙은 글자가 아니라 개월 수로 비교한다. 내 입력은 24개월 가정이다 */
-function comparePeriod(contract: string | undefined, months: number | string | undefined, days: number): CompareRow {
+function comparePeriod(
+  contract: string | undefined,
+  range: string | undefined,
+  months: number | string | undefined,
+  days: number,
+): CompareRow {
   const row = { label: "계약 기간", mine: `${ASSUMED_TERM_MONTHS}개월 (가정)` };
   if (contract === undefined) return { ...row, changed: false };
   const changed = Number(months) !== ASSUMED_TERM_MONTHS || days !== 0;
-  return { ...row, contract, diff: changed ? "다름" : "같음", changed };
+  return { ...row, contract, contractDetail: range, diff: changed ? "다름" : "같음", changed };
 }
 
 function compareText(label: string, mine: string, contract: number | string | undefined): CompareRow {
