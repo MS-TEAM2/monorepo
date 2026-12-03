@@ -850,6 +850,7 @@ def test_contract_tables_have_only_agreed_columns(engine):
             "original_deleted_at",
             "error_code",
             "law_check_status",
+            "judgments",
             "created_at",
             "updated_at",
             "expires_at",

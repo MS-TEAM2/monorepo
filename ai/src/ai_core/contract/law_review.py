@@ -34,6 +34,7 @@ from ai_core.contract.law_search import (
     LawSearcher,
     search_laws,
 )
+from ai_core.contract.line_rules import is_plain_line
 from ai_core.contract.masking import MaskedContract
 
 logger = logging.getLogger(__name__)
@@ -144,13 +145,19 @@ async def review_clauses(
 
     넣을 조문이 없으면 LLM 을 부르지 않는다. 호출·응답 형식 오류는 예외로 낸다.
     """
+    lines = _lines(contract)
+    # 금액·기간·당사자 줄과 R01–R08 주제 줄만 있는 조항은 보내지 않는다 (SCRUM-268)
+    results = [
+        result
+        for result in results
+        if not all(is_plain_line(lines[position]) for position in result.clause.positions)
+    ]
     articles = select_articles(results)
     if not articles:
         return []
     refs = {_key(article): f"A{number}" for number, article in enumerate(articles, start=1)}
     answer = await llm.complete(SYSTEM_PROMPT, build_prompt(results, contract, articles))
     items = _parse(answer)
-    lines = _lines(contract)
     by_ref = {refs[_key(article)]: article for article in articles}
     allowed = {  # 줄마다, 그 줄이 속한 조항의 후보 가운데 프롬프트에 넣은 조문
         position: {refs[_key(hit.article)] for hit in result.hits if _key(hit.article) in refs}
@@ -164,6 +171,8 @@ async def review_clauses(
         page, line, cited = item.get("page"), item.get("line"), item.get("laws")
         if type(page) is not int or type(line) is not int or (page, line) not in lines:
             continue  # 계약서에 없는 줄
+        if is_plain_line(lines[(page, line)]):
+            continue  # LLM 이 제외 규칙을 어기고 고른 줄
         if not isinstance(cited, list):
             continue
         valid = [r for r in cited if isinstance(r, str) and r in allowed.get((page, line), set())]
