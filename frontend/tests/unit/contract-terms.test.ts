@@ -74,6 +74,12 @@ const renderForm = (fields: ContractField[]) =>
     }),
   ).replaceAll("<!-- -->", "");
 
+/** 화면의 선택 칩(라디오)을 `글자:고름` 으로, 화면 순서대로 */
+const choices = (html: string) =>
+  [...html.matchAll(/<input type="radio"([^>]*)\/>([^<]+)<\/label>/g)].map(
+    ([, attrs, label]) => `${label}:${attrs.includes('checked=""')}`,
+  );
+
 const sent = (fields: ContractField[], key: TermKey) =>
   buildTermsRequest(fields).body?.terms.find((item) => item.term_key === key)?.confirmed_value;
 
@@ -621,6 +627,66 @@ describe("A16·A17 호출과 예시 응답", () => {
   });
 });
 
+describe("선택 칩의 모름 (SCRUM-326)", () => {
+  it("월세 부가세와 중도해지 칩 3묶음은 같은 너비 3칸의 radiogroup 이고 다시 눌러 해제하는 토글이 없다", () => {
+    const html = renderForm(createContractFields());
+
+    expect(html.split('role="radiogroup"').length - 1).toBe(3);
+    expect(html.split('class="grid grid-cols-3 gap-2"').length - 1).toBe(3);
+    for (const group of html.match(/<div role="radiogroup".*?<\/div>/g) ?? []) {
+      expect(group).not.toContain("aria-pressed");
+      expect(group).toContain("justify-center");
+      expect(group).toContain("min-h-11");
+    }
+    expect(html).toContain(">포함</label>");
+    expect(html).not.toContain("월세에 포함");
+    expect(html.split(">모름</label>").length - 1).toBe(3);
+  });
+
+  it("빈 값이면 '모름'이 고른 칩으로 보인다", () => {
+    const fields = createContractFields().map((field) =>
+      field.key === "vat"
+        ? { ...field, input: "" }
+        : field.key === "penalty"
+          ? { ...field, detail: { ...field.detail, allowed: "" as const, coversRent: "" as const } }
+          : field,
+    );
+
+    expect(choices(renderForm(fields)).filter((choice) => choice.endsWith(":true"))).toEqual([
+      "모름:true",
+      "모름:true",
+      "모름:true",
+    ]);
+  });
+
+  it("A16 값이 null 이면 다시 열었을 때 '모름'(빈 값)이다", () => {
+    const fields = fieldsFromTerms([
+      term("rent_vat_included", { confirmed_value: null }),
+      term("early_termination", {
+        confirmed_value: {
+          allowed: null,
+          penalty_amount: 1_000_000,
+          notice_months: null,
+          penalty_covers_remaining_rent: null,
+        },
+      }),
+    ]);
+
+    expect(byKey(fields, "vat").input).toBe("");
+    expect(byKey(fields, "penalty").detail).toMatchObject({ allowed: "", coversRent: "" });
+  });
+
+  it("'모름'을 고르고 저장하면 A17 본문의 값이 null 이다", () => {
+    const fields = confirmed({
+      vat: { input: "" },
+      penalty: { input: "300", detail: { allowed: "", coversRent: "", noticeMonths: "" } },
+    });
+
+    expect(sent(fields, "rent_vat_included")).toBeNull();
+    expect(sent(fields, "early_termination")).toMatchObject({ allowed: null, penalty_covers_remaining_rent: null });
+  });
+});
+
 describe("조건 확인 화면", () => {
   /** 화면에 `part` 가 나오는 횟수 */
   const count = (html: string, part: string) => html.split(part).length - 1;
@@ -760,48 +826,40 @@ describe("조건 확인 화면", () => {
     expect(html).not.toContain("비움");
   });
 
-  /** 화면의 두 갈래 선택 버튼을 `글자:눌림` 으로. 기간 버튼은 뺀다 */
-  const choices = (html: string) =>
-    [
-      ...html.matchAll(
-        /<button[^>]*aria-pressed="(true|false)"[^>]*>(?:<span aria-hidden="true".*?<\/span>)?([^<]+)<\/button>/g,
-      ),
-    ]
-      .map(([, pressed, label]) => `${label}:${pressed}`)
-      .filter((choice) => !/^[123]년/.test(choice));
-
   it("드롭박스 없이 선택 버튼으로 고른 값을 표시한다", () => {
     const html = renderForm(createContractFields());
 
     expect(html).not.toContain("<select");
     expect(choices(html)).toEqual([
-      "월세에 포함:false",
-      "월세와 별도:true",
+      "포함:false",
+      "별도:true",
+      "모름:false",
       "포함:true",
       "별도:false",
+      "모름:false",
       "가능:true",
       "불가:false",
+      "모름:false",
     ]);
   });
 
   it("선택 버튼은 체크 아이콘 없는 둥근 칩이고 고른 칩만 브랜드 색이다", () => {
     const html = renderForm(createContractFields());
-    // 부가세, 남은 월세 포함, 중도해지 가능 여부의 칩
-    const chips = (html.match(/<button[^>]*aria-pressed="(?:true|false)"[^>]*>[^<]*<\/button>/g) ?? []).filter(
-      (button) => !/>[123]년</.test(button),
-    );
+    // 부가세, 남은 월세 포함, 중도해지 가능 여부의 칩 (모름 포함 3칸씩)
+    const chips = html.match(/<label[^>]*><input type="radio"[^>]*\/>[^<]+<\/label>/g) ?? [];
 
-    expect(chips).toHaveLength(6);
+    expect(chips).toHaveLength(9);
     for (const chip of chips) {
       expect(chip).toContain("rounded-full");
-      expect(chip.includes("bg-primary font-bold")).toBe(chip.includes('aria-pressed="true"'));
+      expect(chip).not.toContain("<svg");
+      expect(chip.includes("bg-primary font-bold")).toBe(chip.includes('checked=""'));
     }
   });
 
-  it("부가세 값이 없으면 아무것도 누르지 않고 직접 고르게 한다", () => {
+  it("부가세 값이 없으면 '모름'이 골라져 있고 직접 고칠 수 있다 (SCRUM-326)", () => {
     const empty = renderForm(fieldsFromTerms([term("rent_vat_included", { confidence: 0.93 })]));
 
-    expect(choices(empty).slice(0, 2)).toEqual(["월세에 포함:false", "월세와 별도:false"]);
+    expect(choices(empty).slice(0, 3)).toEqual(["포함:false", "별도:false", "모름:true"]);
     expect(empty).toContain("신뢰도 93% · 직접 입력");
   });
 

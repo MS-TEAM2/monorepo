@@ -18,6 +18,7 @@ import {
   resultStage,
   termChangeRows,
   termsConfirmSummary,
+  UNKNOWN_LABEL,
   type ExitForm,
 } from "@/lib/contract-apply";
 import { applyFailure } from "@/lib/contract-failure";
@@ -314,6 +315,9 @@ describe("S08 화면 상태", () => {
     expect(html).toContain("종료 후 남은 의무 기간");
     expect(html).toContain("전후 비교 보기");
     expect(html).not.toContain("손익 전후 변화");
+    // 종료 조건의 포함 여부 칩은 S07 과 달리 모름 없이 다시 눌러 해제한다 (SCRUM-326)
+    expect(html).toContain("aria-pressed");
+    expect(html).not.toContain('role="radiogroup"');
   });
 
   it("지난 반영 결과가 있으면 비교를 먼저 보여 주고 다시 계산할 수 있다", () => {
@@ -420,6 +424,22 @@ describe("저장 전 최종 확인 요약 (SCRUM-312)", () => {
     // 예시 계약서는 8개 카드 중 2개가 비어 있다(조건 확인 화면과 같은 수)
     expect(empty).toHaveLength(2);
     expect(rows.find((row) => row.label === "월세 (차임)")!.value).not.toBe(NOT_ENTERED);
+  });
+
+  it("고르지 않은 칩은 '입력 안 함'이 아니라 '모름'으로 보인다 (SCRUM-326)", () => {
+    const fields = createContractFields().map((field) =>
+      field.key === "vat"
+        ? { ...field, input: "" }
+        : field.key === "penalty"
+          ? { ...field, input: "300", detail: { ...field.detail, allowed: "" as const, coversRent: "" as const } }
+          : field,
+    );
+    const rows = rowsOf(fields);
+
+    expect(rows.find((row) => row.label === "월세 부가세")!.value).toBe(UNKNOWN_LABEL);
+    const penalty = rows.find((row) => row.label === "중도해지 위약금")!.value;
+    expect(penalty).toContain("중도해지 모름");
+    expect(penalty).toContain("남은 월세 포함 모름");
   });
 
   it("고친 월세는 고친 값으로 보인다", () => {

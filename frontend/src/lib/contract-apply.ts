@@ -112,18 +112,34 @@ export function formatAmount(krw: number): string {
 
 const percent = (rate: number) => Math.round(rate * 1_000_000) / 10_000;
 
-function formatTermValue(key: ContractTermChange["term_key"], value: NonNullable<TermChangeValue>): string {
+/** 조건 확인(S07)에서 고르지 않은 칩. 저장(A17)하면 null 이다 (SCRUM-326) */
+export const UNKNOWN_LABEL = "모름";
+
+/** `showUnknown` 이면 중도해지의 고르지 않은 칩(null)을 빼지 않고 '모름'으로 쓴다(저장 전 최종 확인) */
+function formatTermValue(
+  key: ContractTermChange["term_key"],
+  value: NonNullable<TermChangeValue>,
+  showUnknown = false,
+): string {
   if (typeof value === "boolean") return value ? "월세에 포함" : "월세와 별도";
   if (typeof value === "string") return value;
   if (typeof value === "number") return key === "annual_increase_rate" ? `${percent(value)}%` : formatAmount(value);
   const parts =
     "allowed" in value
       ? [
-          value.allowed === null ? null : value.allowed ? "중도해지 가능" : "중도해지 불가",
+          value.allowed === null
+            ? showUnknown
+              ? `중도해지 ${UNKNOWN_LABEL}`
+              : null
+            : value.allowed
+              ? "중도해지 가능"
+              : "중도해지 불가",
           value.penalty_amount === null ? null : `위약금 ${formatAmount(value.penalty_amount)}`,
           value.notice_months === null ? null : `${value.notice_months}개월 전 통보`,
           value.penalty_covers_remaining_rent === null
-            ? null
+            ? showUnknown
+              ? `남은 월세 포함 ${UNKNOWN_LABEL}`
+              : null
             : value.penalty_covers_remaining_rent
               ? "남은 월세 포함"
               : "남은 월세 별도",
@@ -168,9 +184,13 @@ const CONFIRM_GROUPS: readonly { title: string; keys: readonly TermKey[] }[] = [
   { title: "해지·원상복구", keys: ["early_termination", "restoration"] },
 ];
 
+/** 칩으로만 고르는 조건. 고르지 않았으면 입력 안 함이 아니라 모름이다 */
+const CHIP_KEYS: ReadonlySet<TermKey> = new Set(["rent_vat_included"]);
+
 /**
  * 저장(A17)하기 직전 최종 확인에 보여 줄 값 (SCRUM-312). A17 본문 그대로 만들어, 저장되는 값과 보이는 값이 같다.
- * 값이 없어 저장하지 않는 항목은 `입력 안 함`으로 보여 준다. 계약 기간은 시작일·종료일과 계산한 기간을 한 줄로 쓴다
+ * 값이 없어 저장하지 않는 항목은 `입력 안 함`으로 보여 준다. 다만 칩으로 고르는 월세 부가세와 중도해지의 고르지 않은 칩은
+ * `모름`이다(SCRUM-326). 계약 기간은 시작일·종료일과 계산한 기간을 한 줄로 쓴다
  */
 export function termsConfirmSummary(terms: TermsUpdateRequest["terms"]): SummaryGroup[] {
   const valueOf = (key: TermKey) => terms.find((term) => term.term_key === key)?.confirmed_value ?? null;
@@ -185,7 +205,8 @@ export function termsConfirmSummary(terms: TermsUpdateRequest["terms"]): Summary
       return { label: "계약 기간", value: `${day(start)} ~ ${day(end)}${period ? ` (${formatPeriod(period)})` : ""}` };
     }
     const value = valueOf(key);
-    return { label: termLabel(key), value: value === null ? NOT_ENTERED : formatTermValue(key, value) };
+    if (value === null) return { label: termLabel(key), value: CHIP_KEYS.has(key) ? UNKNOWN_LABEL : NOT_ENTERED };
+    return { label: termLabel(key), value: formatTermValue(key, value, true) };
   };
   return CONFIRM_GROUPS.map(({ title, keys }) => ({ title, rows: keys.map(row) }));
 }
