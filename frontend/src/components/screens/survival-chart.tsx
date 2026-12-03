@@ -30,6 +30,7 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
 
   return (
     <li
+      data-motion=""
       className={cn("space-y-2", entered ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0")}
       style={transition("opacity, transform", 0, 500)}
     >
@@ -45,6 +46,7 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         {/* 범위 띠: 막대가 거의 다 찬 뒤 옆으로 퍼진다. 범위가 없으면 그리지 않는다 */}
         {row.low !== null && row.high !== null && (
           <div
+            data-motion=""
             className={cn(
               "absolute inset-y-0 origin-center rounded-full bg-brand-100",
               entered ? "scale-x-100 opacity-100" : "scale-x-0 opacity-0",
@@ -58,12 +60,14 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         )}
         {/* 값 막대 */}
         <div
+          data-motion=""
           className="absolute inset-y-0.5 left-0.5 rounded-full bg-primary"
           style={{ width: entered ? `calc(${row.prob}% - 2px)` : "0%", ...transition("width") }}
         />
         {/* 서울 같은 업종 기준선: 위에서 내려와 꽂힌다 */}
         {!row.usesBaseline && row.baseline !== null && (
           <div
+            data-motion=""
             className={cn(
               "absolute -inset-y-1.5 z-10 w-0.5 rounded-full bg-foreground",
               entered ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0",

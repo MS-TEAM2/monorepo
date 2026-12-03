@@ -517,6 +517,10 @@ html {
   [data-page-enter] {
     animation: none;
   }
+  /* components/motion 의 등장·차오르기. 인라인 transition 보다 앞서도록 !important 를 쓴다. 마운트 뒤 바로 최종 상태가 된다 */
+  [data-motion] {
+    transition: none !important;
+  }
 }
 /*
  * 화면을 옮기는 동안 닫히는 중인 창(사이드 메뉴·시트·모달·드롭다운)은 바로 숨긴다.
