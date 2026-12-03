@@ -85,27 +85,22 @@ describe("A05 매장 → 지도 매장 (SCRUM-294)", () => {
 
 describe("지도 개수 (SCRUM-294)", () => {
   it("영업 중 수는 A05 total, 폐업 수는 A05 closed_1y 다", () => {
-    const stats = toMapStats(list({ total: 1280 }), { summary: SUMMARY, singleCategory: true, area: "radius" });
+    const stats = toMapStats(list({ total: 1280 }), { openedSummary: SUMMARY, area: "radius" });
     expect(stats.activeCount).toBe(1280);
     expect(stats.closed1y).toEqual({ status: "exact", count: 7, display: "7" });
   });
 
-  it("개업 수는 반경 탭에서 업종을 1개 골랐을 때만 A07 값을 쓴다", () => {
-    expect(toMapStats(list(), { summary: SUMMARY, singleCategory: true, area: "radius" }).opened1y?.display).toBe("6");
-    expect(toMapStats(list(), { summary: SUMMARY, singleCategory: false, area: "radius" }).opened1y).toBeNull();
-    expect(toMapStats(list(), { summary: SUMMARY, singleCategory: true, area: "dong" }).opened1y).toBeNull();
-    expect(toMapStats(list(), { summary: null, singleCategory: true, area: "radius" }).opened1y).toBeNull();
+  it("개업 수는 반경 탭에서 업종 수와 상관없이 합산 A07 값을 쓴다", () => {
+    expect(toMapStats(list(), { openedSummary: SUMMARY, area: "radius" }).opened1y?.display).toBe("6");
+    expect(toMapStats(list(), { openedSummary: SUMMARY, area: "dong" }).opened1y).toBeNull();
+    expect(toMapStats(list(), { openedSummary: null, area: "radius" }).opened1y).toBeNull();
   });
 
   it("폐업이 masked 나 unavailable 이어도 A05 표시 문구를 그대로 쓴다", () => {
     const masked = list({ closed_1y: { status: "masked", count: null, display: "5건 미만" } });
-    expect(toMapStats(masked, { summary: null, singleCategory: false, area: "radius" }).closed1y.display).toBe(
-      "5건 미만",
-    );
+    expect(toMapStats(masked, { openedSummary: null, area: "radius" }).closed1y.display).toBe("5건 미만");
     const none = list({ closed_1y: { status: "unavailable", count: null, display: "자료 없음" } });
-    expect(toMapStats(none, { summary: null, singleCategory: false, area: "radius" }).closed1y.display).toBe(
-      "자료 없음",
-    );
+    expect(toMapStats(none, { openedSummary: null, area: "radius" }).closed1y.display).toBe("자료 없음");
   });
 });
 

@@ -12,11 +12,11 @@ export function sampleAreaSummary(
   lat: number,
   lng: number,
   radius: number,
-  category: string,
+  category: string | readonly string[],
   authenticated: boolean,
 ): AreaSummary {
   const region = resolveSampleRegion(lat, lng);
-  const stores = sampleStores(lat, lng, radius, [category], 1000);
+  const stores = sampleStores(lat, lng, radius, typeof category === "string" ? [category] : [...category], 1000);
   const same = stores.total;
   const opened = Math.round(same * 0.18);
 
@@ -72,15 +72,16 @@ defineMock("GET", "/api/v1/areas/summary", ({ query, authenticated }) => {
   const lat = Number(query.get("lat"));
   const lng = Number(query.get("lng"));
   const radius = Number(query.get("radius") ?? 500);
-  const category = query.get("category") ?? "";
+  const categories = query.getAll("category");
   if (
     !Number.isFinite(lat) ||
     !Number.isFinite(lng) ||
     ![150, 300, 500, 1000].includes(radius) ||
-    !(CATEGORY_IDS as readonly string[]).includes(category)
+    categories.length === 0 ||
+    !categories.every((id) => (CATEGORY_IDS as readonly string[]).includes(id))
   ) {
     throw new ApiError("validation", 422, "validation_error");
   }
   if (!resolveSampleRegion(lat, lng).supported) throw new ApiError("validation", 400, "out_of_service_area");
-  return sampleAreaSummary(lat, lng, radius, category, authenticated);
+  return sampleAreaSummary(lat, lng, radius, categories, authenticated);
 });

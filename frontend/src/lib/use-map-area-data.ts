@@ -17,6 +17,8 @@ export type MapAreaParams = {
   radiusM: number;
   /** 지도에서 거르는 업종. 비어 있으면 9종 전체 */
   categoryIds: readonly string[];
+  /** 9종 전체 ID. `categoryIds` 가 비었을 때 개업 수를 합산할 업종 */
+  allCategoryIds: readonly string[];
   /** 반경 탭이면 반경으로, 행정동 탭이면 `dong_code` 로 A05 를 조회한다 */
   area: "radius" | "dong";
   /** 요약(A07)을 볼 업종 1개 */
@@ -42,6 +44,8 @@ export type MapAreaData = {
   summary: AreaSummary | null;
   summaryLoading: boolean;
   summaryError: ApiErrorKind | null;
+  /** 개업 수(A07 opened_1y)를 아직 받는 중 */
+  openedLoading: boolean;
   /** 실패한 조회를 다시 보낸다 */
   retry: () => void;
 };
@@ -55,13 +59,23 @@ const NO_STORES: Store[] = [];
  * 마지막 응답이 지금 조건에 대한 것이 아니면 조회 중으로 본다. 행정동 탭은 A07 `region.dong_code` 로 A05 를 조회한다.
  */
 export function useMapAreaData(params: MapAreaParams): MapAreaData {
-  const { radiusM, categoryIds, area, summaryCategoryId, fallbackDongCode, enabled, summaryEnabled, authenticated } =
-    params;
+  const {
+    radiusM,
+    categoryIds,
+    allCategoryIds,
+    area,
+    summaryCategoryId,
+    fallbackDongCode,
+    enabled,
+    summaryEnabled,
+    authenticated,
+  } = params;
   // 호출하는 쪽이 렌더마다 새 객체를 만들어도 다시 조회하지 않도록 숫자 값으로만 비교한다
   const { lat: pinLat, lng: pinLng } = params.pin;
   const { lat: originLat, lng: originLng } = params.origin;
   const [reload, setReload] = useState(0);
   const [summaryAnswer, setSummaryAnswer] = useState<Answer<AreaSummary> | null>(null);
+  const [openedAnswer, setOpenedAnswer] = useState<Answer<AreaSummary> | null>(null);
   const [storesAnswer, setStoresAnswer] = useState<Answer<{ list: StoreList; stores: Store[] }> | null>(null);
 
   const categoriesKey = categoryIds.join(",");
@@ -78,6 +92,25 @@ export function useMapAreaData(params: MapAreaParams): MapAreaData {
     return () => controller.abort();
     // 로그인 여부는 summaryKey 에 들어 있다. 로그인하면 같은 조건으로 다시 불러 행정동 지표를 받는다
   }, [summaryEnabled, pinLat, pinLng, radiusM, summaryCategoryId, summaryKey]);
+
+  // 개업 수는 지도에서 거른 업종 전체(없으면 9종 전체)를 합산해 받는다. 업종이 1개면 위 요약 응답이 같은 값이다
+  const allKey = allCategoryIds.join(",");
+  const openedIds = categoriesKey === "" ? allKey : categoriesKey;
+  const needsOpenedRequest = categoryIds.length !== 1;
+  const openedKey = JSON.stringify([pinLat, pinLng, radiusM, openedIds, reload]);
+
+  useEffect(() => {
+    if (!summaryEnabled || !needsOpenedRequest || area !== "radius" || openedIds === "") return;
+    const controller = new AbortController();
+    getAreaSummary({ lat: pinLat, lng: pinLng, radius: radiusM, category: openedIds.split(",") }, controller.signal)
+      .then((value) => setOpenedAnswer({ key: openedKey, value, error: null }))
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setOpenedAnswer({ key: openedKey, value: null, error: toErrorKind(error) });
+      });
+    return () => controller.abort();
+  }, [summaryEnabled, needsOpenedRequest, area, pinLat, pinLng, radiusM, openedIds, openedKey]);
+
+  const openedCurrent = openedAnswer?.key === openedKey ? openedAnswer : null;
 
   const summaryCurrent = summaryAnswer?.key === summaryKey ? summaryAnswer : null;
   const summary = summaryCurrent?.value ?? null;
@@ -118,10 +151,9 @@ export function useMapAreaData(params: MapAreaParams): MapAreaData {
 
   const storesCurrent = storesAnswer?.key === storesKey ? storesAnswer : null;
   const list = storesCurrent?.value?.list ?? null;
-  const stats = useMemo(
-    () => (list ? toMapStats(list, { summary, singleCategory: categoryIds.length === 1, area }) : null),
-    [list, summary, categoryIds.length, area],
-  );
+  const openedSummary = needsOpenedRequest ? (openedCurrent?.value ?? null) : summary;
+  const stats = useMemo(() => (list ? toMapStats(list, { openedSummary, area }) : null), [list, openedSummary, area]);
+  const openedLoading = summaryEnabled && (needsOpenedRequest ? openedCurrent === null : summaryCurrent === null);
 
   return {
     loading: enabled && storesCurrent === null,
@@ -132,6 +164,7 @@ export function useMapAreaData(params: MapAreaParams): MapAreaData {
     summary,
     summaryLoading: summaryEnabled && summaryCurrent === null,
     summaryError,
+    openedLoading,
     retry: () => setReload((n) => n + 1),
   };
 }

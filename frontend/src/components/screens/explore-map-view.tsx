@@ -288,6 +288,7 @@ export function ExploreMapView({
     pin: pinLatLng,
     radiusM,
     categoryIds: categories.map((c) => c.id),
+    allCategoryIds: CATEGORIES.map((c) => c.id),
     area,
     summaryCategoryId: summaryCategory.id,
     fallbackDongCode: neighborhood.dongCode,
@@ -456,19 +457,10 @@ export function ExploreMapView({
           </div>
           <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
             <div className="text-sm text-success-700">1년 개업</div>
-            {/* 개업 수는 A07 이 업종 1개씩만 주므로 업종을 1개 골랐을 때만 안다. 폐업(A05)은 업종과 상관없이 나온다 */}
-            {categories.length !== 1 ? (
-              <div
-                title="개업 수는 업종을 1개 골랐을 때만 알 수 있어요"
-                className="mt-0.5 text-xs leading-7 font-bold text-success-700"
-              >
-                업종 1개 선택 시
-              </div>
-            ) : (
-              <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-                {countText(stats?.opened1y, mapData.loading || mapData.summaryLoading)}
-              </div>
-            )}
+            {/* 개업 수는 A07 이 고른 업종 전체(없으면 9종 전체)를 합산해 준다 */}
+            <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
+              {countText(stats?.opened1y, mapData.loading || mapData.openedLoading)}
+            </div>
           </div>
           <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
             <div className="text-sm text-destructive-700">1년 폐업</div>

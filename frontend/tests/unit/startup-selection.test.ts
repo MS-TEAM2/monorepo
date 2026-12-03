@@ -149,12 +149,16 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     expect(markup).toMatch(/반경 \d+(m|km) 기준/);
   });
 
-  it("1년 개업은 업종을 1개 골랐을 때만 숫자를 보이고, 아니면 이유를 알린다 (A07 은 업종 1개씩)", () => {
-    expect(render(false)).toContain("업종 1개 선택 시");
-    expect(render(false, undefined, [CATEGORIES[0] as Category, CATEGORIES[1] as Category])).toContain(
-      "업종 1개 선택 시",
-    );
-    expect(render(false, undefined, [CATEGORIES[0] as Category])).not.toContain("업종 1개 선택 시");
+  it("1년 개업은 업종을 몇 개 골랐든(전체 포함) 합산 숫자를 보이고 '업종 1개 선택 시' 안내는 없다 (A07 합산)", () => {
+    const two = [CATEGORIES[0] as Category, CATEGORIES[1] as Category];
+    for (const markup of [
+      render(false),
+      render(false, undefined, two),
+      render(false, undefined, [CATEGORIES[0] as Category]),
+    ]) {
+      expect(markup).toContain("1년 개업");
+      expect(markup).not.toContain("업종 1개 선택 시");
+    }
   });
 
   it("조건을 고르기 전에는 바탕 지도만 보여 주고 지역·반경·요약을 그리지 않는다", () => {
