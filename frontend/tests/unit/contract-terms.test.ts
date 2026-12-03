@@ -618,6 +618,19 @@ describe("조건 확인 화면", () => {
     expect(start).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
   });
 
+  it("날짜 칸은 가운데 정렬에 좌우 여백이 같다", () => {
+    const inputs = renderForm(createContractFields()).match(/<input[^>]*placeholder="숫자 8자리"[^>]*>/g) ?? [];
+
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      const classes = /class="([^"]*)"/.exec(input)?.[1]?.split(" ") ?? [];
+      expect(classes).toEqual(expect.arrayContaining(["text-center", "px-2"]));
+      expect(classes.filter((name) => /^(text-(left|right)|p[lrx]-|min-\[375px\]:p[lrx]-)/.test(name))).toEqual([
+        "px-2",
+      ]);
+    }
+  });
+
   it("계산한 기간은 제목 옆 배지로 한 번만 보여 준다", () => {
     const html = renderForm(createContractFields());
 

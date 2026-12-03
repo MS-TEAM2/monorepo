@@ -355,7 +355,8 @@ function PeriodField({
                   aria-required
                   className={cn(
                     INPUT_CLASS,
-                    "min-w-0 tabular-nums min-[375px]:px-2",
+                    // 날짜는 길이가 같아 가운데 두고, 좌우 여백을 같게 한다(오른쪽 정렬이면 375px 2열에서 오른쪽이 붙어 보인다)
+                    "min-w-0 px-2 text-center tabular-nums",
                     problem && "border-destructive focus:border-destructive",
                   )}
                 />
