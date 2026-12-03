@@ -306,7 +306,7 @@ const CONTRACT_FLOW: DemoStep[] = [
     path: "/contract",
     target: "contract-terms",
     title: "읽어 온 조건을 확인해요",
-    body: "보증금, 월세, 계약 기간 같은 조건을 정리해서 보여 줘요. 틀린 값은 고치고, 맞는 값은 '이 값 확인함'을 눌러 확인해요. 예시에서는 미리 확인해 뒀어요.",
+    body: "보증금, 월세, 계약 기간 같은 조건을 정리해서 보여 줘요. 원문과 비교해 틀리거나 빈 값만 고치면 돼요.",
     placement: "auto",
     action: "contract-example",
     waitMs: 4000,

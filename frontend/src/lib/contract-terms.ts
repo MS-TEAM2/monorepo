@@ -299,7 +299,7 @@ export function buildTermsRequest(
     return !field || !isConfirmed(field);
   });
   if (missing !== undefined) {
-    return fail("월세와 계약 기간(시작일·종료일)은 값을 채우고 '이 값 확인함'을 체크해 주세요.", missing);
+    return fail("월세와 계약 기간(시작일·종료일)은 값을 채워 주세요.", missing);
   }
   const terms: TermsUpdateRequest["terms"] = [];
   for (const spec of FIELD_SPECS) {
@@ -316,6 +316,18 @@ export function buildTermsRequest(
   const dateOf = (key: string) => fields.find((field) => field.key === key)?.input.trim() ?? "";
   if (dateOf("start") >= dateOf("end")) return fail("계약 종료일은 시작일보다 뒤여야 해요.", "end");
   return { body: { terms, complete: true }, error: null, field: null };
+}
+
+/**
+ * 저장(반영)하기를 눌렀을 때 넘길 조건 (SCRUM-312). 항목마다 체크하지 않고 값이 있는 항목을 모두 확인한 것으로 본다.
+ * A17 이 거절할 값(빈 필수 칸, 틀린 기간 등)이면 넘기지 않고 사유와 고칠 칸을 돌려준다. 화면은 팝업 전에 그 칸으로 데려간다
+ */
+export function termsToSave(
+  fields: readonly ContractField[],
+): { confirmed: ContractField[]; error: null; field: null } | { confirmed: null; error: string; field: string | null } {
+  const confirmed = confirmAllCards(fields);
+  const { error, field } = buildTermsRequest(confirmed);
+  return error === null ? { confirmed, error: null, field: null } : { confirmed: null, error, field };
 }
 
 /**

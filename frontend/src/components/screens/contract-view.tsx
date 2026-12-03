@@ -5,7 +5,6 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
-import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices, TermDiffTable } from "@/components/screens/contract-comparison";
@@ -13,7 +12,7 @@ import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/co
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { ContractRecordList } from "@/components/screens/contract-record-list";
-import { CONTRACT_STAGE_LABELS, ContractTermsForm, termCardElement } from "@/components/screens/contract-terms-form";
+import { CONTRACT_STAGE_LABELS, ContractTermsForm } from "@/components/screens/contract-terms-form";
 import { ContractUpload } from "@/components/screens/contract-upload";
 import { PageIntro } from "@/components/screens/page-intro";
 import { PolicyRow } from "@/components/screens/policy-screen";
@@ -25,7 +24,6 @@ import { exampleFindingCard } from "@/lib/contract-findings";
 import { showsContractRecords } from "@/lib/contract-records";
 import {
   appliedFromFields,
-  buildTermsRequest,
   contractPeriod,
   diagnosisHeadline,
   formatPeriod,
@@ -170,14 +168,10 @@ export function ContractView({
   const baseLoss = useMemo(() => calcLoss(baseParams), [baseParams]);
   const contractLoss = useMemo(() => calcLoss(contractParams), [contractParams]);
 
-  const applyContract = () => {
-    // 예시 계약서도 서버(A17)와 같은 필수 조건·값 검사를 한다
-    const { error, field } = buildTermsRequest(contractFields);
-    if (error) {
-      alertAt(termCardElement(field), error);
-      return;
-    }
-    setAppliedContract(appliedFromFields(contractFields));
+  /** 폼이 서버(A17)와 같은 필수 조건·값 검사를 마친 조건을 넘긴다. 예시는 저장하지 않아 확인 팝업 없이 반영한다 */
+  const applyContract = (confirmed: ContractField[]) => {
+    setContractFields(confirmed);
+    setAppliedContract(appliedFromFields(confirmed));
     goStage("result");
   };
 
