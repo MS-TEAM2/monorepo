@@ -54,7 +54,8 @@ class Settings(BaseSettings):
     population_suspended: bool = False
 
     # 계약서 분석(A15). 동의 문구 버전은 웹의 CONTRACT_CONSENT_VERSION과 맞추고 마지막 값이 현재다.
-    contract_consent_versions: list[str] = ["contract-draft-2026-12"]
+    # 배포 중 옛 화면이 보내는 직전 버전도 함께 받는다. 다음 문구 개정 때 뺀다.
+    contract_consent_versions: list[str] = ["contract-draft-2026-12", "contract-draft-2026-12-04"]
     # 아래 주소가 하나라도 없으면 분석할 수 없어 A15는 아무것도 저장하지 않고 503이다.
     # 인증은 관리 ID(DefaultAzureCredential)로 하므로 키를 넣지 않는다.
     azure_docintel_endpoint: str | None = None
