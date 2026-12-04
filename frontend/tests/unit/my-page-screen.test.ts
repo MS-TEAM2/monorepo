@@ -24,12 +24,13 @@ describe("마이페이지 화면", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("데이터 출처나 한계는 보여 주지 않고 예시 기록에는 표시를 붙인다", () => {
+  it("데이터 출처나 한계는 보여 주지 않고, 목록 제목 옆에는 예시 표시를 붙이지 않는다 (SCRUM-353)", () => {
     const html = markup();
     expect(html).toContain("마이페이지");
     expect(html).not.toContain("분석기록");
     expect(html).not.toContain("MY 리포트");
-    expect(html).toContain("예시 데이터");
+    // 예시 표시는 예시 기록 카드에만 붙는다. 기록을 받기 전(첫 화면)에는 어디에도 없다
+    expect(html).not.toContain("예시 데이터");
     expect(html).not.toContain("데이터 출처");
   });
 });

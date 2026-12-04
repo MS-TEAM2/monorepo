@@ -39,6 +39,9 @@ const SAMPLE_RECORDS = [
   { id: SAMPLE_PROGRESS_IDS.alreadyFailed, created_at: "2026-11-28T00:00:00Z", expires_at: "2026-12-28T00:00:00Z" },
 ] as const;
 
+/** 목록(A32)에 처음부터 들어 있는 예시 계약. 화면은 이 기록에만 `예시 데이터` 를 붙인다 (SCRUM-353) */
+export const SAMPLE_CONTRACT_LIST_IDS: readonly string[] = SAMPLE_RECORDS.map(({ id }) => id);
+
 type ContractTerm = components["schemas"]["ContractTerm"];
 
 /** 예시 계약서의 추출값(API 단위). 신뢰도가 낮은 관리비·원상복구는 서버처럼 null 이다 */

@@ -28,7 +28,6 @@ import { MascotSpinner } from "@/components/mascot";
 import { bulkDeleteContracts, listContracts, type ContractListItem } from "@/lib/api/contracts";
 import { bulkDeleteDiagnoses, listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
-import { usesMock } from "@/lib/api/mock";
 import { contractRecordHref } from "@/lib/contract-records";
 import { PRIVACY_NOTES } from "@/lib/data-status";
 import { resetCoach } from "@/lib/coach-marks";
@@ -45,6 +44,7 @@ import {
 } from "@/lib/record-pages";
 import { isSelectionFull } from "@/lib/record-selection";
 import { reportHref } from "@/lib/routes";
+import { isSampleRecord } from "@/lib/sample-records";
 import { cn } from "@/lib/utils";
 
 const CONTRACT_STATUS: Record<ContractListItem["status"], { label: string; tone: string }> = {
@@ -64,7 +64,6 @@ function ReportSection({
   title,
   count,
   moreHref,
-  sample = false,
   action,
   children,
 }: {
@@ -75,8 +74,6 @@ function ReportSection({
   count: string | null;
   /** 최신 몇 개만 보여 줄 때 전체 보기 페이지 주소 (SCRUM-248) */
   moreHref?: string;
-  /** 이 목록이 예시 응답이면 제목 옆에 표시를 붙인다 */
-  sample?: boolean;
   /** 제목 줄 오른쪽 동작(전체 보기의 `선택`). moreHref 와 함께 쓰지 않는다 */
   action?: ReactNode;
   children: ReactNode;
@@ -88,7 +85,6 @@ function ReportSection({
         <h2 id={id} className="text-lg font-extrabold text-foreground">
           {title}
         </h2>
-        {sample && <SampleDataBadge />}
         {count !== null && (
           <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-ink-600 tabular-nums">
             {count}
@@ -219,8 +215,11 @@ function DiagnosisList({
             select={recordSelect(select, item.id)}
           >
             <div className="flex items-start justify-between gap-2">
-              <p className="font-bold text-foreground">
-                {item.dong_name} · {categoryLabel(item.category_id)}
+              <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-bold text-foreground">
+                <span>
+                  {item.dong_name} · {categoryLabel(item.category_id)}
+                </span>
+                {isSampleRecord("diagnosis", item.id) && <SampleDataBadge />}
               </p>
               {!select && (
                 <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
@@ -259,9 +258,12 @@ function ContractList({
             >
               {/* 진단 항목과 같은 글자 크기: 제목(굵게) → 보조(작게) → 날짜(더 작게) */}
               <div className="flex items-start justify-between gap-2">
-                <p className="font-bold text-foreground">
-                  임대차 계약서
-                  {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
+                <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-bold text-foreground">
+                  <span>
+                    임대차 계약서
+                    {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
+                  </span>
+                  {isSampleRecord("contract", item.id) && <SampleDataBadge />}
                 </p>
                 {!select && (
                   <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
@@ -357,10 +359,6 @@ export function LoadMoreButton({
   );
 }
 
-/** 목록 API가 예시 응답을 쓰는지. 예시 모드에서는 A10·A32 예시 응답이 보여서 표시를 붙인다 */
-const DIAGNOSIS_LIST_SAMPLE = usesMock("/api/v1/diagnoses");
-const CONTRACT_LIST_SAMPLE = usesMock("/api/v1/contracts");
-
 /** 마이페이지와 전체 보기 페이지가 함께 쓰는 동작. 기록을 누르면 서버 기록을 다시 연다 (SCRUM-249) */
 function useRecordActions() {
   const { navigate, openLogin } = useRequireLogin();
@@ -439,7 +437,6 @@ export function MyReportScreen() {
             id="my-diagnoses"
             icon={<Calculator className="size-5" aria-hidden="true" />}
             title="창업 진단"
-            sample={DIAGNOSIS_LIST_SAMPLE}
             count={recordCountLabel(diagnosisRecords)}
             moreHref={moreDiagnoses ? MY_REPORT_PATHS.diagnoses : undefined}
           >
@@ -460,7 +457,6 @@ export function MyReportScreen() {
             id="my-contracts"
             icon={<FileText className="size-5" aria-hidden="true" />}
             title="계약서 검토"
-            sample={CONTRACT_LIST_SAMPLE}
             count={recordCountLabel(contractRecords)}
             moreHref={moreContracts ? MY_REPORT_PATHS.contracts : undefined}
           >
@@ -614,7 +610,6 @@ function AllDiagnoses() {
     <AllRecordsShell
       icon={<Calculator className="size-5" aria-hidden="true" />}
       title="창업 진단 전체"
-      sample={DIAGNOSIS_LIST_SAMPLE}
       count={recordCountLabel(records)}
       action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
@@ -647,7 +642,6 @@ function AllContracts() {
     <AllRecordsShell
       icon={<FileText className="size-5" aria-hidden="true" />}
       title="계약서 검토 전체"
-      sample={CONTRACT_LIST_SAMPLE}
       count={recordCountLabel(records)}
       action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
@@ -677,14 +671,12 @@ function AllRecordsShell({
   icon,
   title,
   count,
-  sample,
   action,
   children,
 }: {
   icon: ReactNode;
   title: string;
   count: string | null;
-  sample: boolean;
   action?: ReactNode;
   children: ReactNode;
 }) {
@@ -698,7 +690,7 @@ function AllRecordsShell({
           <ChevronLeft className="size-4" aria-hidden="true" />
           마이페이지
         </Link>
-        <ReportSection id="my-all" icon={icon} title={title} count={count} sample={sample} action={action}>
+        <ReportSection id="my-all" icon={icon} title={title} count={count} action={action}>
           {children}
         </ReportSection>
       </div>
