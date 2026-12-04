@@ -630,6 +630,22 @@ describe("A16·A17 호출과 예시 응답", () => {
   });
 });
 
+describe("계약 조건 더하기 버튼", () => {
+  it("보증금은 +100만원·+500만원·+1000만원에 +1억원 버튼을 더 둔다", () => {
+    const html = renderForm(createContractFields());
+    const group = html.match(/<div[^>]*aria-label="보증금 더하기"[^>]*>.*?<\/div>/)?.[0] ?? "";
+    expect(group).not.toBe("");
+    for (const label of ["+100만원", "+500만원", "+1000만원", "+1억원"]) expect(group).toContain(`>${label}</button>`);
+  });
+
+  it("중도해지 위약금은 월세처럼 +1만원·+10만원·+50만원·+100만원 버튼을 둔다", () => {
+    const html = renderForm(createContractFields());
+    const group = html.match(/<div[^>]*aria-label="중도해지 위약금 더하기"[^>]*>.*?<\/div>/)?.[0] ?? "";
+    expect(group).not.toBe("");
+    for (const label of ["+1만원", "+10만원", "+50만원", "+100만원"]) expect(group).toContain(`>${label}</button>`);
+  });
+});
+
 describe("선택 칩의 모름 (SCRUM-326)", () => {
   it("월세 부가세와 중도해지 칩 3묶음은 같은 너비 3칸의 radiogroup 이고 다시 눌러 해제하는 토글이 없다", () => {
     const html = renderForm(createContractFields());
