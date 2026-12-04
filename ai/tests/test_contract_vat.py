@@ -188,7 +188,9 @@ def test_same_line_llm_r04_is_merged_keeping_both_texts():
 
 
 def test_other_rules_and_lines_are_not_merged():
-    masked = contract(RENT, "관리비는 임대인이 청구하는 금액으로 한다.")
+    masked = contract(
+        RENT[:-1] + "고, 임대인이 올릴 수 있다.", "관리비는 임대인이 청구하는 금액으로 한다."
+    )
     found = analyze(masked, llm_item("R03", 1), llm_item("R04", 2))
     assert [(f.rule_id, f.line_no) for f in found] == [("R03", 1), ("R04", 1), ("R04", 2)]
     assert found[2].reason == risk.RULES["R04"].reason

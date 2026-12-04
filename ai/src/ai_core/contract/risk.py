@@ -23,6 +23,7 @@ LLM 이 쓴 설명을 보여 주지 않으므로 위법이라고 단정하는 �
 import json
 import logging
 import math
+import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -183,6 +184,53 @@ RULES: dict[str, Rule] = {
 }
 assert tuple(RULES) == RULE_IDS
 
+# 규칙마다 그 주제를 말하는 단서 (SCRUM-371). LLM 이 고른 줄(이어 붙인 문장)에 단서가 하나도 없으면
+# 줄 번호를 잘못 댄 것이다. 규칙 문구를 엉뚱한 줄에 붙이지 않으려고 버린다. 재현율을 지키려고 단서는
+# 넓게 잡았다. 단서가 있다고 위험이라는 뜻은 아니며, 위험 판단은 LLM 과 `is_exempt` 가 한다.
+RULE_CLUES: dict[str, re.Pattern[str]] = {
+    "R01": re.compile(r"해지|해약|해제|위약|중도|잔여|남은|조기|귀속|몰취"),
+    "R02": re.compile(
+        r"원상|복구|철거|회복|제거|철수|이전\s*상태|신축|입점\s*(?:당시|전)|인도\s*받을"
+    ),
+    "R03": re.compile(
+        r"인상|증액|상향|올[리려렸릴린]|오를|할증|가산|물가|슬라이딩|"
+        r"(?:차임|임대료|월세)[^.。]{0,30}\d\s*(?:%|퍼센트)|"
+        r"(?:차임|임대료|월세)[^.。]{0,30}(?:조정|변경|정한다|정하는|정하여|결정|협의|바에\s*따)"
+    ),
+    "R04": re.compile(
+        r"관리비|공과금|관리\s*비용|운영비|공용\s*(?:부분|관리|비)|청소\s*비|"
+        r"전기\s*(?:료|요금|세)|수도\s*(?:료|요금)|전기\s*[·,]\s*수도"
+    ),
+    "R05": re.compile(r"권리금|신규\s*임차인|임차인\s*주선|주선|영업\s*양도|양수"),
+    "R06": re.compile(
+        r"갱신|연장|재계약|연임|만료|명도|퇴거|비워|나가야|10\s*년|십\s*년|"
+        r"끝나면|종료되면|기간\s*(?:이|은)?\s*(?:끝|종료)(?:나면|되면|난\s*후|된\s*후)"
+    ),
+    "R07": re.compile(
+        r"(?<!장기)수선(?!충당)|수리|(?<!중개)보수|하자|누수|파손|교체|고장|설비|배관|"
+        r"유지\s*[·・,]?\s*(?:보수|수선|관리)|노후"
+    ),
+    "R08": re.compile(
+        r"업종|업태|메뉴|간판|환기|덕트|가스|인허가|허가|영업\s*신고|위생|설치|제한|금지"
+    ),
+}
+assert tuple(RULE_CLUES) == RULE_IDS
+# 줄바꿈으로 갈라진 문단을 이을 때 앞뒤로 갈 줄 수의 상한
+MAX_PARAGRAPH_LINES = 8
+# 줄바꿈으로 끊긴 줄은 한 줄을 거의 채운다. 이보다 짧은 앞 줄(표제·조건 줄)에는 잇지 않는다
+MIN_WRAPPED_CHARS = 30
+# 새 항목의 시작: "1.", "(1)", "①", "제5조", "※", "-", "[특약사항]"
+_ITEM_START = re.compile(
+    r"^\s*(?:\d{1,2}\s*[.)]|\(\d{1,2}\)|[①-⑳]|제\s*\d+\s*조|[※\-·•○●▶▷■□]|\[[^\]]{2,20}\])"
+)
+# 문단을 항·문장으로 가른다: 문장 끝 뒤, "(1)" 앞
+_SEGMENT_SPLIT = re.compile(r"(?<=[다요음임함됨][.。])\s+|\s+(?=\(\d{1,2}\)\s)")
+# "제8조(계약의 종료와 권리금회수기회 보호)" 같은 제목만 있는 조각. 판단할 문장이 아니다
+_HEADING_ONLY = re.compile(r"^\s*제\s*\d+\s*조(?:\s*의\s*\d+)?\s*\([^)]*\)\s*$")
+# 앞 문장의 예외를 정하는 문장: "다만 …", "단, …"
+_EXCEPTION_START = re.compile(r"^\s*(?:다만|단\s*[,，]|단\s|그러나)")
+_SENTENCE_END = re.compile(r"(?:다|요|음|임|함|됨)\s*[.。)]*\s*$|[.。]\s*[)”\"']*\s*$")
+
 # 코드가 찾은 부가세 불명 R04 의 문구. 중요도는 R04 를 따른다
 VAT_REASON = "부가세에 따라 실제로 내는 금액이 달라질 수 있습니다."
 VAT_CHECK_POINTS = ("해당 금액의 부가세 포함 여부", "부가세가 별도라면 실제로 내는 금액")
@@ -238,14 +286,16 @@ async def analyze_risks(contract: MaskedContract, llm: LlmClient) -> list[Findin
         for page in contract.pages
         for number, text in enumerate(page.lines, start=1)
     }
-    found: dict[tuple[str, int, int], Finding] = {}
+    by_sentence: dict[tuple[str, int, str], Finding] = {}
     for item in items:
         finding = _finding(item, lines)
         if finding is None:
             continue
-        key = (finding.rule_id, finding.page_no, finding.line_no)
-        if key not in found or found[key].confidence < finding.confidence:
-            found[key] = finding
+        # 한 문장이 여러 줄이면 LLM 이 줄마다 고를 수 있다. 같은 규칙·같은 근거 문장은 하나만 남긴다
+        key = (finding.rule_id, finding.page_no, finding.evidence_text)
+        if key not in by_sentence or by_sentence[key].confidence < finding.confidence:
+            by_sentence[key] = finding
+    found = {(f.rule_id, f.page_no, f.line_no): f for f in by_sentence.values()}
     dropped = len(items) - len(found)
     # 월세와 관리비가 같은 줄이면 하나다. LLM 의 R04 가 같은 줄에 있으면 두 문구를 모두 남긴다
     for page, line in sorted(set(unclear_vat_positions(lines).values())):
@@ -305,12 +355,21 @@ def _finding(item: Any, lines: dict[tuple[int, int], str]) -> Finding | None:
         or not MIN_CONFIDENCE <= confidence <= 1
     ):
         return None
-    if is_exempt(rule.rule_id, lines[(page, line)]):
-        return None  # 규칙이 찾는 위험의 반대를 분명히 적은 줄 (SCRUM-268)
+    clue = RULE_CLUES[rule.rule_id]
+    # 고른 줄의 문장 가운데 규칙의 주제를 말하고 반대를 적지 않은 것만 근거로 쓴다. 없으면 줄 번호를
+    # 잘못 댔거나 위험의 반대를 적은 문장이다 (SCRUM-268, SCRUM-371)
+    kept = [
+        segment
+        for segment, with_exception in _segments(lines, (page, line))
+        if clue.search(segment) and not is_exempt(rule.rule_id, with_exception)
+    ]
+    if not kept:
+        return None
+    sentence = " ".join(kept)
     return Finding(
         rule_id=rule.rule_id,
         severity=rule.severity,
-        evidence_text=lines[(page, line)],
+        evidence_text=sentence,
         page_no=page,
         line_no=line,
         reason=rule.reason,
@@ -318,3 +377,66 @@ def _finding(item: Any, lines: dict[tuple[int, int], str]) -> Finding | None:
         question=rule.question,
         confidence=float(confidence),
     )
+
+
+def _paragraph(lines: dict[tuple[int, int], str], at: tuple[int, int]) -> tuple[int, int]:
+    """고른 줄이 속한 문단의 첫 줄과 끝 줄 번호. 줄바꿈으로 끊긴 줄을 같은 쪽 안에서 잇는다.
+
+    새 항목("1.", "(1)", "제5조")이 시작하거나 앞 줄이 문장으로 끝나거나 앞 줄이 짧으면
+    (표제·조건 줄) 문단이 끊긴다. 줄바꿈으로 끊긴 줄은 한 줄을 거의 채운다.
+    """
+    page, number = at
+
+    def wrapped(upper: str, lower: str) -> bool:
+        return (
+            bool(lower.strip())
+            and _ITEM_START.match(lower) is None
+            and _SENTENCE_END.search(upper.strip()) is None
+            and len(upper.strip()) >= MIN_WRAPPED_CHARS
+        )
+
+    first = last = number
+    while number - first < MAX_PARAGRAPH_LINES and (page, first - 1) in lines:
+        if not wrapped(lines[(page, first - 1)], lines[(page, first)]):
+            break
+        first -= 1
+    while last - number < MAX_PARAGRAPH_LINES and (page, last + 1) in lines:
+        if not wrapped(lines[(page, last)], lines[(page, last + 1)]):
+            break
+        last += 1
+    return first, last
+
+
+def _segments(lines: dict[tuple[int, int], str], at: tuple[int, int]) -> list[tuple[str, str]]:
+    """고른 줄과 겹치는 항·문장과, 뒤따르는 예외 문장("다만 …")까지 이은 글. 쌍으로 돌려준다.
+
+    줄바꿈으로 갈라진 문장은 앞뒤 줄을 이어 붙인 글이다. 제목만 있는 조각은 뺀다.
+    """
+    page, number = at
+    first, last = _paragraph(lines, at)
+    text, start, end = "", 0, 0
+    for n in range(first, last + 1):
+        piece = lines[(page, n)].strip()
+        if n == number:
+            start = len(text) + (1 if text else 0)
+            end = start + len(piece)
+        text = f"{text} {piece}" if text else piece
+    spans, cursor = [], 0
+    for match in [*_SEGMENT_SPLIT.finditer(text), None]:
+        stop = match.start() if match else len(text)
+        if text[cursor:stop].strip():
+            spans.append((cursor, stop))
+        cursor = match.end() if match else len(text)
+    chosen = []
+    for index, (a, b) in enumerate(spans):
+        segment = text[a:b].strip()
+        if not (a < end and b > start) or _HEADING_ONLY.match(segment):
+            continue
+        following = (
+            text[spans[index + 1][0] : spans[index + 1][1]] if index + 1 < len(spans) else ""
+        )
+        exception = (
+            f"{segment} {following.strip()}" if _EXCEPTION_START.match(following) else segment
+        )
+        chosen.append((segment, exception))
+    return chosen

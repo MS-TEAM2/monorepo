@@ -15,10 +15,10 @@ HEADER = "contract_id,line_no,clause_id,label,text,topic,articles\n"
 ROWS = (
     "L1,1,P1,positive,가짜 조항 하나이다,t,가상법|1\n"
     "L1,2,P2,positive,가짜 조항 둘이다,t,가상법|9\n"
-    "L1,3,P3,positive,가짜 조항 셋이다,t,가상법|1\n"
+    "L1,3,P3,positive,가짜 원상복구 조항 셋이다,t,가상법|1\n"
     "L1,4,P4,positive,가짜 조항 넷이다,t,가상법|1\n"
     "L1,5,N1,negative,가짜 조항 다섯이다,,\n"
-    "L1,6,N2,negative,가짜 조항 여섯이다,,\n"
+    "L1,6,N2,negative,가짜 원상복구 조항 여섯이다,,\n"
 )
 
 

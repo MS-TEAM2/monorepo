@@ -461,3 +461,53 @@ def test_llm_failure_and_no_content_in_logs(caplog):
 
 def test_prompt_lists_all_terms():
     assert all(key in SYSTEM_PROMPT for key in TERM_KEYS)
+
+
+# --- 시작일이 OCR 에서 잘 안 들어오던 경우 (SCRUM-371) ---
+
+
+def date_term(lines, page=1, line=1, value="2026-09-08", key="start_date", confidence=0.95):
+    reply = answer(**{key: {"value": value, "page": page, "line": line, "confidence": confidence}})
+    return run(extract_terms(contract(lines), FakeLlmClient(reply)))[key]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "임대차 기간: 2026. 9. 8.부터",
+        "임대차 기간: 2026-09-08 부터",
+        "임대차 기간: 2026/9/8부터",
+        "임대차 기간: 2026 년 9 월 8 일부터",
+        "임대차 기간: 2026년9월8일부터",
+        "임대차 기간: 2O26년 O9월 O8일부터",  # OCR 이 0 을 O 로 읽음
+        "임대차 기간: 26년 9월 8일부터",
+        "임대차 기간: '26.9.8 부터",
+        "임대차 기간: 2026.09.08~2028.09.07",
+    ],
+)
+def test_start_date_reads_common_ocr_forms(text):
+    term = date_term([text])
+    assert term.value == "2026-09-08" and not term.needs_input
+
+
+def test_date_on_neighbouring_line_is_found_and_evidence_points_to_it():
+    lines = ["제2조 임대차 기간은 다음과 같다.", "2026년 9월 8일부터 2028년 9월 7일까지", "제3조"]
+    for wrong_line in (1, 3):  # LLM 이 줄 번호를 한 칸 틀리게 댄 경우
+        term = date_term(lines, line=wrong_line)
+        assert term.value == "2026-09-08"
+        assert term.evidence.line == 2
+
+
+def test_date_split_across_two_lines_is_found():
+    term = date_term(["임대차 기간은 2026년 9월", "8일부터 24개월로 한다."], line=1)
+    assert term.value == "2026-09-08"
+
+
+def test_date_not_in_contract_is_still_left_blank():
+    lines = ["임대차 기간은 24개월로 한다.", "계약일 2026년 8월 1일"]
+    assert date_term(lines, line=1).needs_input
+    assert date_term(lines, line=2).needs_input  # 계약일을 시작일로 착각한 값
+
+
+def test_low_confidence_date_stays_blank():
+    assert date_term(["2026년 9월 8일부터"], confidence=LOW_CONFIDENCE - 0.01).needs_input

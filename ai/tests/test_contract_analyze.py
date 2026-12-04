@@ -249,7 +249,10 @@ def law_services(llm_client, searcher=None):
 
 
 def law_llm(*lines):
-    items = [{"page": 1, "line": line, "type": "unclear_scope", "laws": ["A1"]} for line in lines]
+    items = [
+        {"page": 1, "line": line, "type": "unclear_scope", "laws": ["A1"], "phrase": "예고 없이"}
+        for line in lines
+    ]
     return FakeLlmClient(lambda system, user: json.dumps({"items": items}))
 
 
