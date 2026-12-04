@@ -12,6 +12,7 @@ import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
+import { DiagnosisReportEmpty } from "@/components/screens/diagnosis-report-empty";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
 import { EntryModal, type StepId } from "@/components/screens/entry-modal";
@@ -582,7 +583,7 @@ export function DiagnosisReportScreen() {
   const go = useGoScreen();
   const { navigate, openLogin } = useRequireLogin();
   const s = useStartup();
-  const { report, prepareReport, openDiagnosisById, matchedDiagnosisId, buildCostParams, sliderRentMan } = s;
+  const { report, openDiagnosisById, matchedDiagnosisId, buildCostParams, sliderRentMan } = s;
   const search = useSyncExternalStore(
     noSubscribe,
     () => window.location.search,
@@ -610,13 +611,6 @@ export function DiagnosisReportScreen() {
     return () => controller.abort();
   }, [idToOpen, openAttempt]);
 
-  // 진단하기를 거치지 않고 열었으면 손익만 계산해 둔다. 생존은 진단하기 전 상태로 보여 준다.
-  // 주소에 진단 ID 가 있으면 그 진단을 연다. 새로고침 직후에는 search 가 아직 비어 있어 주소를 직접 읽는다
-  useEffect(() => {
-    if (report || parseReportQuery(new URLSearchParams(window.location.search))) return;
-    prepareReport();
-  }, [report, prepareReport, requestedId]);
-
   // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 응답의 값이다
   const rentSimulation = useRentSimulation(s.diagnosisId);
 
@@ -636,6 +630,16 @@ export function DiagnosisReportScreen() {
           onLogin={() => openLogin()}
           onDiagnose={() => go("diagnose")}
         />
+      </PageShell>
+    );
+  }
+
+  // 진단하지 않고 열었으면(새로고침·주소 직접 입력) 기본 위치의 0만원 손익을 보여 주지 않고 지도에서 시작하게 한다 (SCRUM-361).
+  // 진단하거나 보관한 진단을 열면 diagnosedForm 이 채워진다
+  if (!report || s.diagnosedForm === null) {
+    return (
+      <PageShell>
+        <DiagnosisReportEmpty onPickOnMap={() => go("map")} />
       </PageShell>
     );
   }
