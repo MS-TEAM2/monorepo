@@ -15,6 +15,7 @@ from app.config import settings
 from app.data_status.models import IngestRun
 from app.diagnoses.calculations import round_half_away
 from app.errors import AppError
+from app.explore.calculations import distance_meters, walk_minutes
 from app.explore.models import (
     Category,
     CategoryMapping,
@@ -26,6 +27,7 @@ from app.explore.models import (
     RegionStoreStat,
     StatRegion,
     Store,
+    SubwayStation,
 )
 from app.explore.schemas import (
     AreaRegion,
@@ -36,6 +38,8 @@ from app.explore.schemas import (
     CategoryListResponse,
     CountValue,
     DongStats,
+    NearestStation,
+    NearestStationResponse,
     RadiusStats,
     RegionBoundaryResponse,
     RegionResolveResponse,
@@ -816,4 +820,60 @@ async def get_area_summary(
         dong_stats=stats,
         missing=["dong_stats"] if stats is None else missing_dong_fields(stats),
         locked=[],
+    )
+
+
+# A42. 이 거리 밖이면 역을 보여 주지 않는다(2026-12-04 PM 합의, SCRUM-364).
+NEAREST_STATION_MAX_M = 1000
+# 원천이 노선마다 한 행이라 같은 이름으로 이 안에 있는 행을 한 역(환승역)으로 본다.
+TRANSFER_RADIUS_M = 500
+
+
+async def nearest_station(db: AsyncSession, lat: float, lng: float) -> NearestStationResponse:
+    """A42. 기준 좌표와 가장 가까운 지하철역. 1,000m 안에 없거나 역 자료가 없으면 `station: null`.
+
+    원천은 노선마다 한 행이라, 가장 가까운 행과 이름이 같고 500m 안에 있는 행의 노선을 모아
+    환승역을 한 역으로 보여 준다. 역은 서울 전체에 수백 개뿐이라 geography 거리로 바로 고른다.
+    """
+    if await find_region(db, lat, lng) is None:
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+
+    center = cast(_point(lat, lng), Geography())
+    location = cast(SubwayStation.location, Geography())
+    distance = func.ST_Distance(location, center)
+    try:
+        nearest = (
+            await db.execute(
+                select(SubwayStation.name, SubwayStation.location, distance.label("distance"))
+                .where(func.ST_DWithin(location, center, NEAREST_STATION_MAX_M))
+                .order_by(distance, SubwayStation.station_id)
+                .limit(1)
+            )
+        ).first()
+        if nearest is None:
+            return NearestStationResponse(station=None)
+        lines = (
+            await db.scalars(
+                select(SubwayStation.line)
+                .where(
+                    SubwayStation.name == nearest.name,
+                    func.ST_DWithin(
+                        location, cast(nearest.location, Geography()), TRANSFER_RADIUS_M
+                    ),
+                )
+                .distinct()
+                .order_by(SubwayStation.line)
+            )
+        ).all()
+    except SQLAlchemyError:
+        raise _database_error() from None
+
+    meters = distance_meters(nearest.distance)
+    return NearestStationResponse(
+        station=NearestStation(
+            name=nearest.name,
+            lines=sorted(lines),  # DB 정렬 규칙(collation)과 상관없이 같은 순서로 준다
+            distance_m=meters,
+            walk_minutes=walk_minutes(meters),
+        )
     )

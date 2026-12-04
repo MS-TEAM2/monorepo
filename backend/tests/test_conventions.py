@@ -44,6 +44,7 @@ PUBLIC_ROUTES = {
     ("GET", "/regions/resolve"),
     ("GET", "/regions/{dong_code}/boundary"),
     ("GET", "/stores"),
+    ("GET", "/stations/nearest"),
     ("GET", "/areas/summary"),
     ("GET", "/data-status"),
     ("GET", "/food-safe/summary"),

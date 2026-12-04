@@ -132,6 +132,28 @@ class StoreListResponse(BaseModel):
     )
 
 
+class NearestStation(BaseModel):
+    name: str = Field(
+        description="원천 역명 그대로. 화면은 `역`으로 끝나지 않으면 붙여 보여 준다",
+        examples=["시청"],
+    )
+    lines: list[str] = Field(
+        description="같은 이름으로 500m 안에 있는 원천 행의 노선(환승역). 정렬한 값",
+        examples=[["1호선", "2호선"]],
+    )
+    distance_m: int = Field(description="역 좌표까지의 직선거리(m, 반올림)", examples=[230])
+    walk_minutes: int = Field(
+        description="ceil(distance_m ÷ 67), 최소 1. 분당 67m로 본 추정치이고 길 찾기 결과가 아니다",
+        examples=[4],
+    )
+
+
+class NearestStationResponse(BaseModel):
+    station: NearestStation | None = Field(
+        description="1,000m 안에 역이 없거나 역 자료가 없으면 null"
+    )
+
+
 class AreaRegion(BaseModel):
     dong_code: str = Field(examples=["11110515"])
     dong_name: str = Field(examples=["청운효자동"])

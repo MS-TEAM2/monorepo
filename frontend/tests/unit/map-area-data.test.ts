@@ -54,6 +54,16 @@ describe("A05 매장 → 지도 매장 (SCRUM-294)", () => {
     expect(store).toMatchObject(latLngToMapPoint({ lat: ORIGIN.lat + 0.0005, lng: ORIGIN.lng + 0.0005 }, ORIGIN));
   });
 
+  it("영업 매장은 가까운 지하철역(A42)을 찾도록 실제 좌표를 함께 가져간다", () => {
+    expect(toMapStore(item(), ORIGIN, "2026-11-22")).toMatchObject({
+      lat: ORIGIN.lat + 0.0005,
+      lng: ORIGIN.lng + 0.0005,
+    });
+    // 폐업 매장은 역 줄을 두지 않으므로 좌표를 따로 들고 가지 않는다
+    const closed = toMapStore(item({ status: "closed", closed_on: "2026-08-20" }), ORIGIN, "2026-11-22");
+    expect(closed).not.toHaveProperty("lat");
+  });
+
   it("상호나 인허가 연도가 없으면 지어내지 않고 비워 둔다", () => {
     const store = toMapStore(item({ name: null, licensed_year: null }), ORIGIN, "2026-11-22");
     expect(store).toMatchObject({ name: "이름 없음", licenseYear: null, openedWithin1y: false });

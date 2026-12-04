@@ -209,3 +209,16 @@ Index(
     RegionSale.category_id,
     desc(RegionSale.quarter),
 )
+
+
+class SubwayStation(Base):
+    """지하철역 좌표(A42). 원천 역사마스터는 노선마다 한 행이라 환승역은 여러 행이다."""
+
+    __tablename__ = "subway_stations"
+    __table_args__ = (Index("ix_subway_stations_location", "location", postgresql_using="gist"),)
+
+    station_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    line: Mapped[str] = mapped_column(Text)
+    location: Mapped[Any] = mapped_column(Geometry("Point"))
+    ingest_run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ingest_runs.id"))

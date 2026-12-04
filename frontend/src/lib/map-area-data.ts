@@ -39,6 +39,8 @@ export function toMapStore(item: StoreItem, origin: LatLng, baseDate: string | n
     licenseYear: item.licensed_year,
     openedWithin1y: item.licensed_year !== null && baseYear !== null && item.licensed_year >= baseYear,
     ...point,
+    lat: item.lat,
+    lng: item.lng,
   };
 }
 

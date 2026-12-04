@@ -69,6 +69,9 @@ export type Store =
       openedWithin1y: boolean;
       x: number;
       y: number;
+      /** 실제 좌표(WGS84). API(A05)로 받은 매장만 있다. 가까운 지하철역(A42)을 찾을 때 쓴다 */
+      lat?: number;
+      lng?: number;
     }
   /**
    * 최근 1년 안에 폐업한 매장. 상호는 서버(A05)가 한 글자를 가려서 주므로 받은 그대로 보여 준다.
