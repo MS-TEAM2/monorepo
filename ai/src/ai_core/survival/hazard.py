@@ -78,9 +78,13 @@ DEV_REPORT = "hazard_dev_report.json"
 FINAL_REPORT = "hazard_final_report.json"
 SERVICE_METHOD = "logistic"
 TEST_USE = (
-    "2025년 시험 데이터 네 번째 사용(11-30 SCRUM-119, 12-02 SCRUM-278, "
-    "12-03 SCRUM-279 yearwise_10m_12, 12-03 SCRUM-279 yearwise_10m_12_gu)"
+    "2025년 시험 데이터 다섯 번째 사용(11-30 SCRUM-119, 12-02 SCRUM-278, "
+    "12-03 SCRUM-279 yearwise_10m_12, 12-03 SCRUM-279 yearwise_10m_12_gu, "
+    "12-04 SCRUM-279 몰 팝업 자리 제외 라벨로 같은 후보 재학습)"
 )
+# 라벨 규칙 표시. p2 = 확정 팝업에 몰 팝업 자리를 더한 라벨(2026-12-04).
+# 같은 원천 날짜로 다시 학습해도 운영 `model_versions`의 이름이 겹치지 않게 한다.
+LABEL_RULE = "p2"
 
 # 2026-12-03 보강 시험에서 36개월 자치구 보정 미달을 본 뒤 사용자 지시로 추가·고정한 후보
 SELECTED = "yearwise_10m_12_gu"
@@ -545,7 +549,8 @@ def fit_model(
     py = person_years(rows)
     return HazardSurvivalModel(
         version=version
-        or f"hazard-{_key(HISTORY)}{'-gu' if REGION else ''}-{baseline.data_as_of:%Y%m%d}",
+        or f"hazard-{_key(HISTORY)}{'-gu' if REGION else ''}-{LABEL_RULE}"
+        f"-{baseline.data_as_of:%Y%m%d}",
         baseline=baseline,
         history_spec=HISTORY,
         columns=columns,
