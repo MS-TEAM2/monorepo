@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { CONTRACT_ACTION_CLASS, ContractAction, ContractNotice } from "@/components/screens/contract-frame";
 import { useContractRecords } from "@/components/screens/use-contract-records";
+import { MascotLoader, MascotSpinner } from "@/components/mascot";
 import { listContracts, type ContractListItem } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
@@ -79,11 +80,7 @@ export function ContractRecordListView({
         </ul>
       )}
 
-      {loading && (
-        <p role="status" className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
-          계약 기록을 불러오는 중이에요…
-        </p>
-      )}
+      {loading && <MascotLoader size="md" motion="wave" message="계약 기록을 불러오는 중이에요…" className="py-6" />}
       {!loading && !failure && items.length === 0 && (
         <p className="rounded-2xl border border-dashed border-line-strong bg-secondary p-4 text-center text-sm text-ink-500">
           아직 검토한 계약서가 없어요.
@@ -164,7 +161,8 @@ export function ProcessingContractView({ lookup, onRetry }: { lookup: Lookup; on
   return (
     <ContractNotice title="이미 분석 중인 계약서가 있어요" description="분석이 끝난 뒤 다시 올려 주세요.">
       {lookup.kind === "loading" && (
-        <p role="status" className="text-sm text-ink-500">
+        <p role="status" className="flex items-center gap-1.5 text-sm text-ink-500">
+          <MascotSpinner motion="tilt" />
           분석 중인 계약서를 찾는 중이에요…
         </p>
       )}

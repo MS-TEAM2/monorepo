@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { MascotLoader, MascotSpinner } from "@/components/mascot";
 import { ERROR_COPY, toErrorKind } from "@/lib/api/errors";
 import { isAuthMockMode } from "@/lib/api/mock";
 import { agreeTerms, fetchTermsAgreed, isTermsOutdated, withdraw } from "@/lib/api/users";
@@ -80,9 +81,13 @@ export function ConsentGate({ children }: { children: ReactNode }) {
     <>
       {view.holdProtected ? (
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 py-16">
-          <p role="status" className="text-muted-foreground">
-            {status === "needed" ? "약관에 동의하면 이어서 볼 수 있어요." : "약관 동의 여부를 확인하는 중이에요…"}
-          </p>
+          {status === "needed" ? (
+            <p role="status" className="text-muted-foreground">
+              약관에 동의하면 이어서 볼 수 있어요.
+            </p>
+          ) : (
+            <MascotLoader message="약관 동의 여부를 확인하는 중이에요…" />
+          )}
         </main>
       ) : (
         children
@@ -276,7 +281,14 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
             className={cn("w-full", !all && "bg-muted text-ink-400 hover:bg-muted")}
             onClick={() => void agree()}
           >
-            {busy === "agree" ? "저장하는 중…" : "동의하고 시작하기"}
+            {busy === "agree" ? (
+              <>
+                <MascotSpinner className="size-5" />
+                저장하는 중…
+              </>
+            ) : (
+              "동의하고 시작하기"
+            )}
           </Button>
           <Button
             type="button"

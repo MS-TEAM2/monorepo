@@ -8,6 +8,7 @@ import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MascotSpinner } from "@/components/mascot";
 import { getGeocoder, MIN_QUERY_LENGTH, type GeocodeResult } from "@/lib/address/geocoder";
 import { selectAddress, type SelectedAddress } from "@/lib/address/select";
 import { candidatesAnnouncement, moveActive, useAddressAutocomplete } from "@/lib/address/use-autocomplete";
@@ -143,8 +144,18 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
         <p aria-live="polite" className="sr-only">
           {state.kind === "results" ? candidatesAnnouncement(items) : ""}
         </p>
-        {state.kind === "searching" && <p className="text-sm text-muted-foreground">주소를 찾는 중이에요…</p>}
-        {choice.kind === "resolving" && <p className="text-sm text-muted-foreground">고른 위치를 확인하는 중이에요…</p>}
+        {state.kind === "searching" && (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <MascotSpinner motion="tilt" />
+            주소를 찾는 중이에요…
+          </p>
+        )}
+        {choice.kind === "resolving" && (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <MascotSpinner motion="tilt" />
+            고른 위치를 확인하는 중이에요…
+          </p>
+        )}
 
         {state.kind === "results" && items.length === 0 && (
           <p className="text-sm text-muted-foreground">{SEARCH_EMPTY_MESSAGE}</p>

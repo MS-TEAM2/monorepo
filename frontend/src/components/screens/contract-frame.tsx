@@ -4,6 +4,7 @@ import { CONTRACT_STAGE_LABELS } from "@/components/screens/contract-terms-form"
 import { PageIntro } from "@/components/screens/page-intro";
 import { StepProgress } from "@/components/screens/step-progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MascotSpinner } from "@/components/mascot";
 
 export type ContractFrameProps = { title: string; step: number };
 
@@ -69,7 +70,8 @@ export function ContractLoading() {
           </div>
         ))}
       </div>
-      <p aria-hidden="true" className="text-center text-sm text-ink-500">
+      <p aria-hidden="true" className="flex items-center justify-center gap-1.5 text-sm text-ink-500">
+        <MascotSpinner motion="lights" />
         계약을 불러오는 중이에요…
       </p>
     </div>

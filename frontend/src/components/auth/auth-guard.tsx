@@ -7,6 +7,7 @@ import { onUnauthorized } from "@/lib/api/client";
 import { guardRedirectHref, isProtectedPath, loginRequiredHref, rememberPublicPath } from "@/lib/return-to";
 import { getSessionStatus } from "@/lib/session";
 import { useSessionStatus } from "@/lib/use-session";
+import { MascotLoader } from "@/components/mascot";
 
 function currentPath(): string {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -40,9 +41,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   if (protectedPath && status !== "logged_in") {
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 py-16">
-        <p role="status" className="text-muted-foreground">
-          로그인 상태를 확인하는 중이에요…
-        </p>
+        <MascotLoader message="로그인 상태를 확인하는 중이에요…" />
       </main>
     );
   }

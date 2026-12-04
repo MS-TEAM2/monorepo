@@ -1,8 +1,8 @@
 import Image from "next/image";
-import { LoaderCircle } from "lucide-react";
 
 import type { LoginProvider } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { MascotSpinner } from "@/components/mascot";
 
 /**
  * 카카오·구글 공식 디자인 가이드를 따른 로그인 버튼.
@@ -52,9 +52,7 @@ export function SocialLoginButton({ provider, pending = false, disabled, onClick
         {provider === "kakao" ? <KakaoSymbol /> : <Image src="/brand/google-g.png" alt="" width={24} height={24} />}
       </span>
       <span>{label}</span>
-      {pending ? (
-        <LoaderCircle className="absolute top-1/2 right-3.5 size-5 -translate-y-1/2 animate-spin" aria-hidden="true" />
-      ) : null}
+      {pending ? <MascotSpinner className="absolute top-1/2 right-3.5 size-6 -translate-y-1/2" /> : null}
     </button>
   );
 }

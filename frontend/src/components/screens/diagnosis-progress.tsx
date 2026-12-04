@@ -30,7 +30,7 @@ export function DiagnosisProgress() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 px-6 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in"
     >
       <div className="w-full max-w-xs text-center">
-        <Mascot mood="thinking" className="mx-auto size-28 motion-safe:animate-bounce [animation-duration:1.6s]" />
+        <Mascot mood="thinking" animated motion="walk" className="mx-auto size-28" />
         <p className="mt-4 text-lg font-extrabold text-foreground">진단하고 있어요</p>
         <p className="mt-1 text-sm text-muted-foreground">잠시만 기다려 주세요</p>
         <ProgressSteps steps={PROGRESS_STEPS} done={done} className="mt-6" />

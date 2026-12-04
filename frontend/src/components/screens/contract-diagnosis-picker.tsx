@@ -7,6 +7,7 @@ import { useDiagnosisOptions } from "@/components/screens/use-diagnosis-options"
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { MascotSpinner } from "@/components/mascot";
 import type { ContractDiagnosisLinkRequest } from "@/lib/api/contracts";
 import type { DiagnosisListItem } from "@/lib/api/diagnoses";
 import { isDiagnosisMockMode } from "@/lib/api/mock";
@@ -143,7 +144,11 @@ function PickerList({
           onSelect={onSelect}
         />
         {loading && (
-          <p role="status" className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
+          <p
+            role="status"
+            className="flex items-center gap-1.5 rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500"
+          >
+            <MascotSpinner motion="lights" />
             진단 기록을 불러오는 중이에요…
           </p>
         )}
@@ -314,7 +319,16 @@ export function LinkConfirm({
         </Label>
       </div>
       <button type="button" onClick={onSubmit} disabled={!ready || submitting} className={PRIMARY_CLASS}>
-        {submitting ? "연결하는 중이에요…" : changing ? "이 진단으로 바꾸기" : "이 진단과 연결하기"}
+        {submitting ? (
+          <span className="inline-flex items-center gap-1.5">
+            <MascotSpinner className="size-5" />
+            연결하는 중이에요…
+          </span>
+        ) : changing ? (
+          "이 진단으로 바꾸기"
+        ) : (
+          "이 진단과 연결하기"
+        )}
       </button>
     </div>
   );
