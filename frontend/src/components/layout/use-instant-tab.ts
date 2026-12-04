@@ -6,7 +6,7 @@ import { type MouseEvent, type PointerEvent, useCallback, useRef, useState } fro
 import { useRequireLogin } from "@/components/auth/login-required";
 import { getSessionStatus } from "@/lib/session";
 import { isNavActive, shouldNavigateOnPress } from "@/lib/navigation";
-import { menuHref, needsLoginPrompt } from "@/lib/return-to";
+import { needsLoginPrompt } from "@/lib/return-to";
 
 /**
  * 하단 탭을 누르는 순간 이동한다. 손가락을 뗄 때 오는 click 을 기다리지 않고 pointerdown 에서 바로 router.push 한다.
@@ -36,28 +36,19 @@ export function useInstantTab() {
     (href: string) => ({
       onPointerDown: (event: PointerEvent<HTMLAnchorElement>) => {
         pressed.current = null;
-        // 로그아웃 상태의 창업 진단 탭은 예시 결과 미리보기로 간다 (SCRUM-328). 강조는 누른 탭(href)에 둔다
-        const target = menuHref(href, getSessionStatus());
         const go = shouldNavigateOnPress(event, {
           current: isNavActive(pathname, href),
-          loginRequired: needsLoginPrompt(target, getSessionStatus()),
+          loginRequired: needsLoginPrompt(href, getSessionStatus()),
         });
         if (!go) return;
         pressed.current = href;
         setPendingHref(href);
-        router.push(target);
+        router.push(href);
       },
       onClick: (event: MouseEvent<HTMLAnchorElement>) => {
         if (pressed.current === href) {
           pressed.current = null;
           event.preventDefault();
-          return;
-        }
-        // 키보드로 누르거나 미리보기에서 진단 탭을 다시 누른 경우. 로그인 창 대신 미리보기로 가거나 그대로 둔다
-        const target = menuHref(href, getSessionStatus());
-        if (target !== href) {
-          event.preventDefault();
-          if (!isNavActive(pathname, target)) router.push(target);
           return;
         }
         // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다

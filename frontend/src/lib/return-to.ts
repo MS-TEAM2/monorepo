@@ -22,10 +22,11 @@ export const PROTECTED_PATHS = [
 
 /**
  * 보호 경로 아래에 있지만 로그인 없이 여는 예시 화면 (SCRUM-325). 이 주소와 정확히 같을 때만 연다.
+ * - /diagnose: 로그인 안내와 결과 미리보기 안내. 로그인하면 진단 입력 폼이 열린다 (SCRUM-352)
  * - /diagnose/preview: 진단 결과 미리보기(예시 값)
  * - /contract: 예시 계약서 흐름. 올리기·내 기록은 화면에서 로그인 창을 띄운다. 실제 계약(/contract/review·result)은 보호한다
  */
-export const GUEST_PREVIEW_PATHS = ["/diagnose/preview", "/contract"] as const;
+export const GUEST_PREVIEW_PATHS = ["/diagnose", "/diagnose/preview", "/contract"] as const;
 
 /** 로그인 화면으로 다시 돌아가면 안 되는 경로 */
 const NO_RETURN_PATHS = ["/login", "/auth"] as const;
@@ -158,22 +159,11 @@ export function loginRequiredHref(returnPath: string, options: StorageOption = {
 export function needsLoginPrompt(href: string, status: SessionStatus): boolean {
   if (status === "logged_in") return false;
   const safe = safeReturnPath(href);
-  return safe !== null && isProtectedPath(new URL(safe, BASE).pathname);
-}
-
-/** 메뉴의 창업 진단 주소와, 로그아웃 상태에서 대신 여는 진단 결과 미리보기 (SCRUM-328) */
-export const DIAGNOSE_MENU_PATH = "/diagnose";
-export const DIAGNOSE_PREVIEW_PATH = "/diagnose/preview";
-
-/**
- * 메뉴(하단 탭·사이드바·상단 메뉴)를 눌렀을 때 실제로 갈 주소 (SCRUM-328).
- * 로그아웃 상태로 창업 진단 메뉴(쿼리 없는 /diagnose)를 누르면 로그인 창 대신 예시 결과 미리보기로 보낸다.
- * 지도·결과 화면에서 위치·업종을 고른 뒤 들어오는 진입이나 /diagnose 직접 접근은 바꾸지 않으므로 메뉴에서만 쓴다.
- */
-export function menuHref(href: string, status: SessionStatus): string {
-  if (status === "logged_in") return href;
-  if (/[?#]/.test(href)) return href;
-  return normalizePath(href) === DIAGNOSE_MENU_PATH ? DIAGNOSE_PREVIEW_PATH : href;
+  if (safe === null) return false;
+  const url = new URL(safe, BASE);
+  // 지도·결과 화면에서 위치·업종을 골라 들어오는 진단 입력(쿼리 있음)은 로그인해야 쓴다. 쿼리 없는 /diagnose 는 안내 화면이다 (SCRUM-352)
+  if (normalizePath(url.pathname) === "/diagnose" && (url.search !== "" || url.hash !== "")) return true;
+  return isProtectedPath(url.pathname);
 }
 
 /** 헤더의 로그인·계정 버튼을 보이는 화면. 로그인·콜백 화면에서는 숨긴다 */

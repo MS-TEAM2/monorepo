@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { exploreHref, parseExploreQuery, type ExploreSelection } from "@/lib/explore";
 import {
-  DIAGNOSE_PREVIEW_PATH,
   isLoginRequired,
   isGuestPreviewPath,
   isLoginGatedPath,
@@ -10,7 +9,6 @@ import {
   LOGIN_REQUIRED_HREF,
   lastPublicPath,
   loginRequiredHref,
-  menuHref,
   needsLoginPrompt,
   rememberPublicPath,
   safeReturnPath,
@@ -31,9 +29,6 @@ function memoryStorage(): SessionStorageLike & { data: Map<string, string> } {
 
 describe("로그인 필요 화면 (Notion 기획서 2·3장)", () => {
   it.each([
-    "/diagnose",
-    "/diagnose/",
-    "/diagnose.html",
     "/report",
     "/contract/review",
     "/contract/result",
@@ -56,6 +51,10 @@ describe("로그인 필요 화면 (Notion 기획서 2·3장)", () => {
 
 describe("로그인 없이 여는 예시 화면 (SCRUM-325)", () => {
   it.each([
+    // SCRUM-352: 창업 진단은 로그인 안내와 미리보기 안내 화면을 먼저 연다
+    "/diagnose",
+    "/diagnose/",
+    "/diagnose.html",
     "/diagnose/preview",
     "/diagnose/preview/",
     "/diagnose/preview.html",
@@ -69,7 +68,7 @@ describe("로그인 없이 여는 예시 화면 (SCRUM-325)", () => {
     expect(isLoginGatedPath(path)).toBe(true);
   });
 
-  it.each(["/diagnose", "/report", "/contract/review", "/contract/result", "/diagnose/preview/extra"])(
+  it.each(["/report", "/contract/review", "/contract/result", "/diagnose/preview/extra"])(
     "%s 는 계속 로그인해야 연다",
     (path) => {
       expect(isGuestPreviewPath(path)).toBe(false);
@@ -86,38 +85,23 @@ describe("로그인 없이 여는 예시 화면 (SCRUM-325)", () => {
   });
 });
 
-describe("메뉴 창업 진단의 로그아웃 미리보기 (SCRUM-328)", () => {
-  it.each(["/diagnose", "/diagnose/", "/diagnose.html"])(
-    "로그아웃 상태로 메뉴 %s 를 누르면 미리보기로 간다",
+describe("창업 진단의 로그아웃 안내 화면 (SCRUM-352)", () => {
+  it.each(["/diagnose", "/diagnose/", "/diagnose.html", "/diagnose/preview", "/contract"])(
+    "%s 는 로그인 창을 띄우지 않고 연다",
     (href) => {
-      expect(menuHref(href, "logged_out")).toBe(DIAGNOSE_PREVIEW_PATH);
+      expect(needsLoginPrompt(href, "logged_out")).toBe(false);
     },
   );
 
-  it("미리보기는 로그아웃 상태로 열리는 예시 화면이라 로그인 창을 띄우지 않는다", () => {
-    expect(needsLoginPrompt(menuHref("/diagnose", "logged_out"), "logged_out")).toBe(false);
-  });
+  it.each(["/diagnose?dong=11440565&category=korean", "/diagnose?lat=37.5&lng=127", "/diagnose#top"])(
+    "지도·결과 화면에서 고른 값을 들고 오는 %s 는 로그인을 요구한다",
+    (href) => {
+      expect(needsLoginPrompt(href, "logged_out")).toBe(true);
+    },
+  );
 
-  it("로그인 상태면 지금처럼 진단 입력으로 간다", () => {
-    expect(menuHref("/diagnose", "logged_in")).toBe("/diagnose");
-  });
-
-  it.each([
-    "/diagnose?dong=11440565&category=korean",
-    "/diagnose#top",
-    "/diagnose/preview",
-    "/contract",
-    "/guide",
-    "/my",
-    "/explore",
-  ])("%s 는 바꾸지 않는다", (href) => {
-    expect(menuHref(href, "logged_out")).toBe(href);
-  });
-
-  it("지도·결과 화면의 진단 진입과 /diagnose 직접 접근은 지금처럼 로그인을 요구한다", () => {
-    expect(needsLoginPrompt("/diagnose", "logged_out")).toBe(true);
-    expect(needsLoginPrompt("/diagnose?dong=11440565", "logged_out")).toBe(true);
-    expect(isProtectedPath("/diagnose")).toBe(true);
+  it("로그인 상태면 어느 주소도 로그인 창을 띄우지 않는다", () => {
+    expect(needsLoginPrompt("/diagnose?dong=11440565", "logged_in")).toBe(false);
   });
 });
 
@@ -185,7 +169,7 @@ describe("복귀 주소 보관", () => {
     const storage = memoryStorage();
     expect(lastPublicPath({ storage })).toBe("/");
     rememberPublicPath("/explore?lat=37.5", { storage });
-    rememberPublicPath("/diagnose", { storage });
+    rememberPublicPath("/report", { storage });
     rememberPublicPath("/login?reason=required", { storage });
     expect(lastPublicPath({ storage })).toBe("/explore?lat=37.5");
   });

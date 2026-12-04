@@ -18,6 +18,7 @@ import { EntryModal, type StepId } from "@/components/screens/entry-modal";
 import { ExploreMapView } from "@/components/screens/explore-map-view";
 import type { MyLocation } from "@/components/screens/naver-map-layer";
 import { GuideView } from "@/components/screens/guide-view";
+import { DiagnosisGuestIntro } from "@/components/screens/diagnosis-guest-intro";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
@@ -418,8 +419,26 @@ export function ExploreScreen() {
   );
 }
 
-/** S04 진단 입력. 진단하기를 누르면 진행 화면을 보여 준 뒤 결과로 이동한다. */
+/**
+ * S04 진단 입력. 로그아웃 상태에서는 로그인 안내와 결과 미리보기 안내를 먼저 보여 준다 (SCRUM-352).
+ * 정적 HTML 은 로그아웃 상태로 그려지므로 로그인한 사용자도 잠깐 안내가 보였다가 입력 화면으로 바뀐다.
+ */
 export function DiagnosisInputScreen() {
+  const guest = useSessionStatus() !== "logged_in";
+  const { navigate } = useRequireLogin();
+  if (guest) {
+    return (
+      <PageShell>
+        <CoachMarks page="diagnose" />
+        <DiagnosisGuestIntro onPreview={() => navigate(DIAGNOSIS_PREVIEW_PATH)} />
+      </PageShell>
+    );
+  }
+  return <DiagnosisInputForm />;
+}
+
+/** 진단하기를 누르면 진행 화면을 보여 준 뒤 결과로 이동한다. */
+function DiagnosisInputForm() {
   const go = useGoScreen();
   const { navigate } = useRequireLogin();
   const s = useStartup();

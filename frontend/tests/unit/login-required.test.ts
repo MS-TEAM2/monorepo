@@ -30,7 +30,7 @@ function memoryStorage(): SessionStorageLike {
 }
 
 describe("로그인 필요 안내 창을 띄울 곳 (SCRUM-193)", () => {
-  it.each(["/diagnose", "/report?id=1", "/contract/review?id=c1", "/guide?category=cafe", "/policy"])(
+  it.each(["/diagnose?dong=11440565", "/report?id=1", "/contract/review?id=c1", "/guide?category=cafe", "/policy"])(
     "로그아웃 상태로 %s 를 누르면 안내 창을 띄운다",
     (href) => {
       expect(needsLoginPrompt(href, "logged_out")).toBe(true);
