@@ -177,7 +177,9 @@ def test_medium_rule_is_check_and_high_wins_on_the_same_line():
 
 
 def test_llm_check_uses_fixed_template_with_law_name():
-    line = LineJudgment(1, 5, LINES[4], "check", "added_burden", (citation(RIGHTS),))
+    line = LineJudgment(
+        1, 5, LINES[4], "check", "added_burden", (citation(RIGHTS),), phrase="간판을 바꿀 수 없다"
+    )
     [judgment] = merge_judgments([], ClauseJudging("ok", (line,))).items
 
     assert judgment.verdict == "check" and judgment.rule_id is None
@@ -194,6 +196,24 @@ def test_check_without_law_or_type_is_ok():
         LineJudgment(1, 5, LINES[4], "check", None, (citation(),)),
     ):
         assert merge_judgments([], ClauseJudging("ok", (line,))).items[0].verdict == "ok"
+
+
+def test_llm_only_check_without_phrase_is_ok():
+    """문제가 되는 구절을 짚지 못한 LLM 단독 판정은 사용자에게 이유를 보여 줄 수 없다 (SCRUM-371)."""
+    line = LineJudgment(1, 5, LINES[4], "check", "added_burden", (citation(RIGHTS),), phrase=None)
+    assert merge_judgments([], ClauseJudging("ok", (line,))).items[0].verdict == "ok"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "구조·용도 철근콘크리트조 / 제2종근린생활시설 면적 148.7 m2",  # 건물 표시 줄
+        "임차인은 권리금을 신규 임차인에게서 받는다.",  # R01–R08 이 맡는 주제 줄
+    ],
+)
+def test_llm_only_check_on_non_clause_line_is_ok(text):
+    line = LineJudgment(1, 5, text, "check", "unclear_scope", (citation(RIGHTS),), phrase="용도")
+    assert merge_judgments([], ClauseJudging("ok", (line,))).items[0].verdict == "ok"
 
 
 def test_failed_judging_keeps_rule_verdicts_without_laws():
@@ -213,7 +233,8 @@ def test_citing_only_laws_outside_the_rules_is_not_a_check():
 
 
 def test_check_keeps_only_in_scope_laws():
-    judging = run(judge_clauses(CONTRACT, services([pick(5, ["A1", "A2"], "stricter_than_law")])))
+    answer = [pick(5, ["A1", "A2"], "stricter_than_law") | {"phrase": "간판을 바꿀 수"}]
+    judging = run(judge_clauses(CONTRACT, services(answer)))
     [judgment] = [j for j in merge_judgments([], judging).items if j.verdict == "check"]
 
     assert [law.article_no for law in judgment.laws] == ["10의4"]

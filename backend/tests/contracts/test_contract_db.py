@@ -1712,7 +1712,14 @@ def analyzed_detail(url, tmp_path, used):
 def test_judgments_save_rule_and_law_judgments(database_url, tmp_path, caplog):
     items = [
         # 4번 줄: 후보 조문 둘을 인용해 확인 필요가 된다. A1=10조, A2=19의2
-        {"page": 1, "line": 4, "type": "stricter_than_law", "laws": ["A1", "A2"]},
+        # 문제가 되는 구절을 짚어야 낸다(SCRUM-371). 구절이 없는 LLM 단독 판정은 괜찮음이 된다
+        {
+            "page": 1,
+            "line": 4,
+            "type": "stricter_than_law",
+            "laws": ["A1", "A2"],
+            "phrase": "언제든지 점포에 들어올 수",
+        },
         # 5번 줄의 후보는 A2뿐이라 A1 인용은 인정하지 않는다.
         {"page": 1, "line": 5, "type": "added_burden", "laws": ["A1"]},
         # 3번 줄은 R02가 찾았다. 10조는 R02의 주제가 아니라 근거로 붙이지 않는다.
@@ -1744,7 +1751,7 @@ def test_judgments_save_rule_and_law_judgments(database_url, tmp_path, caplog):
     assert check.laws[0].effective_on.isoformat() == "2025-01-01"
     # 규칙 주제 조문의 쉬운 설명은 팀이 쓴 자료에서 붙는다(10조: 계약갱신 요구)
     assert check.laws[0].plain and "갱신" in check.laws[0].plain
-    assert check.phrase is None  # 이 시험의 가짜 LLM 은 구절을 고르지 않았다
+    assert check.phrase == "언제든지 점포에 들어올 수"
     assert check.reason.startswith("상가건물 임대차보호법 제10조보다")
     ok = by_line[LAW_LINES[4]]
     assert (ok.reason, ok.check_points, ok.question, ok.laws) == ("", [], "", [])

@@ -52,7 +52,7 @@ from ai_core.contract.law_search import (
     search_laws,
     split_clauses,
 )
-from ai_core.contract.line_rules import is_boilerplate_line
+from ai_core.contract.line_rules import is_boilerplate_line, is_plain_line
 from ai_core.contract.masking import MaskedContract
 from ai_core.contract.risk import RULES, Finding
 
@@ -411,7 +411,16 @@ def _from_rule(found: list[Finding], line: LineJudgment | None, judging: ClauseJ
 def _from_llm(line: LineJudgment) -> Judgment:
     # 규칙 밖 주제의 조문(예: 등기, 양도·전대)만 인용했다면 근거가 없는 것으로 본다
     line = replace(line, laws=tuple(law for law in line.laws if in_any_rule_scope(law)))
-    if line.verdict == "ok" or line.reason_type is None or not line.laws:
+    # LLM 단독 판정은 문제가 되는 구절을 짚어야 낸다. 짚지 못하면 사용자에게 이유를 보여 줄 수
+    # 없다. 판단할 특약이 아닌 줄(목적물 표시 등)과 R01–R08 이 맡는 주제 줄도 내지 않는다
+    # (SCRUM-371)
+    if (
+        line.verdict == "ok"
+        or line.reason_type is None
+        or not line.laws
+        or line.phrase is None
+        or is_plain_line(line.evidence_text)
+    ):
         return Judgment(
             line.page_no, line.line_no, line.evidence_text, "ok", None, None, "", (), "", ()
         )

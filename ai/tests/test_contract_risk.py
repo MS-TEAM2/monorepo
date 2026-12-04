@@ -30,6 +30,19 @@ BASE = MaskedContract(
 )
 
 
+# 규칙마다 그 주제를 말하는 가상 줄. 규칙과 줄의 주제가 다르면 버려진다 (SCRUM-371)
+TOPIC_LINES = {
+    "R01": "임차인이 중도 해지하면 잔여 기간 차임 전액을 위약금으로 지급한다.",
+    "R02": "임차인은 퇴거 시 입점 전부터 있던 시설까지 원상복구한다.",
+    "R03": "임대인은 매년 차임을 임의로 인상할 수 있다.",
+    "R04": "관리비는 임대인이 필요 시 조정할 수 있다.",
+    "R05": RISKY_LINE,
+    "R06": "임차인은 계약갱신을 요구하지 않기로 한다.",
+    "R07": "건물 누수·배관 수리비는 모두 임차인이 부담한다.",
+    "R08": "임대인은 허용 업종과 간판 설치를 임의로 제한할 수 있다.",
+}
+
+
 def run(coro):
     return asyncio.run(coro)
 
@@ -81,7 +94,8 @@ def test_all_rules_have_texts():
 )
 def test_rule_names_and_severity_follow_criteria(rule_id, name, severity):
     assert (RULES[rule_id].name, RULES[rule_id].severity) == (name, severity)
-    [finding] = run(analyze_risks(BASE, FakeLlmClient(answer(item(rule_id)))))
+    contract = MaskedContract(pages=(MaskedPage(1, (TOPIC_LINES[rule_id],)),), counts={})
+    [finding] = run(analyze_risks(contract, FakeLlmClient(answer(item(rule_id, 1, 1)))))
     assert (finding.severity, finding.question) == (severity, RULES[rule_id].question)
 
 
@@ -137,9 +151,18 @@ def test_invalid_items_are_dropped(bad):
 
 
 def test_duplicates_keep_highest_confidence_and_sorted():
-    reply = answer(item(confidence=0.6), item(confidence=0.8), item("R01", 1, 2, 0.7))
-    findings = run(analyze_risks(BASE, FakeLlmClient(reply)))
-    assert [(f.rule_id, f.page_no) for f in findings] == [("R01", 1), ("R05", 2)]
+    reply = answer(item(confidence=0.6), item(confidence=0.8), item("R03", 1, 2, 0.7))
+    contract = MaskedContract(
+        pages=(
+            MaskedPage(
+                1, ("보증금 금 30,000,000원정", "차임은 임대인이 올릴 수 있다. (부가세 포함)")
+            ),
+            BASE.pages[1],
+        ),
+        counts={},
+    )
+    findings = run(analyze_risks(contract, FakeLlmClient(reply)))
+    assert [(f.rule_id, f.page_no) for f in findings] == [("R03", 1), ("R05", 2)]
     assert findings[1].confidence == 0.8
 
 

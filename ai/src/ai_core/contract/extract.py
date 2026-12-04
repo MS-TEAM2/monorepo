@@ -125,7 +125,9 @@ page 와 line 은 그 값이 적힌 줄을 가리킨다.
   계약서에 적힌 금액을 그대로 쓰고 부가세를 더하거나 빼지 않는다.
 - rent_vat_included: 월세에 부가세가 포함이면 true, 별도면 false. 부가세 말이 없으면 null.
 - start_date(임대차 시작일), end_date(종료일): "YYYY-MM-DD" 글자.
-  적히지 않은 날짜는 계산하지 않는다.
+  "2026. 9. 8.", "26.9.8", "2026년 9월 8일"처럼 적힌 날짜를 그 모양대로 읽어 바꾼다.
+  계약 체결일(계약일)은 시작일이 아니다. 임대차 기간 항목의 "부터" 날짜가 시작일이다.
+  적히지 않은 날짜는 계산하지 않는다. page 와 line 은 그 날짜가 적힌 줄이다.
 - annual_increase_rate(연 인상률): 0~1 숫자. 5% 는 0.05.
 - early_termination(중도해지): value 가 객체다. 키는 allowed(true|false|null),
   penalty_amount(원 단위 정수|null), notice_months(개월 정수|null),
@@ -230,6 +232,12 @@ def _term(key: str, item: Any, lines: dict[tuple[int, int], str]) -> Term:
         return _empty(key)
     if type(page) is not int or type(line) is not int or (page, line) not in lines:
         return _empty(key)  # 계약서에 없는 줄을 근거로 댔다
+    if key in _DATE_KEYS:
+        found, (page, line) = _locate_date(item.get("value"), lines, (page, line))
+        evidence = Evidence(page, line, lines[(page, line)])
+        return Term(
+            key, None if confidence < LOW_CONFIDENCE else found, evidence, float(confidence)
+        )
     evidence = Evidence(page, line, lines[(page, line)])
     if key in _ZERO_KEYS:
         statement = _statement(lines, (page, line))
@@ -264,6 +272,24 @@ def _vat(value: Any, text: str) -> bool | None:
     return value if type(value) is bool and _VAT_IN_LINE.search(text) else None
 
 
+# OCR 이 숫자 곁에서 O 를 0 으로, l·I 를 1 로 읽는 경우
+_OCR_ZERO = re.compile(r"(?<=\d)[Oo○]|[Oo○](?=\d)")
+_OCR_ONE = re.compile(r"(?<=\d)[lI|]|[lI|](?=\d)")
+# 두 자리 해: 26년 9월 8일, '26.9.8, 26. 9. 8.
+_SHORT_DATE = re.compile(
+    r"(?<![\d'’])['’]?(\d{2})\s*(?:년|[.\-/])\s*(\d{1,2})\s*(?:월|[.\-/])\s*(\d{1,2})(?!\d)"
+)
+
+
+def _dates_in(text: str) -> set[tuple[int, int, int]]:
+    """줄에 적힌 날짜(해·월·일). OCR 숫자 혼동과 두 자리 해를 읽는다."""
+    text = _OCR_ONE.sub("1", _OCR_ZERO.sub("0", text))
+    found = {tuple(map(int, item)) for item in _DATE_IN_LINE.findall(text)}
+    for year, month, day in _SHORT_DATE.findall(text):
+        found.add((2000 + int(year), int(month), int(day)))
+    return found  # type: ignore[return-value]
+
+
 def _date(value: Any, text: str) -> str | None:
     if not isinstance(value, str) or not _DATE_VALUE.fullmatch(value):
         return None
@@ -271,8 +297,28 @@ def _date(value: Any, text: str) -> str | None:
         wanted = date.fromisoformat(value)
     except ValueError:
         return None
-    shown = (tuple(map(int, found)) for found in _DATE_IN_LINE.findall(text))
-    return value if (wanted.year, wanted.month, wanted.day) in shown else None
+    return value if (wanted.year, wanted.month, wanted.day) in _dates_in(text) else None
+
+
+def _locate_date(
+    value: Any, lines: dict[tuple[int, int], str], at: tuple[int, int]
+) -> tuple[str | None, tuple[int, int]]:
+    """근거 줄에 날짜가 없으면 같은 쪽의 가까운 줄과 이어 붙인 글에서 찾는다.
+
+    LLM 이 줄 번호를 한 칸 어긋나게 대거나 날짜가 다음 줄로 넘어간 경우를 살린다. 날짜가 실제로
+    적힌 줄을 근거로 돌려준다. 어디에도 없으면 None 이다.
+    """
+    page, number = at
+    for step in (0, 1, -1, 2, -2):
+        key = (page, number + step)
+        if key in lines and (found := _date(value, lines[key])) is not None:
+            return found, key
+    # 날짜가 두 줄에 걸쳐 쪼개진 경우: "2026년 9월" / "8일"
+    for start in (number - 1, number):
+        joined = " ".join(lines.get((page, n), "") for n in (start, start + 1))
+        if (found := _date(value, joined)) is not None:
+            return found, (page, number)
+    return None, at
 
 
 def _statement(lines: dict[tuple[int, int], str], at: tuple[int, int]) -> tuple[str, str] | None:
@@ -378,6 +424,7 @@ def _restoration(value: Any, text: str) -> dict[str, Any] | None:
     return {"scope": scope, "estimated_cost": cost}
 
 
+_DATE_KEYS = ("start_date", "end_date")
 _ZERO_KEYS = ("early_termination", "annual_increase_rate")  # 이어지는 줄까지 보는 항목
 _CHECKS: dict[str, Callable[..., Any]] = {
     "deposit": _amount,
