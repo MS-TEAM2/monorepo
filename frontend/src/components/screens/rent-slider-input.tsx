@@ -12,7 +12,7 @@ type RentSliderInputProps = {
   /** 결과에 반영된 월세(만원). 버튼으로 바꾸면 슬라이더도 따라간다 */
   value: number;
   max: number;
-  /** 감당 가능한 월세 표시(만원). 범위 밖이면 null */
+  /** 손익분기 월세 표시(만원). 범위 밖이면 null */
   affordableMan: number | null;
   affordableNote: string;
   /** 멈췄을 때 결과(손익) 다시 계산 */
@@ -35,7 +35,7 @@ export function RentSliderInput({
 }: RentSliderInputProps) {
   const [draft, setDraft] = useState(value);
   const [prevValue, setPrevValue] = useState(value);
-  // 버튼(감당 가능한 월세로 맞추기·되돌리기)으로 바뀐 값은 바로 따라간다
+  // 버튼(손익분기 월세로 맞추기·되돌리기)으로 바뀐 값은 바로 따라간다
   if (value !== prevValue) {
     setPrevValue(value);
     setDraft(value);
@@ -74,15 +74,16 @@ export function RentSliderInput({
       </div>
       <div className="relative pt-6">
         {affordableMan !== null && affordablePct !== null && (
-          <div
-            style={{ left: `${affordablePct}%` }}
-            className="pointer-events-none absolute top-0 z-10 flex -translate-x-1/2 flex-col items-center"
-          >
-            <span className="rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white tabular-nums">
-              한도 {formatManAmount(affordableMan)}
+          <div style={{ left: `${affordablePct}%` }} className="pointer-events-none absolute top-0 z-10">
+            {/* 표시는 위치 비율만큼 왼쪽으로 옮겨(0%면 그대로, 100%면 끝까지) 양 끝에서도 슬라이더 밖으로 넘치지 않는다. 선은 늘 값 위치에 둔다 */}
+            <span
+              style={{ transform: `translateX(-${affordablePct}%)` }}
+              className="absolute top-0 left-0 inline-flex items-center justify-center rounded-full bg-success-500 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-white tabular-nums"
+            >
+              손익분기 {formatManAmount(affordableMan)}
               {affordableNote}
             </span>
-            <span className="mt-0.5 h-5 w-0.5 bg-success-500" />
+            <span className="absolute top-[22px] left-0 h-5 w-0.5 -translate-x-1/2 bg-success-500" />
           </div>
         )}
         <input

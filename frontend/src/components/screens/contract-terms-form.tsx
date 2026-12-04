@@ -266,7 +266,7 @@ function ConfidenceBadge({ field }: { field: ContractField }) {
   return (
     <span
       className={cn(
-        "rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums",
+        "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums",
         low
           ? "bg-warning-soft text-warning-700"
           : field.confUnknown
@@ -419,7 +419,7 @@ function PeriodField({
         {period && (
           <span
             role="status"
-            className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold whitespace-nowrap text-brand tabular-nums"
+            className="inline-flex items-center justify-center rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold whitespace-nowrap text-brand tabular-nums"
           >
             {formatPeriod(period)}
           </span>

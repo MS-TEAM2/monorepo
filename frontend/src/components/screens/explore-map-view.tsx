@@ -595,7 +595,7 @@ export function ExploreMapView({
                     {e.categoryLabel} · {e.licenseYear === null ? "인허가 연도 자료 없음" : `${e.licenseYear}년 인허가`}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-sm font-bold text-primary tabular-nums">
+                <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-sm font-bold text-primary tabular-nums">
                   {e.distM}m
                 </span>
               </button>

@@ -92,7 +92,7 @@ function StoreInfoBody({
               {closed ? "1년 안에 폐업" : "영업 중"}
             </span>
             {!closed && (
-              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
+              <span className="inline-flex items-center justify-center rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
                 {store.categoryLabel}
               </span>
             )}

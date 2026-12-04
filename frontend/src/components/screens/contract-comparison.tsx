@@ -88,7 +88,7 @@ export function TermDiffTable({ rows }: { rows: readonly TermDiffRow[] }) {
               {diff && (
                 <span
                   className={cn(
-                    "mt-1 block w-fit rounded-full px-2 py-0.5 text-xs font-bold",
+                    "mt-1 flex w-fit items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold",
                     changed ? "bg-warning-soft text-warning-700" : "bg-muted text-ink-500",
                   )}
                 >
@@ -209,7 +209,7 @@ export function ChangeRow({
           </span>
           <span
             className={cn(
-              "mt-1 inline-block rounded-full px-2.5 py-0.5 text-sm font-bold",
+              "mt-1 inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-sm font-bold",
               diff === 0
                 ? "bg-muted text-ink-500"
                 : better

@@ -260,7 +260,7 @@ export function GuideView({
               {step === LAST_STEP && `${categoryName} 체크리스트`}
             </h2>
             {step === LAST_STEP && reportType && (
-              <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-bold text-ink-600">
+              <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-bold text-ink-600">
                 {reportType}
               </span>
             )}
