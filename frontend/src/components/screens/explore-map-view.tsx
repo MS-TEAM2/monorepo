@@ -1075,18 +1075,22 @@ export function ExploreMapView({
     );
   };
   /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 곁에 한 줄 알린다. 상자 없이 아이콘과 글씨만 둔다(지도 위에서 읽히게 흰 테두리 그림자) */
+  // 아이콘은 범례 왼쪽 안쪽에, 글씨 끝은 범례 `1년 내 폐업`의 끝 글자와 같은 세로줄에 둔다
+  // (오른쪽 여백 = 범례 테두리 1px + 안쪽 여백 4px + 칩 오른쪽 여백). 폭은 범례가 정한다(w-0 min-w-full)
   const noKindsNote = (web: boolean) => (
-    <div aria-live="polite">
+    <div
+      aria-live="polite"
+      className={cn("flex w-0 min-w-full self-stretch", web ? "pr-[19px] pl-2.5" : "pr-[15px] pl-1.5")}
+    >
       {noStoreKindShown(storeKinds) && (
         <p
           className={cn(
-            // 상자가 없어 범례보다 넓으면 튀어 보이므로 글씨를 줄여 범례 폭 안에 들어오게 한다
-            "flex items-center gap-1 font-semibold text-ink-700 [text-shadow:0_0_3px_white,0_0_3px_white]",
-            web ? "pl-2.5 text-xs" : "text-[11px]",
+            "flex w-full items-center justify-between gap-1 font-semibold whitespace-nowrap text-ink-700 [text-shadow:0_0_3px_white,0_0_3px_white]",
+            web ? "text-[13px]" : "text-[11px]",
           )}
         >
           <Info className={cn("shrink-0 fill-ink-700 text-white", web ? "size-4" : "size-3.5")} aria-hidden="true" />
-          표시할 매장 종류를 켜 주세요
+          표시할 매장 상태를 켜주세요
         </p>
       )}
     </div>
