@@ -270,6 +270,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stations/nearest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 가장 가까운 지하철역 (A42)
+         * @description 기준 좌표(매장 위치)와 가장 가까운 지하철역의 이름, 노선, 직선거리(m), 도보 추정 분을 준다. `walk_minutes`는 ceil(distance_m ÷ 67)이며 최소 1이다(분당 67m로 본 추정치). 1,000m 안에 역이 없거나 역 자료가 없으면 200과 `station: null`이다. 중심이 서울 밖이면 400 `out_of_service_area`다.
+         */
+        get: operations["nearest_station_api_v1_stations_nearest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/areas/summary": {
         parameters: {
             query?: never;
@@ -1926,6 +1946,41 @@ export interface components {
              */
             created_at: string;
         };
+        /** NearestStation */
+        NearestStation: {
+            /**
+             * Name
+             * @description 원천 역명 그대로. 화면은 `역`으로 끝나지 않으면 붙여 보여 준다
+             * @example 시청
+             */
+            name: string;
+            /**
+             * Lines
+             * @description 같은 이름으로 500m 안에 있는 원천 행의 노선(환승역). 정렬한 값
+             * @example [
+             *       "1호선",
+             *       "2호선"
+             *     ]
+             */
+            lines: string[];
+            /**
+             * Distance M
+             * @description 역 좌표까지의 직선거리(m, 반올림)
+             * @example 230
+             */
+            distance_m: number;
+            /**
+             * Walk Minutes
+             * @description ceil(distance_m ÷ 67), 최소 1. 분당 67m로 본 추정치이고 길 찾기 결과가 아니다
+             * @example 4
+             */
+            walk_minutes: number;
+        };
+        /** NearestStationResponse */
+        NearestStationResponse: {
+            /** @description 1,000m 안에 역이 없거나 역 자료가 없으면 null */
+            station: components["schemas"]["NearestStation"] | null;
+        };
         /** PredictRequest */
         PredictRequest: {
             /**
@@ -3080,6 +3135,67 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    nearest_station_api_v1_stations_nearest_get: {
+        parameters: {
+            query: {
+                /** @description 중심 위도 (WGS84) */
+                lat: number;
+                /** @description 중심 경도 (WGS84) */
+                lng: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NearestStationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

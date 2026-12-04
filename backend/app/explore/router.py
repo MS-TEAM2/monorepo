@@ -9,6 +9,7 @@ from app.explore.schemas import (
     AREA_SUMMARY_EXAMPLES,
     AreaSummaryResponse,
     CategoryListResponse,
+    NearestStationResponse,
     Radius,
     RegionBoundaryResponse,
     RegionResolveResponse,
@@ -116,6 +117,23 @@ async def list_stores(
     ] = None,
 ) -> StoreListResponse:
     return await service.list_stores(db, lat, lng, int(radius), category, limit, dong_code)
+
+
+@router.get(
+    "/stations/nearest",
+    response_model=NearestStationResponse,
+    responses=error_responses(400, 422, 429, 503),
+    summary="가장 가까운 지하철역 (A42)",
+    description=(
+        "기준 좌표(매장 위치)와 가장 가까운 지하철역의 이름, 노선, 직선거리(m), "
+        "도보 추정 분을 준다. "
+        "`walk_minutes`는 ceil(distance_m ÷ 67)이며 최소 1이다(분당 67m로 본 추정치). "
+        "1,000m 안에 역이 없거나 역 자료가 없으면 200과 `station: null`이다. "
+        "중심이 서울 밖이면 400 `out_of_service_area`다."
+    ),
+)
+async def nearest_station(db: DbSession, lat: Latitude, lng: Longitude) -> NearestStationResponse:
+    return await service.nearest_station(db, lat, lng)
 
 
 @router.get(

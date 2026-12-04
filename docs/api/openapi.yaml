@@ -702,6 +702,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Service Unavailable
+  /api/v1/stations/nearest:
+    get:
+      tags:
+      - explore
+      summary: 가장 가까운 지하철역 (A42)
+      description: '기준 좌표(매장 위치)와 가장 가까운 지하철역의 이름, 노선, 직선거리(m), 도보 추정 분을 준다. `walk_minutes`는
+        ceil(distance_m ÷ 67)이며 최소 1이다(분당 67m로 본 추정치). 1,000m 안에 역이 없거나 역 자료가 없으면
+        200과 `station: null`이다. 중심이 서울 밖이면 400 `out_of_service_area`다.'
+      operationId: nearest_station_api_v1_stations_nearest_get
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 90
+          minimum: -90
+          description: 중심 위도 (WGS84)
+          title: Lat
+        description: 중심 위도 (WGS84)
+      - name: lng
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 180
+          minimum: -180
+          description: 중심 경도 (WGS84)
+          title: Lng
+        description: 중심 경도 (WGS84)
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NearestStationResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Content
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
   /api/v1/areas/summary:
     get:
       tags:
@@ -4114,6 +4175,53 @@ components:
       - terms_agreed
       - created_at
       title: MeResponse
+    NearestStation:
+      properties:
+        name:
+          type: string
+          title: Name
+          description: 원천 역명 그대로. 화면은 `역`으로 끝나지 않으면 붙여 보여 준다
+          examples:
+          - 시청
+        lines:
+          items:
+            type: string
+          type: array
+          title: Lines
+          description: 같은 이름으로 500m 안에 있는 원천 행의 노선(환승역). 정렬한 값
+          examples:
+          - - 1호선
+            - 2호선
+        distance_m:
+          type: integer
+          title: Distance M
+          description: 역 좌표까지의 직선거리(m, 반올림)
+          examples:
+          - 230
+        walk_minutes:
+          type: integer
+          title: Walk Minutes
+          description: ceil(distance_m ÷ 67), 최소 1. 분당 67m로 본 추정치이고 길 찾기 결과가 아니다
+          examples:
+          - 4
+      type: object
+      required:
+      - name
+      - lines
+      - distance_m
+      - walk_minutes
+      title: NearestStation
+    NearestStationResponse:
+      properties:
+        station:
+          anyOf:
+          - $ref: '#/components/schemas/NearestStation'
+          - type: 'null'
+          description: 1,000m 안에 역이 없거나 역 자료가 없으면 null
+      type: object
+      required:
+      - station
+      title: NearestStationResponse
     PredictRequest:
       properties:
         features:

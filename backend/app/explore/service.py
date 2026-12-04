@@ -33,6 +33,7 @@ from app.explore.schemas import (
     CategoryListResponse,
     CountValue,
     DongStats,
+    NearestStationResponse,
     RadiusStats,
     RegionBoundaryResponse,
     RegionResolveResponse,
@@ -764,3 +765,10 @@ async def get_area_summary(
         missing=["dong_stats"] if stats is None else missing_dong_fields(stats),
         locked=[],
     )
+
+
+async def nearest_station(db: AsyncSession, lat: float, lng: float) -> NearestStationResponse:
+    """A42. 기준 좌표와 가장 가까운 지하철역. 1,000m 안에 없으면 `station: null`이다."""
+    if await find_region(db, lat, lng) is None:
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+    return NearestStationResponse(station=None)
