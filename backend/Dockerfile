@@ -5,7 +5,13 @@ FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 WORKDIR /app
 
+# 의존성 레이어: 워크스페이스 구성 파일만 복사해 외부 패키지를 먼저 설치한다.
+# 코드만 바뀌면 이 레이어는 캐시를 쓰고 아래 두 줄만 다시 실행된다 (SCRUM-354).
 COPY pyproject.toml uv.lock .python-version ./
+COPY ai/pyproject.toml ai/pyproject.toml
+COPY backend/pyproject.toml backend/pyproject.toml
+RUN uv sync --locked --no-dev --package backend --no-install-workspace
+
 COPY ai ai
 COPY backend backend
 RUN uv sync --locked --no-dev --package backend --no-editable
