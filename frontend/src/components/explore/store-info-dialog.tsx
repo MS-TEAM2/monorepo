@@ -1,9 +1,11 @@
 "use client";
 
-import { Crosshair, Lock, MapPin, Sparkles, Store } from "lucide-react";
+import { Crosshair, Lock, MapPin, Sparkles, Store, TrainFront } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Store as StoreItem } from "@/lib/mock/startup/types";
+import { loadNearestStationLine, stationQueryPoint } from "@/lib/nearest-station";
 import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +14,7 @@ export type StoreInfo = StoreItem & { distM: number; inside: boolean };
 /**
  * 지도에서 매장 마커를 누르면 화면 가운데에 뜨는 매장 정보 창. 웹·앱 모두 같은 창을 쓴다.
  * - 영업 매장: 업종·상호·인허가 연도·핀에서 거리. 1년 안에 연 가게는 표시한다.
+ * - 영업 매장은 가까운 지하철역(A42)을 한 줄로 더한다. 불러오는 중·역 없음·실패면 줄을 숨긴다(SCRUM-364).
  * - 1년 내 폐업 매장: 상호·업종은 공개하지 않고(공공 인허가 허용 범위) 위치와 거리만 알려 준다.
  * `이 자리 중심으로 보기`를 누르면 관심 상권 핀을 그 매장 자리로 옮긴다(지도를 눌러 핀을 옮기는 것과 같다).
  */
@@ -48,6 +51,7 @@ function StoreInfoBody({
   onCenterHere?: (store: StoreInfo) => void;
 }) {
   const closed = store.status === "closed_1y";
+  const stationLine = useNearestStationLine(store);
   const radiusLabel = radiusM >= 1000 ? "1km" : `${radiusM}m`;
   return (
     <>
@@ -124,6 +128,15 @@ function StoreInfoBody({
               <span className="tabular-nums">{store.closedOn}</span>
             </Fact>
           )}
+          {!closed && stationLine && (
+            <div className="col-span-2 flex min-w-0 items-center gap-2 rounded-2xl bg-secondary px-3.5 py-3">
+              <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
+              <dt className="sr-only">가까운 지하철역</dt>
+              <dd className="min-w-0 truncate text-[15px] font-extrabold text-foreground tabular-nums">
+                {stationLine}
+              </dd>
+            </div>
+          )}
           {!closed && (
             <>
               <Fact label="인허가">
@@ -172,6 +185,24 @@ function StoreInfoBody({
       </div>
     </>
   );
+}
+
+/** 창이 열린 매장의 지하철역 줄. 매장이 바뀌면 이전 결과를 버리고 새로 부른다 */
+function useNearestStationLine(store: StoreInfo): string | null {
+  const [result, setResult] = useState<{ id: string; line: string | null } | null>(null);
+  const point = stationQueryPoint(store);
+  const id = store.id;
+  const lat = point?.lat;
+  const lng = point?.lng;
+  useEffect(() => {
+    if (lat === undefined || lng === undefined) return;
+    const controller = new AbortController();
+    void loadNearestStationLine({ lat, lng }, { signal: controller.signal }).then((line) => {
+      if (!controller.signal.aborted) setResult({ id, line });
+    });
+    return () => controller.abort();
+  }, [id, lat, lng]);
+  return point && result?.id === id ? result.line : null;
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {

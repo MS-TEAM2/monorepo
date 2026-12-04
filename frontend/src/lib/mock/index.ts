@@ -10,3 +10,4 @@ import "./auth";
 import "./users";
 import "./contracts";
 import "./checklist";
+import "./stations";

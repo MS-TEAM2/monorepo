@@ -69,6 +69,9 @@ export type Store =
       openedWithin1y: boolean;
       x: number;
       y: number;
+      /** 실제 좌표(WGS84). API(A05)로 받은 매장만 있다. 가까운 지하철역(A42)을 찾을 때 쓴다 */
+      lat?: number;
+      lng?: number;
     }
   /** 최근 1년 안에 폐업한 매장. 상호·업종은 공개하지 않는다. `closedOn` 은 API(A05)가 줄 때만 있다 */
   | { id: string; status: "closed_1y"; closedOn?: string; x: number; y: number };
