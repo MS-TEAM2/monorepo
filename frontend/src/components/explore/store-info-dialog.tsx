@@ -126,46 +126,7 @@ function StoreInfoBody({
                 : `${store.licenseYear}년부터 이 자리에서 영업하고 있어요.`}
         </DialogDescription>
 
-        <dl className="grid grid-cols-2 gap-2">
-          <Fact label="관심 상권 핀에서">
-            <span className="tabular-nums">{store.distM.toLocaleString("ko-KR")}m</span>
-          </Fact>
-          <Fact label={`반경 ${radiusLabel}`}>{store.inside ? "안쪽" : "바깥"}</Fact>
-          {closed && store.closedOn && (
-            <Fact label="폐업일">
-              <span className="tabular-nums">{store.closedOn}</span>
-            </Fact>
-          )}
-          {!closed && stationLine && (
-            <div className="col-span-2 flex min-w-0 items-center gap-2 rounded-2xl bg-secondary px-3.5 py-3">
-              <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
-              <dt className="sr-only">가까운 지하철역</dt>
-              <dd className="flex min-w-0 items-baseline gap-1 text-[15px] font-extrabold text-foreground">
-                <span className="truncate">{stationLine.label}</span>
-                <span className="shrink-0 tabular-nums">· {stationLine.detail}</span>
-              </dd>
-            </div>
-          )}
-          {!closed && (
-            <>
-              <Fact label="인허가">
-                <span className="tabular-nums">
-                  {store.licenseYear === null ? "자료 없음" : `${store.licenseYear}년`}
-                </span>
-              </Fact>
-              <Fact label="개업 시기">
-                {store.openedWithin1y ? (
-                  <span className="inline-flex items-center gap-1 text-success-700">
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    1년 이내
-                  </span>
-                ) : (
-                  "1년 넘음"
-                )}
-              </Fact>
-            </>
-          )}
-        </dl>
+        <StoreFacts store={store} radiusLabel={radiusLabel} stationLine={stationLine} />
 
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-ink-400">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -212,6 +173,63 @@ function useNearestStationLine(store: StoreInfo): StationLine | null {
     return () => controller.abort();
   }, [id, lat, lng]);
   return point && result?.id === id ? result.line : null;
+}
+
+/**
+ * 매장 정보 창의 항목 묶음. 영업 매장은 가까운 지하철역 줄이 맨 위(전체 폭)에 오고,
+ * 그 아래에 관심 상권 핀에서 / 반경 / 인허가 / 개업 시기 4개 항목이 이어진다(SCRUM-375).
+ * 폐업 매장은 역 줄 없이 핀에서 / 반경 / 폐업일만 보인다.
+ */
+export function StoreFacts({
+  store,
+  radiusLabel,
+  stationLine,
+}: {
+  store: StoreInfo;
+  radiusLabel: string;
+  stationLine: StationLine | null;
+}) {
+  const closed = store.status === "closed_1y";
+  return (
+    <dl className="grid grid-cols-2 gap-2">
+      {!closed && stationLine && (
+        <div className="col-span-2 flex min-w-0 items-center gap-2 rounded-2xl bg-secondary px-3.5 py-3">
+          <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
+          <dt className="sr-only">가까운 지하철역</dt>
+          <dd className="flex min-w-0 items-baseline gap-1 text-[15px] font-extrabold text-foreground">
+            <span className="truncate">{stationLine.label}</span>
+            <span className="shrink-0 tabular-nums">· {stationLine.detail}</span>
+          </dd>
+        </div>
+      )}
+      <Fact label="관심 상권 핀에서">
+        <span className="tabular-nums">{store.distM.toLocaleString("ko-KR")}m</span>
+      </Fact>
+      <Fact label={`반경 ${radiusLabel}`}>{store.inside ? "안쪽" : "바깥"}</Fact>
+      {closed && store.closedOn && (
+        <Fact label="폐업일">
+          <span className="tabular-nums">{store.closedOn}</span>
+        </Fact>
+      )}
+      {!closed && (
+        <>
+          <Fact label="인허가">
+            <span className="tabular-nums">{store.licenseYear === null ? "자료 없음" : `${store.licenseYear}년`}</span>
+          </Fact>
+          <Fact label="개업 시기">
+            {store.openedWithin1y ? (
+              <span className="inline-flex items-center gap-1 text-success-700">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                1년 이내
+              </span>
+            ) : (
+              "1년 넘음"
+            )}
+          </Fact>
+        </>
+      )}
+    </dl>
+  );
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
