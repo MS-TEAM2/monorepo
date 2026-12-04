@@ -14,14 +14,30 @@ export type Settler<T> = {
   sync: (value: T) => void;
 };
 
+type TimerId = ReturnType<typeof setTimeout>;
+
+export type SettlerTimers = {
+  set: (fn: () => void, ms: number) => TimerId;
+  clear: (id: TimerId) => void;
+};
+
+/**
+ * setTimeout·clearTimeout 을 객체에 그대로 담아 timers.set(...) 으로 부르면 브라우저에서 "Illegal invocation" 이 난다
+ * (window 가 아닌 객체 위에서 불리기 때문). 화살표 함수로 감싸 전역 함수로 부른다.
+ */
+const defaultTimers: SettlerTimers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (id) => clearTimeout(id),
+};
+
 export function createSettler<T>(
   onSettle: (value: T) => void,
   idleMs: number,
-  timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout },
+  timers: SettlerTimers = defaultTimers,
 ): Settler<T> {
+  let timer: TimerId | null = null;
   let pending: { value: T } | null = null;
   let last: { value: T } | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const stop = () => {
     if (timer !== null) timers.clear(timer);

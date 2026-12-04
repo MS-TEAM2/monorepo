@@ -430,7 +430,14 @@ function ProfitPanel({
           <ProfitStat
             label="감당 가능한 월세"
             value={profit.hasExpectedSales ? <AnimatedMan krw={profit.affordableRentKrw} /> : "매출 미입력"}
-            tone={!profit.hasExpectedSales ? "muted" : profit.isDeficitWithoutRent ? "bad" : "good"}
+            // 월손익이 적자면 옆 카드와 같은 빨강으로 둔다. 지금 월세가 감당 가능한 월세를 넘었다는 뜻이다
+            tone={
+              !profit.hasExpectedSales
+                ? "muted"
+                : profit.isDeficitWithoutRent || (monthly !== null && monthly < 0)
+                  ? "bad"
+                  : "good"
+            }
             note={
               !profit.hasExpectedSales
                 ? undefined
@@ -629,7 +636,9 @@ function ProfitStat({
           tone === "default" && "text-foreground",
         )}
       >
-        {value}
+        {/* 굴러가는 숫자(NumberFlow)는 섀도 DOM 레이어라 부모 글자색이 바뀌어도 다시 칠하지 않을 때가 있다.
+            적자↔흑자로 색이 바뀌면 새로 그려 카드 색과 맞춘다 */}
+        <span key={tone}>{value}</span>
       </dd>
       {note && (
         <dd className={cn("text-xs font-bold", tone === "bad" ? "text-destructive" : "text-ink-500")}>{note}</dd>

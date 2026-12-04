@@ -18,8 +18,8 @@ import { haptic } from "@/lib/native";
 export type ToastKind = "success" | "error" | "info";
 
 export type NotifyOptions = {
-  /** 제목 아래 덧붙이는 한 줄 설명 */
-  description?: string;
+  /** 제목 아래 덧붙이는 한 줄 설명. 버튼 모양을 보여 줄 때처럼 아이콘을 섞을 수 있다 */
+  description?: React.ReactNode;
   /** 같은 id 는 하나만 보인다. 기본은 종류+문구라 같은 알림을 연달아 눌러도 쌓이지 않는다 */
   id?: string;
 };
@@ -33,7 +33,15 @@ const ICONS = {
 } satisfies Record<ToastKind, React.ReactNode>;
 
 /** 토스트 한 장. 어두운 알약 모양이라 밝은 화면 어디에 떠도 잘 보인다 */
-export function ToastCard({ kind, title, description }: { kind: ToastKind; title: string; description?: string }) {
+export function ToastCard({
+  kind,
+  title,
+  description,
+}: {
+  kind: ToastKind;
+  title: string;
+  description?: React.ReactNode;
+}) {
   return (
     <div
       // 오류는 바로 읽어 주고, 나머지는 읽던 것을 끊지 않는다
