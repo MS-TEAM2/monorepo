@@ -1139,17 +1139,16 @@ export function ExploreMapView({
     <div className="relative w-full overflow-hidden bg-map-bg select-none h-[calc(100dvh-7.5rem-var(--safe-bottom))] min-h-[520px] md:h-[calc(100dvh-4rem)] md:min-h-[600px] app:h-full app:min-h-0">
       {layers.stores && mapData.loading && (
         // 매장을 받는 동안 지도를 흐리게 덮고 마스코트와 움직이는 점을 보여 준다. 다 받으면 걷혀 매장이 뜬다.
-        // 금방 끝나는 조회에서 깜빡이지 않게 data-loader-delay 로 잠깐 기다렸다 나타난다.
+        // 캐시된 조건은 loading 이 false 라 이 표시가 뜨지 않는다. 그래서 기다리지 않고 핀이 바뀌는 즉시 보여 준다(SCRUM-374).
         // 조건 패널(z-30, entry-modal)보다 아래·지도 버튼(z-20)보다 위에 두어 패널은 흐려지지 않는다.
         // 넓은 화면에서 사이드 패널이 펼쳐져 있으면 마스코트를 패널 오른쪽 지도 한가운데에 둔다(접으면 패널이 inert 가 된다)
         <div
-          data-loader-delay=""
           className={cn(
             "absolute inset-0 z-[25] flex items-center justify-center bg-white/20 backdrop-blur-sm",
             "side:group-has-[[data-coach=explore-panel]:not([inert])]/explore:pl-[clamp(340px,28%,400px)]",
           )}
         >
-          <MascotLoader motion="walk" message="매장을 불러오는 중이에요…" />
+          <MascotLoader instant motion="walk" message="매장을 불러오는 중이에요…" />
         </div>
       )}
       {/* 사용법 안내가 `지도를 길게 눌러 보세요`를 짚는 자리. 눈에 보이지 않고 누름을 가로채지 않는다 */}

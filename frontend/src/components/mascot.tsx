@@ -111,6 +111,8 @@ type MascotLoaderProps = {
   motion?: MascotMotion;
   mood?: MascotMood;
   className?: string;
+  /** true 면 0.3초 기다리지 않고 바로 나타난다. 캐시 적중처럼 조회가 필요 없을 때는 아예 띄우지 않아 깜빡일 일이 없는 자리에 쓴다 */
+  instant?: boolean;
 };
 
 /**
@@ -126,12 +128,13 @@ export function MascotLoader({
   motion = "hop",
   mood = "default",
   className,
+  instant = false,
 }: MascotLoaderProps) {
   return (
     <div
       role="status"
       aria-live="polite"
-      data-loader-delay=""
+      data-loader-delay={instant ? undefined : ""}
       className={cn("flex flex-col items-center gap-3 text-center", className)}
     >
       <Mascot animated motion={motion} mood={mood} className={size === "lg" ? "size-28" : "size-20"} />
