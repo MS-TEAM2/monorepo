@@ -10,10 +10,13 @@
  */
 
 /** 앱과 웹이 서로 다른 버전일 때(앱은 스토어 심사로 늦게 배포된다) 기능 지원 여부를 판단하는 번호. */
-export const BRIDGE_VERSION = 3;
+export const BRIDGE_VERSION = 4;
 
 /** 이 번호부터 scanDocument·haptic 을 지원한다 */
 export const NATIVE_SCAN_BRIDGE_VERSION = 3;
+
+/** 이 번호부터 registerPush(푸시 알림 권한·토큰)를 지원한다. 구버전 앱에는 알림 안내를 보여 주지 않는다 */
+export const NATIVE_PUSH_BRIDGE_VERSION = 4;
 
 /** 앱이 웹뷰 User-Agent 끝에 붙이는 이름. 예: "... AXApp/0.1.0" */
 export const APP_USER_AGENT_NAME = "AXApp";
@@ -57,6 +60,15 @@ export type BridgeRequests = {
     payload: { maxPages: number; quality: number };
     result: { images: string[] };
   };
+  /**
+   * 푸시 알림 토큰을 돌려준다. prompt 가 true 면 아직 묻지 않은 권한을 OS 에 요청하고, false 면 이미
+   * 허용된 때만 토큰을 준다(로그인할 때 조용히 다시 등록하는 용도). iPhone 앱에서만 granted 를 돌려주고
+   * Android 는 푸시를 쓰지 않으므로 unsupported 다. 허용하지 않았으면 denied. (bridgeVersion 4+)
+   */
+  registerPush: {
+    payload: { prompt: boolean };
+    result: { status: "granted"; token: string } | { status: "denied" | "unsupported" };
+  };
   /** 짧은 진동. 단계 완료·오류 같은 순간에만 쓴다. (bridgeVersion 3+) */
   haptic: {
     payload: { style: HapticStyle };
@@ -84,6 +96,7 @@ const REQUEST_TYPES: readonly BridgeRequestType[] = [
   "openAuthSession",
   "scanDocument",
   "haptic",
+  "registerPush",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -119,6 +132,8 @@ function isValidPayload(type: BridgeRequestType, payload: unknown): boolean {
         payload.quality >= 10 &&
         payload.quality <= 100
       );
+    case "registerPush":
+      return typeof payload.prompt === "boolean";
     case "haptic":
       return typeof payload.style === "string" && (HAPTIC_STYLES as readonly string[]).includes(payload.style);
   }
@@ -149,4 +164,23 @@ export function toInjectedResponse(message: AppToWebMessage): string {
 /** 앱이 페이지 로드 전에 주입할 JS 코드. 앱 정보를 전역 변수에 넣는다. */
 export function toInjectedAppInfo(info: AppInfo): string {
   return `window.${APP_INFO_GLOBAL} = ${JSON.stringify(info)}; true;`;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 푸시 알림의 data 를 웹 안에서 열 경로로 바꾼다. 알 수 없는 종류나 형식이 틀린 값은 null.
+ * 서버는 주소를 보내지 않고 종류와 계약 ID 만 보낸다. 경로는 여기서 만들어 우리 화면만 열린다.
+ * - 계약서 분석 완료 → 조건 확인(/contract/review?id=), 실패 → 계약서 올리기(/contract)
+ * - 정기 알림 → 홈(/)
+ */
+export function resolvePushRoute(data: unknown): string | null {
+  if (!isRecord(data)) return null;
+  if (data.kind === "hourly_reminder") return "/";
+  if (data.kind !== "contract_result") return null;
+  if (data.result === "failed") return "/contract";
+  if (data.result === "completed" && typeof data.contract_id === "string" && UUID.test(data.contract_id)) {
+    return `/contract/review?id=${data.contract_id}`;
+  }
+  return null;
 }

@@ -8,6 +8,7 @@ import { AnimatedSplash } from "./components/AnimatedSplash";
 import { DocumentScanner } from "./components/DocumentScanner";
 import { WebShell } from "./components/WebShell";
 import { WEB_BACKGROUND, webUrl } from "./config";
+import { installPushHandlers } from "./lib/push";
 import { currentScan, finishScan, subscribeScan } from "./lib/scan-session";
 
 // 움직이는 스플래시가 그려질 때까지 네이티브 스플래시를 그대로 둔다 (AnimatedSplash 가 숨긴다)
@@ -22,6 +23,9 @@ export default function App() {
   const scan = useSyncExternalStore(subscribeScan, currentScan);
   const onWebReady = useCallback(() => setWebReady(true), []);
   const onSplashDone = useCallback(() => setSplashDone(true), []);
+
+  // 푸시 알림을 누르면 그 화면을 연다(iPhone만). 알림 이동 경로는 packages/bridge 의 resolvePushRoute 가 정한다
+  useEffect(() => installPushHandlers(), []);
 
   useEffect(() => {
     const timer = setTimeout(() => setWebReady(true), SPLASH_MAX_MS);

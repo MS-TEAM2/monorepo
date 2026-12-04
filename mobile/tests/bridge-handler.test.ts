@@ -11,7 +11,27 @@ const nativeMocks = vi.hoisted(() => ({
   notificationAsync: vi.fn(),
 }));
 
+const pushMocks = vi.hoisted(() => ({
+  getPermissionsAsync: vi.fn(),
+  requestPermissionsAsync: vi.fn(),
+  getExpoPushTokenAsync: vi.fn(),
+  platform: { OS: "ios" },
+}));
+
 vi.mock("expo-web-browser", () => browserMocks);
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { extra: { eas: { projectId: "project-1" } } }, easConfig: undefined },
+}));
+vi.mock("expo-notifications", () => ({
+  getPermissionsAsync: pushMocks.getPermissionsAsync,
+  requestPermissionsAsync: pushMocks.requestPermissionsAsync,
+  getExpoPushTokenAsync: pushMocks.getExpoPushTokenAsync,
+  setNotificationHandler: vi.fn(),
+  addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
+  getLastNotificationResponseAsync: vi.fn(async () => null),
+  clearLastNotificationResponseAsync: vi.fn(async () => {}),
+  DEFAULT_ACTION_IDENTIFIER: "default",
+}));
 vi.mock("expo-haptics", () => ({
   impactAsync: nativeMocks.impactAsync,
   notificationAsync: nativeMocks.notificationAsync,
@@ -19,6 +39,7 @@ vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
 }));
 vi.mock("react-native", () => ({
+  Platform: pushMocks.platform,
   Linking: { openURL: vi.fn() },
   Share: { share: vi.fn(), sharedAction: "shared" },
 }));
@@ -141,5 +162,79 @@ describe("문서 스캔·진동 브리지 처리 (bridgeVersion 3)", () => {
 
     expect(nativeMocks.notificationAsync).toHaveBeenCalledWith("success");
     expect(nativeMocks.impactAsync).toHaveBeenCalledWith("light");
+  });
+});
+
+describe("registerPush", () => {
+  const request = (prompt: boolean) =>
+    ({ id: "push-1", type: "registerPush", payload: { prompt } }) satisfies WebToAppMessage;
+
+  beforeEach(() => {
+    pushMocks.platform.OS = "ios";
+    pushMocks.getPermissionsAsync.mockReset();
+    pushMocks.requestPermissionsAsync.mockReset();
+    pushMocks.getExpoPushTokenAsync.mockReset();
+  });
+
+  it("이미 허용했으면 묻지 않고 토큰을 준다", async () => {
+    pushMocks.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    pushMocks.getExpoPushTokenAsync.mockResolvedValue({ data: "ExponentPushToken[abc]" });
+
+    const response = await handleBridgeMessage(request(false));
+
+    expect(response).toEqual({
+      id: "push-1",
+      ok: true,
+      result: { status: "granted", token: "ExponentPushToken[abc]" },
+    });
+    expect(pushMocks.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(pushMocks.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: "project-1" });
+  });
+
+  it("prompt 가 false 면 허용하지 않은 사용자에게 권한 창을 띄우지 않는다", async () => {
+    pushMocks.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+
+    const response = await handleBridgeMessage(request(false));
+
+    expect(response).toEqual({ id: "push-1", ok: true, result: { status: "denied" } });
+    expect(pushMocks.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it("prompt 가 true 면 권한을 묻고 허용하면 토큰을 준다", async () => {
+    pushMocks.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+    pushMocks.requestPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    pushMocks.getExpoPushTokenAsync.mockResolvedValue({ data: "ExponentPushToken[abc]" });
+
+    const response = await handleBridgeMessage(request(true));
+
+    expect(response).toMatchObject({ ok: true, result: { status: "granted" } });
+    expect(pushMocks.requestPermissionsAsync).toHaveBeenCalledOnce();
+  });
+
+  it("사용자가 거부했으면 denied 이고 다시 묻지 않는다", async () => {
+    pushMocks.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: false });
+
+    const response = await handleBridgeMessage(request(true));
+
+    expect(response).toEqual({ id: "push-1", ok: true, result: { status: "denied" } });
+    expect(pushMocks.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it("Android 는 푸시를 쓰지 않아 unsupported 다", async () => {
+    pushMocks.platform.OS = "android";
+
+    const response = await handleBridgeMessage(request(true));
+
+    expect(response).toEqual({ id: "push-1", ok: true, result: { status: "unsupported" } });
+    expect(pushMocks.getPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it("토큰을 얻지 못하면 오류로 돌려준다", async () => {
+    pushMocks.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    pushMocks.getExpoPushTokenAsync.mockRejectedValue(new Error("simulator"));
+
+    const response = await handleBridgeMessage(request(false));
+
+    expect(response).toMatchObject({ id: "push-1", ok: false });
   });
 });
