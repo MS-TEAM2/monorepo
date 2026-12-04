@@ -86,7 +86,7 @@ export function ConsentGate({ children }: { children: ReactNode }) {
               약관에 동의하면 이어서 볼 수 있어요.
             </p>
           ) : (
-            <MascotLoader message="약관 동의 여부를 확인하는 중이에요…" />
+            <MascotLoader mood="thinking" message="약관 동의 여부를 확인하는 중이에요…" />
           )}
         </main>
       ) : (
