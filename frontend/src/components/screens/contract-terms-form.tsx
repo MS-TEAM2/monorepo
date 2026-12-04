@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
-import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { MascotSpinner } from "@/components/mascot";
 import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
 import {
@@ -29,6 +30,7 @@ import {
   dateFromInput,
   detailSummary,
   endDateAfter,
+  formatDateInput,
   formatPeriod,
   inputFromDate,
   LOW_CONFIDENCE,
@@ -54,7 +56,7 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
   restore: INC.largeMan,
 };
 
-/** 하단 고정 영역의 주 버튼 (저장하기·반영 결과 보기) */
+/** 하단 고정 영역의 주 버튼 (조건 검토하기) */
 const PRIMARY_ACTION_CLASS =
   "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary text-center font-extrabold max-[359px]:text-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
 
@@ -205,7 +207,7 @@ export function ContractTermsForm({
             ) : (
               <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
             )}
-            {submitting ? "저장하는 중이에요…" : submitLabel}
+            {submitting ? "검토하는 중이에요…" : submitLabel}
           </button>
         </div>
       </StickyActions>
@@ -223,7 +225,7 @@ export function ContractTermsForm({
             <AlertDialogIcon>
               <ClipboardCheck />
             </AlertDialogIcon>
-            <AlertDialogTitle>이 값으로 저장할까요?</AlertDialogTitle>
+            <AlertDialogTitle>이 값으로 검토할까요?</AlertDialogTitle>
             {confirmSave?.resaving ? (
               <AlertDialogDescription className="flex gap-2 rounded-2xl border border-warning-line bg-warning-soft px-3 py-2 text-left text-[13px] text-warning-700 sm:text-sm">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -240,7 +242,7 @@ export function ContractTermsForm({
           </AlertDialogHeader>
           <DiagnosisInputSummary className="min-h-0 overflow-y-auto" groups={pendingSummary} />
           <AlertDialogFooter>
-            <AlertDialogCancel>다시 보기</AlertDialogCancel>
+            <AlertDialogCancel>수정하기</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const confirmed = pending;
@@ -248,7 +250,7 @@ export function ContractTermsForm({
                 if (confirmed) onSubmit(confirmed);
               }}
             >
-              이대로 저장하기
+              이대로 검토하기
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -285,8 +287,98 @@ const evidenceOf = (field: ContractField) =>
 const CALENDAR_YEARS_BEFORE = 10;
 const CALENDAR_YEARS_AFTER = 15;
 
-/** 달력에 보여 줄 날짜 이름 (예: 2027.03.01) */
-const dotted = (input: string) => (dateFromInput(input) ? input.replace(/-/g, ".") : null);
+/**
+ * 날짜 입력 칸. 숫자 8자리를 직접 칠 수 있고, 칸을 누르면 그 아래에 달력이 뜬다.
+ * 달력에서 날짜를 고르면 숫자로 친 것과 같은 `YYYY-MM-DD`가 들어가고 달력은 바로 닫힌다.
+ * 칸에 날짜가 있으면 그 달을, 없으면 `fallback`(종료일이면 시작일) 달을, 그것도 없으면 이번 달을 연다.
+ * 달력이 떠도 포커스는 칸에 남아 키보드로 계속 칠 수 있고, 날짜를 다 치면 닫힌다
+ */
+function DateField({
+  id,
+  value,
+  fallback,
+  describedBy,
+  invalid,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  fallback?: string;
+  describedBy?: string;
+  invalid: boolean;
+  onChange: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selected = dateFromInput(value);
+  const thisYear = new Date().getFullYear();
+
+  const type = (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const typed = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, "").length;
+    const next = formatDateInput(input.value);
+    // 중간을 고칠 때 커서가 끝으로 밀리지 않게, 커서 앞의 숫자 수가 같은 자리에 둔다
+    const caret = typed + (typed > 4 ? 1 : 0) + (typed > 6 ? 1 : 0);
+    input.value = next;
+    input.setSelectionRange(caret, caret);
+    onChange(next);
+    if (dateFromInput(next)) setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={value}
+          placeholder="숫자 8자리"
+          onChange={type}
+          onClick={() => setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === "Tab") setOpen(false);
+          }}
+          aria-haspopup="dialog"
+          aria-describedby={describedBy}
+          aria-invalid={invalid ? true : undefined}
+          aria-required
+          className={cn(
+            INPUT_CLASS,
+            // 날짜는 길이가 같아 가운데 두고, 좌우 여백을 같게 한다(오른쪽 정렬이면 375px 2열에서 오른쪽이 붙어 보인다)
+            "min-w-0 px-2 text-center tabular-nums",
+            invalid && "border-destructive focus:border-destructive",
+          )}
+        />
+      </PopoverAnchor>
+      <PopoverContent
+        align="center"
+        className="w-auto p-0"
+        // 칸에 포커스를 둔 채 달력만 띄운다. 칸을 다시 눌러도 닫혔다 열리지 않는다
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          if (event.target === inputRef.current) event.preventDefault();
+        }}
+      >
+        <Calendar
+          mode="single"
+          captionLayout="dropdown"
+          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
+          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
+          selected={selected}
+          defaultMonth={selected ?? dateFromInput(fallback ?? "")}
+          onSelect={(date) => {
+            // 고른 날을 다시 누르면 선택이 풀리는데, 칸은 그대로 두고 닫기만 한다(지우기는 숫자 칸에서 한다)
+            if (date) onChange(inputFromDate(date));
+            setOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** 계약 기간 카드. 시작일·종료일을 한 번에 확인하고, 계산한 기간은 제목 옆에 보여 준다 */
 function PeriodField({
@@ -299,9 +391,6 @@ function PeriodField({
   const baseId = useId();
   const manual = useContext(ManualContext);
   const titleId = `${baseId}-title`;
-  const [activeKey, setActiveKey] = useState("start");
-  /** 1·2·3년 버튼으로 종료일이 바뀌면 달력이 그 달로 다시 열린다 */
-  const [resetKey, setResetKey] = useState(0);
   const [first] = card;
   if (!first) return null;
   const start = card.find((field) => field.key === "start")?.input ?? "";
@@ -319,8 +408,6 @@ function PeriodField({
   // 직접 입력에는 원문 근거가 없어 연결할 안내 문구도 없다
   const hintIdOf = (field: ContractField) => (manual ? undefined : `${baseId}-${shared ? "period" : field.key}-hint`);
   const shortName = (field: ContractField) => (field.key === "start" ? "시작일" : "종료일");
-  const active = card.find((field) => field.key === activeKey) ?? first;
-  const thisYear = new Date().getFullYear();
 
   return (
     <div role="group" aria-labelledby={titleId}>
@@ -340,55 +427,37 @@ function PeriodField({
         {shared && <ConfidenceBadge field={first} />}
       </div>
 
-      {/* 어느 날짜를 고를지 정하는 탭. 고른 날짜를 같이 보여 줘 입력 칸을 대신한다 */}
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label="고를 날짜">
-        {card.map((field) => {
-          const on = field.key === active.key;
-          const text = dotted(field.input);
-          return (
-            <button
-              type="button"
-              key={field.key}
-              aria-pressed={on}
-              aria-describedby={hintIdOf(field)}
-              onClick={() => setActiveKey(field.key)}
-              className={cn(
-                "flex min-h-14 min-w-0 flex-col items-center justify-center rounded-2xl border px-2 py-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
-                on ? "border-primary bg-primary-soft" : "border-input bg-card",
-                problem && "border-destructive",
-              )}
+      {/* 375px 보다 좁으면 16px 날짜가 한 줄에 둘 들어가지 않아 위아래로 둔다 */}
+      <div className="grid grid-cols-1 items-end gap-x-1 gap-y-2 min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        {card.map((field, index) => (
+          <Fragment key={field.key}>
+            {index > 0 && (
+              <span aria-hidden="true" className="hidden h-12 items-center text-ink-400 min-[375px]:flex">
+                ~
+              </span>
+            )}
+            <Labeled
+              sub
+              label={
+                <>
+                  <span className="sr-only">계약 </span>
+                  {shortName(field)}
+                </>
+              }
             >
-              <span className="text-xs font-bold text-ink-500">
-                <span className="sr-only">계약 </span>
-                {shortName(field)}
-              </span>
-              <span className={cn("text-base font-bold tabular-nums", text ? "text-foreground" : "text-ink-300")}>
-                {text ?? "날짜 선택"}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 375px 안에 7칸이 들어가도록 칸 크기를 카드 너비에서 나눈다. 카드 안쪽 여백(16px)을 8px씩 파고들어 날짜 칸을 41px 쪽으로 키운다. 같은 날을 다시 눌러도 선택이 풀리지 않는다 */}
-      <div className="-mx-2 mt-2 w-[calc(100%+1rem)] @container sm:mx-auto sm:w-full sm:max-w-sm">
-        <Calendar
-          key={`${active.key}-${resetKey}`}
-          mode="single"
-          required
-          captionLayout="dropdown"
-          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
-          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
-          selected={dateFromInput(active.input)}
-          defaultMonth={dateFromInput(active.input) ?? dateFromInput(active.key === "end" ? start : "")}
-          onSelect={(date) => {
-            onPatch(active.key, { input: inputFromDate(date) });
-            // 시작일을 고른 뒤 종료일이 비었으면 이어서 종료일을 고르게 한다
-            if (active.key === "start" && end === "") setActiveKey("end");
-          }}
-          className="w-full p-0 min-[375px]:p-0 [--cell-size:calc(100cqw/7)] min-[375px]:[--cell-size:calc(100cqw/7)]"
-          classNames={{ root: "w-full" }}
-        />
+              {(id) => (
+                <DateField
+                  id={id}
+                  value={field.input}
+                  fallback={field.key === "end" ? start : undefined}
+                  describedBy={hintIdOf(field)}
+                  invalid={problem !== null}
+                  onChange={(date) => onPatch(field.key, { input: date })}
+                />
+              )}
+            </Labeled>
+          </Fragment>
+        ))}
       </div>
 
       {/* 금액 칸의 더하기 버튼과 같은 모양. 시작일부터 센 종료일을 넣는다 */}
@@ -402,12 +471,7 @@ function PeriodField({
               key={years}
               disabled={target === null}
               aria-pressed={selected}
-              onClick={() => {
-                if (!target) return;
-                onPatch("end", { input: target });
-                setActiveKey("end");
-                setResetKey((value) => value + 1);
-              }}
+              onClick={() => target && onPatch("end", { input: target })}
               className={cn(
                 SMALL_TAP,
                 "h-7 min-w-11 rounded-full px-2.5 text-xs font-bold tabular-nums transition-colors before:-inset-y-2 disabled:bg-muted disabled:text-ink-300",
