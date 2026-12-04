@@ -1,39 +1,50 @@
-import { SAMPLE_PLACES } from "@/lib/address/sample-places";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
 import type { NearestStationResponse } from "@/lib/api/stations";
-import { offsetToLatLng } from "@/lib/explore";
 import { resolveSampleRegion } from "@/lib/mock/regions";
-import { NEIGHBORHOODS } from "@/lib/mock/startup/data";
 
 /**
- * A42 예시 응답. 역은 두 가지다.
- * - 서울 열린데이터광장 역사마스터 샘플 5건(2026-12-04 호출 결과, 실제 좌표)
- * - 예시 동·예시 주소마다 중심에서 약 290m 떨어진 `○○동 예시`역 1곳. 실제 역이 아니라 화면 확인용 값이다.
- *   예시 매장은 예시 상권 둘레에만 있어서 이것이 없으면 예시 모드에서 줄을 볼 수 없다.
- * 예시 상권에서 1km 넘게 떨어진 곳은 null 이라 숨김도 확인할 수 있다.
+ * A42 예시 응답. 역은 서울시 역사마스터 정보(784행, 2026-12-04 SCRUM-364에서 받은 CSV)의 실제 행 일부다.
+ * 예시 동(NEIGHBORHOODS)·예시 주소(SAMPLE_PLACES) 중심마다 1km 안 가장 가까운 역과 그 역의 환승 노선 행,
+ * 그리고 세종대로 일대(시청·서울역 등)를 둔다. 예시 상권에서 1km 넘게 떨어진 곳은 null 이다.
  */
-const SOURCE_SAMPLE_STATIONS = [
-  { name: "서울역", line: "1호선", lat: 37.556228, lng: 126.972135 },
-  { name: "시청", line: "1호선", lat: 37.565715, lng: 126.977088 },
-  { name: "종각", line: "1호선", lat: 37.570161, lng: 126.982923 },
-  { name: "종로3가", line: "1호선", lat: 37.570406, lng: 126.991847 },
-  { name: "종로5가", line: "1호선", lat: 37.570926, lng: 127.001849 },
-];
-// 지도의 예시 동(NEIGHBORHOODS)과 주소 검색 예시(SAMPLE_PLACES)는 중심이 달라 둘 다 둔다
-const PLACE_SAMPLE_STATIONS = [
-  ...NEIGHBORHOODS.map((place) => ({ name: `${place.shortName} 예시`, center: place })),
-  ...SAMPLE_PLACES.flatMap((place) =>
-    place.region?.dong_name ? [{ name: `${place.region.dong_name} 예시`, center: place }] : [],
-  ),
-].map(({ name, center }) => ({ name, line: "예시선", ...offsetToLatLng(center, 250, -150) }));
-const SAMPLE_STATIONS = [...SOURCE_SAMPLE_STATIONS, ...PLACE_SAMPLE_STATIONS];
+const SAMPLE_STATIONS = [
+  { id: "0150", name: "서울역", line: "1호선", lat: 37.556228, lng: 126.972135 },
+  { id: "0151", name: "시청", line: "1호선", lat: 37.565715, lng: 126.977088 },
+  { id: "0152", name: "종각", line: "1호선", lat: 37.570161, lng: 126.982923 },
+  { id: "0153", name: "종로3가", line: "1호선", lat: 37.570406, lng: 126.991847 },
+  { id: "0154", name: "종로5가", line: "1호선", lat: 37.570926, lng: 127.001849 },
+  { id: "0201", name: "시청", line: "2호선", lat: 37.563588, lng: 126.975411 },
+  { id: "0211", name: "성수", line: "2호선", lat: 37.544581, lng: 127.055961 },
+  { id: "0216", name: "잠실(송파구청)", line: "2호선", lat: 37.513262, lng: 127.100159 },
+  { id: "0221", name: "역삼", line: "2호선", lat: 37.500622, lng: 127.036456 },
+  { id: "0222", name: "강남", line: "2호선", lat: 37.49799, lng: 127.027912 },
+  { id: "0228", name: "서울대입구(관악구청)", line: "2호선", lat: 37.481247, lng: 126.952739 },
+  { id: "0239", name: "홍대입구", line: "2호선", lat: 37.55679, lng: 126.923708 },
+  { id: "1262", name: "공덕", line: "경의중앙선", lat: 37.542596, lng: 126.952099 },
+  { id: "1264", name: "홍대입구", line: "경의중앙선", lat: 37.557641, lng: 126.926683 },
+  { id: "1847", name: "서울숲", line: "분당선", lat: 37.543617, lng: 127.044707 },
+  { id: "2528", name: "여의나루", line: "5호선", lat: 37.527098, lng: 126.932901 },
+  { id: "2530", name: "공덕", line: "5호선", lat: 37.544431, lng: 126.951372 },
+  { id: "2534", name: "광화문(세종문화회관)", line: "5호선", lat: 37.571525, lng: 126.97717 },
+  { id: "2549", name: "강동", line: "5호선", lat: 37.535804, lng: 127.132481 },
+  { id: "2627", name: "공덕", line: "6호선", lat: 37.543555, lng: 126.951678 },
+  { id: "2631", name: "이태원", line: "6호선", lat: 37.534488, lng: 126.994302 },
+  { id: "2815", name: "잠실(송파구청)", line: "8호선", lat: 37.514692, lng: 127.104338 },
+  { id: "4202", name: "공덕", line: "공항철도1호선", lat: 37.54253, lng: 126.952024 },
+  { id: "4203", name: "홍대입구", line: "공항철도1호선", lat: 37.557438, lng: 126.926715 },
+  { id: "4307", name: "강남", line: "신분당선", lat: 37.496837, lng: 127.028104 },
+] as const;
 
+/** 서버(A42)와 같은 기준: 1,000m 안, 같은 이름 500m 안은 한 역(환승역), 분당 67m */
 const MAX_DISTANCE_M = 1000;
+const TRANSFER_RADIUS_M = 500;
 const WALK_METERS_PER_MINUTE = 67;
 const EARTH_RADIUS_M = 6_371_000;
 
-function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+type LatLng = { lat: number; lng: number };
+
+function distanceM(a: LatLng, b: LatLng): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
   const dLng = toRad(b.lng - a.lng);
@@ -42,15 +53,26 @@ function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: numbe
 }
 
 export function sampleNearestStation(lat: number, lng: number): NearestStationResponse {
-  const nearest = SAMPLE_STATIONS.map((station) => ({ station, distance: distanceM({ lat, lng }, station) })).reduce(
-    (best, next) => (next.distance < best.distance ? next : best),
+  const here = { lat, lng };
+  const nearest = SAMPLE_STATIONS.map((station) => ({ station, distance: distanceM(here, station) })).reduce(
+    (best, next) =>
+      next.distance < best.distance || (next.distance === best.distance && next.station.id < best.station.id)
+        ? next
+        : best,
   );
   if (nearest.distance > MAX_DISTANCE_M) return { station: null };
+  const lines = [
+    ...new Set(
+      SAMPLE_STATIONS.filter(
+        (row) => row.name === nearest.station.name && distanceM(nearest.station, row) <= TRANSFER_RADIUS_M,
+      ).map((row) => row.line),
+    ),
+  ].sort();
   const meters = Math.floor(nearest.distance + 0.5);
   return {
     station: {
       name: nearest.station.name,
-      lines: [nearest.station.line],
+      lines,
       distance_m: meters,
       walk_minutes: Math.max(1, Math.ceil(meters / WALK_METERS_PER_MINUTE)),
     },

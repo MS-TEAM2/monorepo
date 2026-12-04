@@ -29,15 +29,27 @@ describe("stationLabel", () => {
     expect(stationLabel("서울역")).toBe("서울역");
     expect(stationLabel(" 종각 ")).toBe("종각역");
   });
+
+  it("괄호 부제는 빼고 본 이름에 역을 붙인다(실제 역사마스터 이름)", () => {
+    expect(stationLabel("양재(서초구청)")).toBe("양재역");
+    expect(stationLabel("남한산성입구(성남법원.검찰청)")).toBe("남한산성입구역");
+    expect(stationLabel("아라(북부법원?검찰청)")).toBe("아라역");
+    expect(stationLabel("4.19민주묘지")).toBe("4.19민주묘지역");
+    expect(stationLabel("서울")).toBe("서울역");
+  });
 });
 
 describe("nearestStationLine", () => {
   it("역·거리·도보 분을 한 줄로 만든다", () => {
-    expect(nearestStationLine(CITY_HALL)).toBe("시청역 · 230m · 도보 약 4분");
+    expect(nearestStationLine(CITY_HALL)).toEqual({
+      label: "시청역",
+      detail: "230m · 도보 약 4분",
+      text: "시청역 · 230m · 도보 약 4분",
+    });
   });
 
   it("천 단위 쉼표를 넣는다", () => {
-    expect(nearestStationLine({ ...CITY_HALL, distance_m: 1000, walk_minutes: 15 })).toBe(
+    expect(nearestStationLine({ ...CITY_HALL, distance_m: 1000, walk_minutes: 15 })?.text).toBe(
       "시청역 · 1,000m · 도보 약 15분",
     );
   });
@@ -75,7 +87,9 @@ describe("loadNearestStationLine", () => {
     const fetchStation = vi.fn().mockResolvedValue({ station: CITY_HALL });
     const signal = new AbortController().signal;
 
-    await expect(loadNearestStationLine(point, { signal, fetchStation })).resolves.toBe("시청역 · 230m · 도보 약 4분");
+    await expect(loadNearestStationLine(point, { signal, fetchStation })).resolves.toMatchObject({
+      text: "시청역 · 230m · 도보 약 4분",
+    });
     expect(fetchStation).toHaveBeenCalledWith(point, signal);
   });
 
@@ -107,6 +121,12 @@ describe("A42 예시 응답", () => {
       const { station } = sampleNearestStation(place.lat, place.lng);
       expect(station, `${place.lat},${place.lng}`).not.toBeNull();
     }
+  });
+
+  it("서버처럼 같은 이름 500m 안 노선을 묶는다(공덕 환승역)", () => {
+    const { station } = sampleNearestStation(37.544, 126.9515);
+    expect(station?.name).toBe("공덕");
+    expect(station?.lines).toEqual(["5호선", "6호선", "경의중앙선", "공항철도1호선"]);
   });
 
   it("1,000m 밖이면 null 이다", () => {

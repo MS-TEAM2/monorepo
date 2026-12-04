@@ -150,6 +150,67 @@ def test_cli_failure_does_not_print_secrets(monkeypatch, capsys):
     assert "secret" not in out
 
 
+# ---------- CSV (--csv) ----------
+CSV_TEXT = "station_id,name,line,lat,lng\n" + "\n".join(",".join(row) for row in SAMPLE) + "\n"
+
+
+def test_read_csv_gives_the_same_rows_as_the_api(tmp_path):
+    path = tmp_path / "subway_stations.csv"
+    # 엑셀이 붙이는 BOM과 열 이름 앞뒤 공백도 읽는다
+    path.write_text("﻿" + CSV_TEXT.replace("lat,lng", " lat , lng "), encoding="utf-8")
+
+    result = stations.clean(stations.read_csv(path))
+
+    assert result.stations.equals(stations.clean(raw(SAMPLE)).stations)
+    assert result.excluded_count == 0
+
+
+def test_read_csv_keeps_leading_zeros_and_counts_blank_coordinates(tmp_path):
+    path = tmp_path / "s.csv"
+    path.write_text(CSV_TEXT + "0999,좌표 없음,1호선,,\n", encoding="utf-8")
+
+    result = stations.clean(stations.read_csv(path))
+
+    assert result.stations["station_id"].tolist() == ["0150", "0151", "0201"]
+    assert result.excluded_count == 1
+
+
+@pytest.mark.parametrize(
+    "content", ["station_id,name,line,lat\n0150,서울역,1호선,37.5\n", "station_id,name\n"]
+)
+def test_read_csv_without_required_columns_fails(tmp_path, content):
+    path = tmp_path / "s.csv"
+    path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(FetchError, match="필요한 열"):
+        stations.read_csv(path)
+
+
+def test_read_csv_missing_file_fails_without_path_details(tmp_path):
+    with pytest.raises(FetchError) as raised:
+        stations.read_csv(tmp_path / "없음.csv")
+    assert str(tmp_path) not in str(raised.value)
+
+
+def test_cli_csv_needs_no_api_key_and_reports_unknown_base_date(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("SEOUL_OPENAPI_KEY", raising=False)
+    monkeypatch.setattr(stations, "fetch_api", lambda key: pytest.fail("CSV면 API를 부르지 않는다"))
+    path = tmp_path / "s.csv"
+    path.write_text(CSV_TEXT, encoding="utf-8")
+
+    assert stations.main(["--csv", str(path), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert '"rows": 3' in out
+    assert '"base_date": null' in out
+
+
+def test_cli_base_date_is_only_for_csv(monkeypatch):
+    monkeypatch.setenv("SEOUL_OPENAPI_KEY", "key")
+    with pytest.raises(SystemExit) as exit_info:
+        stations.main(["--dry-run", "--base-date", "2026-12-01"])
+    assert exit_info.value.code == 2
+
+
 # ---------- DB ----------
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -230,6 +291,58 @@ def test_load_writes_points_and_records_the_run(engine):
         4326,
     )
     assert runs(engine) == [("succeeded", 3, 1, None)]
+
+
+def base_dates(engine) -> list:
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        return conn.scalars(
+            text(
+                "SELECT base_date FROM ingest_runs WHERE dataset = 'subway_stations' "
+                "ORDER BY started_at"
+            )
+        ).all()
+
+
+@needs_db
+def test_csv_load_records_the_given_base_date_or_leaves_it_empty(engine, tmp_path):
+    from datetime import date
+
+    path = tmp_path / "s.csv"
+    path.write_text(CSV_TEXT, encoding="utf-8")
+    result = stations.clean(stations.read_csv(path))
+
+    stations.load(engine, result)
+    stations.load(engine, result, date(2026, 12, 1))
+
+    assert base_dates(engine) == [None, date(2026, 12, 1)]
+
+
+@needs_db
+def test_count_in_service_area_counts_only_points_inside_active_dongs(engine):
+    from sqlalchemy import text
+
+    stations.load(
+        engine,
+        stations.clean(raw([*SAMPLE, ("1750", "광명", "경부선", "37.416182", "126.884466")])),
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO regions (dong_code, dong_name, gu_name, boundary, boundary_version, "
+                "is_active) VALUES ('11140520', '소공동', '중구', "
+                "ST_Multi(ST_MakeEnvelope(126.96, 37.55, 126.99, 37.57, 4326)), "
+                "'2026-10-01', true), "
+                "('11999999', '없어진동', '중구', "
+                "ST_Multi(ST_MakeEnvelope(126.8, 37.4, 126.9, 37.43, 4326)), '2026-10-01', false)"
+            )
+        )
+
+    # 서울역 1행·시청 2행은 동 안이고, 광명은 없어진 동 안이라 세지 않는다.
+    # 서울 밖 역도 지우지 않는다.
+    assert stations.count_in_service_area(engine) == 3
+    assert len(table(engine)) == 4
 
 
 @needs_db

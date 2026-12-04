@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Store as StoreItem } from "@/lib/mock/startup/types";
-import { loadNearestStationLine, stationQueryPoint } from "@/lib/nearest-station";
+import { loadNearestStationLine, stationQueryPoint, type StationLine } from "@/lib/nearest-station";
 import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
@@ -132,8 +132,9 @@ function StoreInfoBody({
             <div className="col-span-2 flex min-w-0 items-center gap-2 rounded-2xl bg-secondary px-3.5 py-3">
               <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
               <dt className="sr-only">가까운 지하철역</dt>
-              <dd className="min-w-0 truncate text-[15px] font-extrabold text-foreground tabular-nums">
-                {stationLine}
+              <dd className="flex min-w-0 items-baseline gap-1 text-[15px] font-extrabold text-foreground">
+                <span className="truncate">{stationLine.label}</span>
+                <span className="shrink-0 tabular-nums">· {stationLine.detail}</span>
               </dd>
             </div>
           )}
@@ -188,8 +189,8 @@ function StoreInfoBody({
 }
 
 /** 창이 열린 매장의 지하철역 줄. 매장이 바뀌면 이전 결과를 버리고 새로 부른다 */
-function useNearestStationLine(store: StoreInfo): string | null {
-  const [result, setResult] = useState<{ id: string; line: string | null } | null>(null);
+function useNearestStationLine(store: StoreInfo): StationLine | null {
+  const [result, setResult] = useState<{ id: string; line: StationLine | null } | null>(null);
   const point = stationQueryPoint(store);
   const id = store.id;
   const lat = point?.lat;

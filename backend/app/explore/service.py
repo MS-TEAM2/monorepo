@@ -819,7 +819,7 @@ async def nearest_station(db: AsyncSession, lat: float, lng: float) -> NearestSt
     return NearestStationResponse(
         station=NearestStation(
             name=nearest.name,
-            lines=list(lines),
+            lines=sorted(lines),  # DB 정렬 규칙(collation)과 상관없이 같은 순서로 준다
             distance_m=meters,
             walk_minutes=walk_minutes(meters),
         )
