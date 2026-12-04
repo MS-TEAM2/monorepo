@@ -29,7 +29,7 @@ import { useSessionStatus } from "@/lib/use-session";
  * 마이페이지 맨 위 프로필. 누가 로그인했는지와 기록 수를 한눈에 보여 준다.
  * 로그인 전에는 로그인 버튼을 둔다.
  */
-/** 기록 수는 `3건`·`100건+` 꼴이다(lib/record-pages). 처음 불러오는 중이면 null 이라 `…` 로 둔다 */
+/** 기록 수는 전체 개수 `3건` 꼴이다(lib/record-pages). 아직 받지 못했으면 null 이라 `…` 로 둔다 */
 export function MyProfileCard({
   diagnosisCount,
   contractCount,
