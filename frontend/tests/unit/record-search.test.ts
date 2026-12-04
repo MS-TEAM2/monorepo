@@ -16,6 +16,7 @@ const diagnosis = (id: string, dong: string, category: string, createdAt: string
 const contract = (id: string, createdAt: string, address: string | null): ContractListItem => ({
   id,
   status: "confirmed",
+  source: "upload",
   diagnosis: address ? { id: `d-${id}`, address, category_id: "cafe" } : null,
   created_at: createdAt,
   expires_at: "2026-12-30T00:00:00Z",

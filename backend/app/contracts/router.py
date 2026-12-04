@@ -16,6 +16,7 @@ from app.contracts.schemas import (
     ContractDetailResponse,
     ContractDiagnosisLinkRequest,
     ContractListResponse,
+    ContractManualCreateRequest,
     ContractTermsUpdateRequest,
     ContractUploadForm,
 )
@@ -118,6 +119,30 @@ async def create_contract(
         consented=fields.consented,
         diagnosis_id=fields.diagnosis_id,
     )
+
+
+@router.post(
+    "/manual",
+    status_code=201,
+    response_model=ContractDetailResponse,
+    responses=error_responses(401, 403, 404, 422, 429, 503),
+    summary="계약서 직접 작성 (A41)",
+    description=(
+        "파일 없이 입력한 조건으로 확인을 마친(confirmed) 계약을 만들고 A16과 같은 형식으로 준다. "
+        "조건 형식과 검사는 A17과 같다. 조건 키에 맞지 않는 값은 422 `invalid_term`이고 "
+        "`start_date`는 `end_date`보다 빨라야 하며 월세는 1 이상이다. `monthly_rent`, "
+        "`start_date`, `end_date`가 없으면 422 `terms_incomplete`다. 같은 키를 두 번 보내면 "
+        "422다. 오류가 있으면 아무것도 저장하지 않는다. `diagnosis_id`를 보내면 그 진단에 "
+        "연결하고, 다른 사용자의 진단, 만료·삭제 요청한 진단이면 404다. 계약서를 분석하지 "
+        "않으므로 동의를 받지 않고 처리 중 계약이 있어도 만들 수 있다. 응답의 `source`는 "
+        "manual이고 `findings`는 빈 배열, `law_check`·`judgments`는 null이다. 보관 기간(30일), "
+        "목록(A32), 수정(A17), 반영(A18), 삭제(A19·A40)는 업로드 계약과 같다."
+    ),
+)
+async def create_manual_contract(
+    user: ConsentedUser, db: DbSession, body: ContractManualCreateRequest
+) -> ContractDetailResponse:
+    return await service.create_manual_contract(db, user.user_id, body)
 
 
 @router.get(

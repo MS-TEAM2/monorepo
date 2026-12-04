@@ -33,6 +33,7 @@ const apiError = (status: number, code: string | null = null) =>
 const item = (id: string, patch: Partial<ContractListItem> = {}): ContractListItem => ({
   id,
   status: "needs_review",
+  source: "upload",
   diagnosis: null,
   created_at: "2026-11-30T00:00:00Z",
   expires_at: "2026-12-30T00:00:00Z",

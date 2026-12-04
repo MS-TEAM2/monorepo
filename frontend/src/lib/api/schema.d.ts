@@ -382,6 +382,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contracts/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 계약서 직접 작성 (A41)
+         * @description 파일 없이 입력한 조건으로 확인을 마친(confirmed) 계약을 만들고 A16과 같은 형식으로 준다. 조건 형식과 검사는 A17과 같다. 조건 키에 맞지 않는 값은 422 `invalid_term`이고 `start_date`는 `end_date`보다 빨라야 하며 월세는 1 이상이다. `monthly_rent`, `start_date`, `end_date`가 없으면 422 `terms_incomplete`다. 같은 키를 두 번 보내면 422다. 오류가 있으면 아무것도 저장하지 않는다. `diagnosis_id`를 보내면 그 진단에 연결하고, 다른 사용자의 진단, 만료·삭제 요청한 진단이면 404다. 계약서를 분석하지 않으므로 동의를 받지 않고 처리 중 계약이 있어도 만들 수 있다. 응답의 `source`는 manual이고 `findings`는 빈 배열, `law_check`·`judgments`는 null이다. 보관 기간(30일), 목록(A32), 수정(A17), 반영(A18), 삭제(A19·A40)는 업로드 계약과 같다.
+         */
+        post: operations["create_manual_contract_api_v1_contracts_manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contracts/{contract_id}": {
         parameters: {
             query?: never;
@@ -819,11 +839,20 @@ export interface components {
              */
             status: "processing" | "needs_review" | "confirmed" | "failed";
             /**
+             * Source
+             * @description upload는 계약서를 올려 분석한 계약, manual은 조건을 직접 입력한 계약(A41)이다. manual은 특약을 분석하지 않아 `findings`가 항상 빈 배열이고 `law_check`·`judgments`는 null이다. 빈 `findings`를 '위험 특약 없음'으로 보여 주지 않도록 이 값으로 구분한다
+             * @enum {string}
+             */
+            source: "upload" | "manual";
+            /**
              * Step
              * @description processing일 때만 값이 있다
              */
             step: ("ocr" | "masking" | "analysis" | "deletion") | null;
-            /** Original Deleted */
+            /**
+             * Original Deleted
+             * @description 직접 작성 계약은 원본이 없어 항상 true다
+             */
             original_deleted: boolean;
             /** Terms */
             terms: components["schemas"]["ContractTerm"][];
@@ -1119,6 +1148,13 @@ export interface components {
              * @enum {string}
              */
             status: "processing" | "needs_review" | "confirmed" | "failed";
+            /**
+             * Source
+             * @description upload는 계약서를 올려 분석한 계약, manual은 조건을 직접 입력한 계약(A41)
+             * @example upload
+             * @enum {string}
+             */
+            source: "upload" | "manual";
             /** @description 연결 전이거나 연결이 풀리면 null */
             diagnosis: components["schemas"]["ContractListDiagnosis"] | null;
             /**
@@ -1144,6 +1180,39 @@ export interface components {
              * @description 마지막 쪽은 null
              */
             next_cursor: string | null;
+        };
+        /**
+         * ContractManualCreateRequest
+         * @description A41 계약서 직접 작성. 조건 형식은 A17과 같다.
+         * @example {
+         *       "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+         *       "terms": [
+         *         {
+         *           "confirmed_value": 2700000,
+         *           "term_key": "monthly_rent"
+         *         },
+         *         {
+         *           "confirmed_value": "2026-12-01",
+         *           "term_key": "start_date"
+         *         },
+         *         {
+         *           "confirmed_value": "2028-11-30",
+         *           "term_key": "end_date"
+         *         }
+         *       ]
+         *     }
+         */
+        ContractManualCreateRequest: {
+            /**
+             * Terms
+             * @description 입력한 조건. `monthly_rent`, `start_date`, `end_date`는 필수이고 `confirmed_value: null`은 입력하지 않은 것과 같다
+             */
+            terms: components["schemas"]["ContractTermUpdate"][];
+            /**
+             * Diagnosis Id
+             * @description 진단 결과에서 만들면 그 진단 ID. 없으면 진단 연결 없이 만든다
+             */
+            diagnosis_id?: string | null;
         };
         /** ContractProfitSnapshot */
         ContractProfitSnapshot: {
@@ -3578,6 +3647,84 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_manual_contract_api_v1_contracts_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractManualCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
