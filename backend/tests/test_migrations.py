@@ -53,7 +53,11 @@ TABLES = {
     "contract_findings",
     "contract_additional_checks",
     "checklist_records",
+    "subway_stations",
 }
+SUBWAY_TABLES = {"subway_stations"}
+# 0011까지의 테이블. 0012가 지하철역 테이블을 더한다.
+TABLES_0011 = TABLES - SUBWAY_TABLES
 CHECKLIST_TABLES = {"checklist_records"}
 LOGIN_TABLES = {"users", "login_attempts", "sessions"}
 DIAGNOSIS_TABLES = {"model_versions", "diagnoses", "simulations"}
@@ -118,6 +122,10 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0012는 지하철역 테이블 하나를 더한다.
+    alembic(database_url, "downgrade", "0011")
+    assert table_names(engine) == TABLES_0011
+    alembic(database_url, "upgrade", "head")
     # 0011은 contracts에 source를 더하고 업로드 전용 컬럼의 NULL을 허용한다.
     alembic(database_url, "downgrade", "0010")
     columns = {c["name"]: c for c in inspect(engine).get_columns("contracts")}
@@ -127,27 +135,29 @@ def test_upgrade_downgrade_upgrade(database_url, engine):
     assert columns_of(engine, "contracts")["source"]["default"] == "'upload'::text"
     # 0009는 체크리스트 기록 테이블 하나를 더한다.
     alembic(database_url, "downgrade", "0008")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES
+    assert table_names(engine) == TABLES_0011 - CHECKLIST_TABLES
     # 0008은 법령 확인 테이블과 contracts의 컬럼 하나를 더한다.
     alembic(database_url, "downgrade", "0007")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES_0011 - CHECKLIST_TABLES - {"contract_additional_checks"}
     assert "law_check_status" not in {c["name"] for c in inspect(engine).get_columns("contracts")}
     # 0007은 위험 규칙 기준 데이터만 넣는다.
     alembic(database_url, "downgrade", "0006")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES_0011 - CHECKLIST_TABLES - {"contract_additional_checks"}
     assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [0]
     # 0006은 컬럼 제약만 바꾼다.
     alembic(database_url, "downgrade", "0005")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES - {"contract_additional_checks"}
+    assert table_names(engine) == TABLES_0011 - CHECKLIST_TABLES - {"contract_additional_checks"}
     # 리비전마다 그 리비전의 테이블만 사라지고 이전 리비전의 테이블은 남는다.
     alembic(database_url, "downgrade", "0004")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES
+    assert table_names(engine) == TABLES_0011 - CHECKLIST_TABLES - CONTRACT_TABLES
     alembic(database_url, "downgrade", "0003")
-    assert table_names(engine) == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES
+    assert (
+        table_names(engine) == TABLES_0011 - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES
+    )
     alembic(database_url, "downgrade", "0002")
     assert (
         table_names(engine)
-        == TABLES - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES - LOGIN_TABLES
+        == TABLES_0011 - CHECKLIST_TABLES - CONTRACT_TABLES - DIAGNOSIS_TABLES - LOGIN_TABLES
     )
     alembic(database_url, "downgrade", "0001")
     assert table_names(engine) == set()

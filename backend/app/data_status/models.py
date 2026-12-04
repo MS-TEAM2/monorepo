@@ -14,7 +14,8 @@ class IngestRun(Base):
     __table_args__ = (
         CheckConstraint(
             "dataset IN ('stores_general', 'stores_rest', 'stores_bakery', "
-            "'region_population', 'region_store_stats', 'region_sales', 'food_safe_stats')",
+            "'region_population', 'region_store_stats', 'region_sales', 'food_safe_stats', "
+            "'subway_stations')",
             name="dataset",
         ),
         CheckConstraint("status IN ('running', 'succeeded', 'failed')", name="status"),
