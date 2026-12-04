@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowRight, CalendarDays, ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
-import Link from "next/link";
-import { createContext, Fragment, useContext, useId, useState, type ChangeEvent, type ReactNode } from "react";
+import { ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
+import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
 
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
@@ -22,7 +21,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MascotSpinner } from "@/components/mascot";
 import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
 import {
@@ -31,7 +29,6 @@ import {
   dateFromInput,
   detailSummary,
   endDateAfter,
-  formatDateInput,
   formatPeriod,
   inputFromDate,
   LOW_CONFIDENCE,
@@ -104,7 +101,6 @@ export function ContractTermsForm({
   submitting = false,
   onSubmit,
   confirmSave,
-  doneAction,
   backLabel,
   onBack,
   manual = false,
@@ -121,8 +117,6 @@ export function ContractTermsForm({
    * 예시 계약서는 저장하지 않고, 사용법 안내가 이 버튼 다음 단계로 바로 넘어가므로 쓰지 않는다
    */
   confirmSave?: { resaving: boolean };
-  /** 저장을 마치고 고친 값이 없을 때 저장 버튼 대신 보여 줄 주 버튼 (계약 반영 결과 보기) */
-  doneAction?: { href: string; label: string };
   backLabel: string;
   onBack: () => void;
   /** 계약서 없이 직접 입력한 조건이다. 신뢰도·원문 근거 표시와 원문 안내 문구를 뺀다 */
@@ -199,27 +193,20 @@ export function ContractTermsForm({
             <ChevronLeft className="size-5" aria-hidden="true" />
             {backLabel}
           </button>
-          {doneAction && !submitting ? (
-            <Link href={doneAction.href} className={PRIMARY_ACTION_CLASS}>
-              {doneAction.label}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={submit}
-              data-coach="contract-terms-submit"
-              className={PRIMARY_ACTION_CLASS}
-            >
-              {submitting ? (
-                <MascotSpinner className="size-5" />
-              ) : (
-                <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
-              )}
-              {submitting ? "저장하는 중이에요…" : submitLabel}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={submit}
+            data-coach="contract-terms-submit"
+            className={PRIMARY_ACTION_CLASS}
+          >
+            {submitting ? (
+              <MascotSpinner className="size-5" />
+            ) : (
+              <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
+            )}
+            {submitting ? "저장하는 중이에요…" : submitLabel}
+          </button>
         </div>
       </StickyActions>
 
@@ -298,60 +285,8 @@ const evidenceOf = (field: ContractField) =>
 const CALENDAR_YEARS_BEFORE = 10;
 const CALENDAR_YEARS_AFTER = 15;
 
-/**
- * 날짜 이름 줄 오른쪽의 `달력` 버튼. 375px 2열에서는 숫자 칸 안에 아이콘을 둘 자리가 없어 이름 줄에 둔다.
- * 누르면 달력(shadcn Calendar)이 떠서 날짜를 고르면 숫자로 친 것과 같은 `YYYY-MM-DD`가 들어가고 닫힌다.
- * 칸에 날짜가 있으면 그 달을, 없으면 `fallback`(종료일이면 시작일) 달을, 그것도 없으면 이번 달을 연다
- */
-function DatePickerButton({
-  value,
-  fallback,
-  label,
-  onPick,
-}: {
-  value: string;
-  fallback?: string;
-  label: string;
-  onPick: (date: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const selected = dateFromInput(value);
-  const thisYear = new Date().getFullYear();
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className={cn(
-            SMALL_TAP,
-            "ml-auto inline-flex h-7 min-w-11 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-bold transition-colors before:-inset-y-2",
-            open ? "bg-primary text-primary-foreground" : "bg-primary-soft text-brand",
-          )}
-        >
-          <CalendarDays className="size-3.5" aria-hidden="true" />
-          달력
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto p-0">
-        <Calendar
-          mode="single"
-          captionLayout="dropdown"
-          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
-          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
-          selected={selected}
-          defaultMonth={selected ?? dateFromInput(fallback ?? "")}
-          onSelect={(date) => {
-            // 고른 날을 다시 누르면 선택이 풀리는데, 칸은 그대로 두고 닫기만 한다(지우기는 숫자 칸에서 한다)
-            if (date) onPick(inputFromDate(date));
-            setOpen(false);
-          }}
-          autoFocus
-        />
-      </PopoverContent>
-    </Popover>
-  );
-}
+/** 달력에 보여 줄 날짜 이름 (예: 2027.03.01) */
+const dotted = (input: string) => (dateFromInput(input) ? input.replace(/-/g, ".") : null);
 
 /** 계약 기간 카드. 시작일·종료일을 한 번에 확인하고, 계산한 기간은 제목 옆에 보여 준다 */
 function PeriodField({
@@ -364,6 +299,9 @@ function PeriodField({
   const baseId = useId();
   const manual = useContext(ManualContext);
   const titleId = `${baseId}-title`;
+  const [activeKey, setActiveKey] = useState("start");
+  /** 1·2·3년 버튼으로 종료일이 바뀌면 달력이 그 달로 다시 열린다 */
+  const [resetKey, setResetKey] = useState(0);
   const [first] = card;
   if (!first) return null;
   const start = card.find((field) => field.key === "start")?.input ?? "";
@@ -381,17 +319,8 @@ function PeriodField({
   // 직접 입력에는 원문 근거가 없어 연결할 안내 문구도 없다
   const hintIdOf = (field: ContractField) => (manual ? undefined : `${baseId}-${shared ? "period" : field.key}-hint`);
   const shortName = (field: ContractField) => (field.key === "start" ? "시작일" : "종료일");
-
-  const typeDate = (key: string, event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target;
-    const typed = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, "").length;
-    const next = formatDateInput(input.value);
-    // 중간을 고칠 때 커서가 끝으로 밀리지 않게, 커서 앞의 숫자 수가 같은 자리에 둔다
-    const caret = typed + (typed > 4 ? 1 : 0) + (typed > 6 ? 1 : 0);
-    input.value = next;
-    input.setSelectionRange(caret, caret);
-    onPatch(key, { input: next });
-  };
+  const active = card.find((field) => field.key === activeKey) ?? first;
+  const thisYear = new Date().getFullYear();
 
   return (
     <div role="group" aria-labelledby={titleId}>
@@ -411,55 +340,55 @@ function PeriodField({
         {shared && <ConfidenceBadge field={first} />}
       </div>
 
-      {/* 375px 보다 좁으면 16px 날짜가 한 줄에 둘 들어가지 않아 위아래로 둔다 */}
-      <div className="grid grid-cols-1 items-end gap-x-1 gap-y-2 min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        {card.map((field, index) => (
-          <Fragment key={field.key}>
-            {index > 0 && (
-              <span aria-hidden="true" className="hidden h-12 items-center text-ink-400 min-[375px]:flex">
-                ~
-              </span>
-            )}
-            <Labeled
-              sub
-              label={
-                <>
-                  <span className="sr-only">계약 </span>
-                  {shortName(field)}
-                </>
-              }
-              badge={
-                <DatePickerButton
-                  value={field.input}
-                  fallback={field.key === "end" ? start : undefined}
-                  label={`계약 ${shortName(field)} 달력에서 고르기`}
-                  onPick={(date) => onPatch(field.key, { input: date })}
-                />
-              }
-            >
-              {(id) => (
-                <input
-                  id={id}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={field.input}
-                  placeholder="숫자 8자리"
-                  onChange={(event) => typeDate(field.key, event)}
-                  aria-describedby={hintIdOf(field)}
-                  aria-invalid={problem ? true : undefined}
-                  aria-required
-                  className={cn(
-                    INPUT_CLASS,
-                    // 날짜는 길이가 같아 가운데 두고, 좌우 여백을 같게 한다(오른쪽 정렬이면 375px 2열에서 오른쪽이 붙어 보인다)
-                    "min-w-0 px-2 text-center tabular-nums",
-                    problem && "border-destructive focus:border-destructive",
-                  )}
-                />
+      {/* 어느 날짜를 고를지 정하는 탭. 고른 날짜를 같이 보여 줘 입력 칸을 대신한다 */}
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="고를 날짜">
+        {card.map((field) => {
+          const on = field.key === active.key;
+          const text = dotted(field.input);
+          return (
+            <button
+              type="button"
+              key={field.key}
+              aria-pressed={on}
+              aria-describedby={hintIdOf(field)}
+              onClick={() => setActiveKey(field.key)}
+              className={cn(
+                "flex min-h-14 min-w-0 flex-col items-center justify-center rounded-2xl border px-2 py-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                on ? "border-primary bg-primary-soft" : "border-input bg-card",
+                problem && "border-destructive",
               )}
-            </Labeled>
-          </Fragment>
-        ))}
+            >
+              <span className="text-xs font-bold text-ink-500">
+                <span className="sr-only">계약 </span>
+                {shortName(field)}
+              </span>
+              <span className={cn("text-base font-bold tabular-nums", text ? "text-foreground" : "text-ink-300")}>
+                {text ?? "날짜 선택"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 375px 안에 7칸이 들어가도록 칸 크기를 카드 너비에서 나눈다. 카드 안쪽 여백(16px)을 8px씩 파고들어 날짜 칸을 41px 쪽으로 키운다. 같은 날을 다시 눌러도 선택이 풀리지 않는다 */}
+      <div className="-mx-2 mt-2 w-[calc(100%+1rem)] @container sm:mx-auto sm:w-full sm:max-w-sm">
+        <Calendar
+          key={`${active.key}-${resetKey}`}
+          mode="single"
+          required
+          captionLayout="dropdown"
+          startMonth={new Date(thisYear - CALENDAR_YEARS_BEFORE, 0)}
+          endMonth={new Date(thisYear + CALENDAR_YEARS_AFTER, 11)}
+          selected={dateFromInput(active.input)}
+          defaultMonth={dateFromInput(active.input) ?? dateFromInput(active.key === "end" ? start : "")}
+          onSelect={(date) => {
+            onPatch(active.key, { input: inputFromDate(date) });
+            // 시작일을 고른 뒤 종료일이 비었으면 이어서 종료일을 고르게 한다
+            if (active.key === "start" && end === "") setActiveKey("end");
+          }}
+          className="w-full p-0 min-[375px]:p-0 [--cell-size:calc(100cqw/7)] min-[375px]:[--cell-size:calc(100cqw/7)]"
+          classNames={{ root: "w-full" }}
+        />
       </div>
 
       {/* 금액 칸의 더하기 버튼과 같은 모양. 시작일부터 센 종료일을 넣는다 */}
@@ -473,7 +402,12 @@ function PeriodField({
               key={years}
               disabled={target === null}
               aria-pressed={selected}
-              onClick={() => target && onPatch("end", { input: target })}
+              onClick={() => {
+                if (!target) return;
+                onPatch("end", { input: target });
+                setActiveKey("end");
+                setResetKey((value) => value + 1);
+              }}
               className={cn(
                 SMALL_TAP,
                 "h-7 min-w-11 rounded-full px-2.5 text-xs font-bold tabular-nums transition-colors before:-inset-y-2 disabled:bg-muted disabled:text-ink-300",
@@ -751,7 +685,7 @@ function ChipRadio<T extends string>({
 
 /**
  * 둘 중 하나를 고르는 칩. 고른 칩을 다시 누르면 해제해 빈 값이 된다.
- * 값·더하기 버튼처럼 오른쪽에 두고, 고른 칩은 색으로만 표시한다. 반영 결과(S08)의 종료 조건이 쓴다.
+ * 둘이 가운데 정렬로 나란히 놓이고, 고른 칩은 색으로만 표시한다. 반영 결과(S08)의 종료 조건이 쓴다.
  */
 function ChipChoice<T extends string>({
   options,
@@ -771,7 +705,7 @@ function ChipChoice<T extends string>({
       role="group"
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      className="flex flex-wrap justify-end gap-2"
+      className="flex flex-wrap justify-center gap-2"
     >
       {options.map((option) => {
         const selected = value === option.value;

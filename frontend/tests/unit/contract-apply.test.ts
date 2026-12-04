@@ -373,17 +373,18 @@ describe("S07 → S08 이동", () => {
   const review = (detail: ContractDetail) =>
     render(createElement(ContractServerTerms, { detail, files: [], onUploadNew: vi.fn() }));
 
-  it("확인을 마친 계약만 반영 결과 버튼을 둔다", () => {
-    expect(review(confirm(SAMPLE_CONTRACT_ID))).toContain(`href="/contract/result?id=${SAMPLE_CONTRACT_ID}"`);
-    expect(review(sampleContractDetail())).not.toContain("계약 반영 결과 보기");
+  it("저장한 뒤 따로 누르지 않고 바로 이동하므로 반영 결과 링크 버튼을 두지 않는다", () => {
+    const html = review(confirm(SAMPLE_CONTRACT_ID));
+
+    expect(html).not.toContain(`href="/contract/result?id=${SAMPLE_CONTRACT_ID}"`);
+    expect(html).toContain("저장하고 반영 결과 보기");
   });
 
-  it("연결이 없는 계약의 버튼은 위험 특약 보기다", () => {
+  it("연결이 없는 계약의 저장 버튼은 위험 특약 보기다", () => {
     const html = review(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    expect(html).toContain(`href="/contract/result?id=${SAMPLE_UNLINKED_CONTRACT_ID}"`);
-    expect(html).toContain("위험 특약 보기");
-    expect(html).not.toContain("계약 반영 결과 보기");
+    expect(html).toContain("저장하고 위험 특약 보기");
+    expect(html).not.toContain("저장하고 반영 결과 보기");
   });
 });
 

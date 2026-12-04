@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { notify } from "@/components/feedback/toast";
 import {
@@ -117,6 +118,12 @@ export function ContractLoadView({
   );
 }
 
+/** 저장 뒤에 바로 가는 화면에 맞춘 버튼 글. 진단에 연결되면 반영 결과, 아니면 위험 특약(직접 입력은 확인한 조건)이다 */
+function saveLabel(linked: boolean, manual: boolean): string {
+  if (linked) return "저장하고 반영 결과 보기";
+  return manual ? "저장하고 조건 보기" : "저장하고 위험 특약 보기";
+}
+
 /** 불러온 계약의 조건을 확인하고 저장한다. 저장한 확인값이 있어야 반영 결과(S08)로 갈 수 있다 */
 export function ContractServerTerms({
   detail,
@@ -132,11 +139,9 @@ export function ContractServerTerms({
   const [fields, setFields] = useState(() =>
     fieldsFromTerms(detail.terms).map((field) => (manual ? { ...field, needsInput: false } : field)),
   );
-  const [status, setStatus] = useState(detail.status);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  /** 저장하지 않고 고친 값이 있으면 반영 결과로 보내지 않는다 */
-  const [edited, setEdited] = useState(false);
+  const { navigate } = useRequireLogin();
+  const resaving = detail.status === "confirmed";
   const [error, setError] = useState<FailureMessage | string | null>(null);
   const diagnosis = useContractDiagnosis(detail.diagnosis_id);
 
@@ -149,11 +154,10 @@ export function ContractServerTerms({
     setError(null);
     try {
       // 화면의 칸은 그대로 둔다. 응답으로 다시 그리면 비워 둔 칸의 추출값이 되살아나 저장한 것처럼 보인다
-      const updated = await updateContractTerms(detail.id, body);
-      setStatus(updated.status);
-      setSaved(true);
-      setEdited(false);
+      await updateContractTerms(detail.id, body);
       notify.success("조건 확인을 저장했어요");
+      // 저장은 이 화면의 마지막 단계다. 따로 누르지 않아도 바로 다음 화면(위험 특약·반영 결과)으로 간다
+      navigate(contractResultHref(detail.id));
     } catch (reason) {
       const failure = saveFailure(reason);
       setError(failure);
@@ -168,7 +172,7 @@ export function ContractServerTerms({
       {isMockMode() && <SampleDataNotice>예시 응답으로 그린 계약이에요. 판단에 쓰지 마세요.</SampleDataNotice>}
       {!manual && <ContractPreview source="server" files={files} />}
       <section className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm">
-        {status === "confirmed" && !saved && (
+        {resaving && (
           <p className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-600">
             확인을 마친 계약이에요. 다시 저장하면 이전에 계산한 손익 반영 결과는 지워져요.
           </p>
@@ -179,8 +183,6 @@ export function ContractServerTerms({
           onChange={(update) => {
             setFields(update);
             setError(null);
-            setSaved(false);
-            setEdited(true);
           }}
           error={
             typeof error === "string" || error === null ? (
@@ -192,24 +194,10 @@ export function ContractServerTerms({
               </>
             )
           }
-          submitLabel="확인한 조건 저장하기"
+          submitLabel={saveLabel(detail.diagnosis_id !== null, manual)}
           submitting={saving}
           onSubmit={(confirmed) => void save(confirmed)}
-          confirmSave={{ resaving: status === "confirmed" }}
-          // 저장을 마쳤고 그 뒤 고친 값이 없으면 반영 결과(A18)가 다음 할 일이다
-          doneAction={
-            status === "confirmed" && !edited
-              ? {
-                  href: contractResultHref(detail.id),
-                  label:
-                    detail.diagnosis_id === null
-                      ? manual
-                        ? "확인한 조건 보기"
-                        : "위험 특약 보기"
-                      : "계약 반영 결과 보기",
-                }
-              : undefined
-          }
+          confirmSave={{ resaving }}
           backLabel="새로 올리기"
           onBack={onUploadNew}
         />

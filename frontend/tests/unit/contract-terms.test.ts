@@ -20,7 +20,6 @@ import {
   detailSummary,
   diagnosisHeadline,
   endDateAfter,
-  formatDateInput,
   fieldsFromTerms,
   formatPeriod,
   inputFromDate,
@@ -270,11 +269,14 @@ describe("저장 전 검사 (SCRUM-312, 체크 없이 저장)", () => {
 
 describe("계약 기간", () => {
   it.each([
-    ["2027-01-01", "2028-12-31", "24개월"],
+    ["2027-01-01", "2028-12-31", "2년"],
+    ["2027-01-01", "2027-12-31", "1년"],
     ["2027-01-15", "2027-02-14", "1개월"],
     ["2027-01-31", "2027-02-27", "1개월"],
     ["2027-01-01", "2027-01-15", "15일"],
-    ["2027-01-01", "2028-12-15", "23개월 15일"],
+    ["2027-01-01", "2028-12-15", "1년 11개월 15일"],
+    ["2027-01-01", "2028-03-05", "1년 2개월 5일"],
+    ["2027-01-01", "2027-12-15", "11개월 15일"],
   ])("%s ~ %s 는 %s", (start, end, expected) => {
     const period = contractPeriod(start, end);
     expect(period && formatPeriod(period)).toBe(expected);
@@ -352,21 +354,7 @@ describe("조건 카드와 진행 카운트", () => {
   });
 });
 
-describe("날짜 입력", () => {
-  it.each([
-    ["20270101", "2027-01-01"],
-    ["2027", "2027"],
-    ["20270", "2027-0"],
-    ["2027-0", "2027-0"],
-    ["2027-", "2027"],
-    ["202701011234", "2027-01-01"],
-    ["2027.1.5", "2027-01-05"],
-    ["2027/12/31.", "2027-12-31"],
-    ["가나다", ""],
-  ])("%s 는 %s 로 적는다", (raw, expected) => {
-    expect(formatDateInput(raw)).toBe(expected);
-  });
-
+describe("날짜 고르기", () => {
   it.each([
     ["2027-01-01", 1, "2027-12-31"],
     ["2027-01-01", 2, "2028-12-31"],
@@ -393,7 +381,6 @@ describe("날짜 입력", () => {
     [new Date(2030, 11, 31), "2030-12-31"],
   ])("달력에서 고른 %s 는 숫자로 친 것과 같은 %s 로 넣는다", (date, expected) => {
     expect(inputFromDate(date)).toBe(expected);
-    expect(formatDateInput(expected.replace(/-/g, ""))).toBe(expected);
   });
 
   it("달력에서 고른 시작일로도 1·2·3년 종료일을 만든다", () => {
@@ -709,27 +696,11 @@ describe("조건 확인 화면", () => {
     expect(html).not.toMatch(/\d+개 중/);
   });
 
-  it("저장 버튼은 하나이고, 저장을 마치면 그 자리에 반영 결과 보기가 주 버튼으로 나온다", () => {
-    const before = renderForm(createContractFields());
-    const after = renderToStaticMarkup(
-      createElement(ContractTermsForm, {
-        fields: createContractFields(),
-        onChange: vi.fn(),
-        error: "",
-        submitLabel: "확인한 조건 저장하기",
-        onSubmit: vi.fn(),
-        confirmSave: { resaving: true },
-        doneAction: { href: "/contract/result?id=x", label: "계약 반영 결과 보기" },
-        backLabel: "새로 올리기",
-        onBack: vi.fn(),
-      }),
-    );
+  it("저장 버튼은 하나이고 저장 뒤에 바뀌는 버튼은 없다", () => {
+    const html = renderForm(createContractFields());
 
-    expect(count(before, 'data-coach="contract-terms-submit"')).toBe(1);
-    expect(after).not.toContain('data-coach="contract-terms-submit"');
-    expect(after).toContain('href="/contract/result?id=x"');
-    expect(after).toContain("bg-primary");
-    expect(after).toContain("계약 반영 결과 보기");
+    expect(count(html, 'data-coach="contract-terms-submit"')).toBe(1);
+    expect(html).not.toContain("반영 결과 보기");
   });
 
   it("확인 팝업은 저장 버튼을 누르기 전에는 그리지 않는다", () => {
@@ -752,41 +723,33 @@ describe("조건 확인 화면", () => {
     expect(html).toContain("신뢰도 96%");
     expect(html).toContain("신뢰도 50% · 직접 입력");
     expect(count(html, "임대차 기간은 2027년 1월 1일부터")).toBe(2);
-    expect(html).not.toContain(">24개월</span>");
+    expect(html).not.toContain(">2년</span>");
   });
 
-  it("날짜는 숫자 8자리 칸을 그대로 두고, 칸마다 달력을 여는 버튼을 둔다", () => {
+  it("날짜는 입력 칸 없이 달력을 바로 보여 주고, 시작일·종료일 탭으로 고를 날짜를 정한다", () => {
     const html = renderForm(createContractFields());
-    const start = html.indexOf('aria-label="계약 시작일 달력에서 고르기"');
 
-    expect(count(html, 'placeholder="숫자 8자리"')).toBe(2);
+    expect(html).not.toContain('placeholder="숫자 8자리"');
     expect(html).not.toContain('type="date"');
-    expect(start).toBeGreaterThan(-1);
-    expect(html).toContain('aria-label="계약 종료일 달력에서 고르기"');
-    expect(count(html, 'aria-haspopup="dialog"')).toBe(2);
-    // 달력 버튼은 날짜 이름 줄에 있어 숫자 칸 위에 온다(375px 2열에서 숫자 칸 안에는 자리가 없다)
-    expect(html.indexOf(">시작일</label>")).toBeLessThan(start);
-    expect(start).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
+    expect(html).not.toContain("달력에서 고르기");
+    expect(html).toContain('data-slot="calendar"');
+    expect(count(html, 'data-slot="calendar"')).toBe(1);
+    const tabs = html.match(/<button[^>]*aria-pressed="(true|false)"[^>]*>(?:(?!<\/button>).)*(시작일|종료일)/g) ?? [];
+    expect(tabs).toHaveLength(2);
+    expect(html).toContain("2027.01.01");
+    expect(html).toContain("2028.12.31");
   });
 
-  it("날짜 칸은 가운데 정렬에 좌우 여백이 같다", () => {
-    const inputs = renderForm(createContractFields()).match(/<input[^>]*placeholder="숫자 8자리"[^>]*>/g) ?? [];
-
-    expect(inputs).toHaveLength(2);
-    for (const input of inputs) {
-      const classes = /class="([^"]*)"/.exec(input)?.[1]?.split(" ") ?? [];
-      expect(classes).toEqual(expect.arrayContaining(["text-center", "px-2"]));
-      expect(classes.filter((name) => /^(text-(left|right)|p[lrx]-|min-\[375px\]:p[lrx]-)/.test(name))).toEqual([
-        "px-2",
-      ]);
-    }
+  it("고른 날짜가 없으면 탭에 날짜 선택 안내를 보여 준다", () => {
+    expect(renderForm(patched("end", { input: "" }))).toContain("날짜 선택");
   });
 
   it("계산한 기간은 제목 옆 배지로 한 번만 보여 준다", () => {
     const html = renderForm(createContractFields());
 
-    expect(html.indexOf(">24개월</span>")).toBeGreaterThan(html.indexOf(">계약 기간</span>"));
-    expect(html.indexOf(">24개월</span>")).toBeLessThan(html.indexOf('placeholder="숫자 8자리"'));
+    expect(count(html, ">2년</span>")).toBe(1);
+    expect(html.indexOf(">2년</span>")).toBeGreaterThan(html.indexOf(">계약 기간</span>"));
+    expect(html.indexOf(">2년</span>")).toBeLessThan(html.indexOf('data-slot="calendar"'));
     expect(html).not.toContain("시작일·종료일로 계산");
   });
 
@@ -829,7 +792,8 @@ describe("조건 확인 화면", () => {
   it("드롭박스 없이 선택 버튼으로 고른 값을 표시한다", () => {
     const html = renderForm(createContractFields());
 
-    expect(html).not.toContain("<select");
+    // 달력의 월·연도 드롭다운(2개)만 있고, 나머지 선택은 모두 버튼이다
+    expect(count(html, "<select")).toBe(2);
     expect(choices(html)).toEqual([
       "포함:false",
       "별도:true",

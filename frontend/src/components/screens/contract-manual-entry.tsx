@@ -13,14 +13,14 @@ import { buildManualRequest, manualFailure, type ManualFailure } from "@/lib/con
 import { emptyContractFields } from "@/lib/contract-terms";
 import { getSessionStatus } from "@/lib/session";
 import { haptic } from "@/lib/native";
-import { contractReviewHref } from "@/lib/routes";
+import { contractResultHref } from "@/lib/routes";
 import type { ContractField } from "@/lib/mock/startup/types";
 
 const MANUAL_FEATURE = "계약서 직접 입력";
 
 /**
  * S06 계약서 없이 직접 입력 (FE-01, A41). 입력한 조건으로 확인을 마친 계약을 만들고
- * 그 계약의 조건 확인(S07)으로 보낸다. 거기서 고치거나 반영 결과(S08)로 간다.
+ * 바로 반영 결과(S08)로 보낸다. 조건을 고치려면 거기서 조건 확인(S07)으로 간다.
  * 계약서를 분석하지 않아 위험 특약은 만들어지지 않는다.
  */
 export function ContractManualEntry({
@@ -56,8 +56,8 @@ export function ContractManualEntry({
     try {
       const created = await createManualContract(request.body);
       haptic("success");
-      notify.success("계약 조건을 저장했어요", { description: "조건을 확인하고 손익 반영 결과를 볼 수 있어요." });
-      navigate(contractReviewHref(created.id));
+      notify.success("계약 조건을 저장했어요");
+      navigate(contractResultHref(created.id));
     } catch (error) {
       const next = manualFailure(error, { linked: linkId !== null });
       setFailure(next);
@@ -104,7 +104,7 @@ export function ContractManualEntry({
             </>
           ) : null
         }
-        submitLabel="입력한 조건 저장하기"
+        submitLabel={linkId ? "저장하고 반영 결과 보기" : "저장하고 조건 보기"}
         submitting={saving}
         onSubmit={(confirmed) => void save(confirmed)}
         confirmSave={{ resaving: false }}
