@@ -59,6 +59,12 @@ describe("MascotLoader", () => {
     expect(css).toMatch(/\[data-loader-delay\]\s*\{\s*animation: loader-appear 200ms ease-out 300ms both;/);
   });
 
+  it("instant 이면 기다리지 않고 바로 나타난다 (SCRUM-374)", () => {
+    const instant = renderToStaticMarkup(createElement(MascotLoader, { message: "불러오는 중", instant: true }));
+    expect(instant).not.toContain("data-loader-delay");
+    expect(instant).toContain("불러오는 중");
+  });
+
   it("크기와 움직임을 고를 수 있다", () => {
     const md = renderToStaticMarkup(
       createElement(MascotLoader, { message: "불러오는 중", size: "md", motion: "wave" }),
