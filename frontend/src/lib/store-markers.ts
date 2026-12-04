@@ -178,13 +178,13 @@ export function clusterBubbleHtml(count: number, group: MarkerGroup | boolean, a
 const STORE_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v10h16V10"/><path d="M2 10l2-6h16l2 6"/><path d="M2 10a3 3 0 0 0 6 0a3 3 0 0 0 4 0a3 3 0 0 0 4 0a3 3 0 0 0 6 0"/><path d="M10 20v-5h4v5"/></svg>`;
 
 /** 작은 상점 그림 (아이콘 마커·작은 말풍선) */
-const STORE_ICON_SM = STORE_ICON.replace('width="14" height="14"', 'width="12" height="12"').replace(
+export const STORE_ICON_SM = STORE_ICON.replace('width="14" height="14"', 'width="12" height="12"').replace(
   'stroke-width="2.2"',
   'stroke-width="2.4"',
 );
 
 /** 문 닫은 가게: 상점 지붕 아래 X. 영업 아이콘과 모양부터 다르다 */
-const CLOSED_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l2-5h16l2 5"/><path d="M4 9v11h16V9"/><path d="M9.5 12.5l5 5M14.5 12.5l-5 5"/></svg>`;
+export const CLOSED_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l2-5h16l2 5"/><path d="M4 9v11h16V9"/><path d="M9.5 12.5l5 5M14.5 12.5l-5 5"/></svg>`;
 
 /**
  * 업종별 말풍선 아이콘의 안쪽 도형. 업종을 모르면 상가 아이콘을 쓴다.
