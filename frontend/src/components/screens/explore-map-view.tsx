@@ -100,7 +100,7 @@ const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: 
 const NO_STORES: PlacedStore[] = [];
 /** 범례 토글 칩. 보이는 크기는 작게 두고 누르는 영역만 위아래로 넓힌다 */
 const LEGEND_TOGGLE =
-  "relative inline-flex cursor-pointer items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 decoration-ink-300 md:gap-2 md:py-1.5 md:pr-3.5 md:pl-1.5 transition-colors duration-150 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "relative inline-flex cursor-pointer items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 md:gap-2 md:py-1.5 md:pr-3.5 md:pl-1.5 transition-colors duration-150 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** 업종별 표에서 처음에 보여 줄 줄 수 */
 const TABLE_PREVIEW_ROWS = 5;
 
@@ -1583,7 +1583,7 @@ export function ExploreMapView({
                   )}
                 </div>
                 {/* 범례 겸 토글: 지도 마커와 같은 모양(영업 동그라미·폐업 네모). 눌러서 그 종류를 지도에서 켜고 끈다.
-                    꺼진 칩은 색만이 아니라 옅은 아이콘과 취소선으로도 구별한다 */}
+                    꺼진 칩은 색을 빼고(회색 아이콘·글씨) 바탕을 지운다 */}
                 <div
                   role="group"
                   aria-label="지도에 표시할 매장"
@@ -1596,7 +1596,7 @@ export function ExploreMapView({
                     onClick={() => toggleKind("active")}
                     className={cn(
                       LEGEND_TOGGLE,
-                      storeKinds.active ? "bg-brand-50 text-foreground" : "text-ink-400 line-through hover:bg-line/60",
+                      storeKinds.active ? "bg-brand-50 text-foreground" : "text-ink-400 hover:bg-line/60",
                     )}
                   >
                     <span
@@ -1618,9 +1618,7 @@ export function ExploreMapView({
                     onClick={() => toggleKind("closed_1y")}
                     className={cn(
                       LEGEND_TOGGLE,
-                      storeKinds.closed_1y
-                        ? "bg-map-closed-light/50 text-foreground"
-                        : "text-ink-400 line-through hover:bg-line/60",
+                      storeKinds.closed_1y ? "bg-map-closed-light/50 text-foreground" : "text-ink-400 hover:bg-line/60",
                     )}
                   >
                     <span
@@ -1633,14 +1631,6 @@ export function ExploreMapView({
                     />
                     1년 내 폐업
                   </button>
-                  {/* 내 위치는 켜고 끄는 대상이 아니라 표시만 한다 */}
-                  <span className="inline-flex items-center gap-1.5 pr-2 md:gap-2 md:pr-3">
-                    <span
-                      aria-hidden="true"
-                      className="size-2.5 rounded-full border-2 border-white bg-map-me shadow-sm md:size-3"
-                    />
-                    내 위치
-                  </span>
                 </div>
               </div>
             )}
