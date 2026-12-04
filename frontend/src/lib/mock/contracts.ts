@@ -8,9 +8,16 @@ import type {
 import { ApiError } from "@/lib/api/errors";
 import { defineMock, isDiagnosisMockMode } from "@/lib/api/mock";
 import type { components } from "@/lib/api/schema";
+import type { BulkDeleteResponse } from "@/lib/api/diagnoses";
 import { planApplication, type ConfirmedValue } from "@/lib/mock/contract-apply";
+import { sampleBulkDelete } from "@/lib/mock/bulk-delete";
 import { resetSampleProgress, SAMPLE_PROGRESS_IDS, sampleProgressDetail } from "@/lib/mock/contract-progress";
-import { findSampleDiagnosis, SAMPLE_DIAGNOSIS_DETAIL, SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
+import {
+  findSampleDiagnosis,
+  isDeletedSampleDiagnosis,
+  SAMPLE_DIAGNOSIS_DETAIL,
+  SAMPLE_DIAGNOSIS_ID,
+} from "@/lib/mock/diagnoses";
 import { createContractFields } from "@/lib/mock/startup/data";
 
 // A15: 로그인 필요. 서버 분석(SCRUM-142)이 준비되기 전이라 실제 서버와 같이 503 으로 답한다.
@@ -283,8 +290,18 @@ export function resetSampleContracts(): void {
   resetSampleProgress();
 }
 
-/** 로그인한 사용자의 예시 계약. 예시 ID 둘과 진행·실패 예시만 있고 나머지는 404 */
+/**
+ * 로그인한 사용자의 예시 계약. 연결한 예시 진단을 A39 로 지웠으면 서버(A12)처럼 연결이 풀린 것으로 준다 (SCRUM-344)
+ */
 function findContract(authenticated: boolean, path: string): ContractDetail {
+  const detail = findSampleContract(authenticated, path);
+  return detail.diagnosis_id !== null && isDeletedSampleDiagnosis(detail.diagnosis_id)
+    ? { ...detail, diagnosis_id: null, application: null }
+    : detail;
+}
+
+/** 예시 ID 둘과 진행·실패 예시만 있고 나머지는 404 */
+function findSampleContract(authenticated: boolean, path: string): ContractDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   // /api/v1/contracts/{id}[/terms|/apply|/diagnosis]
   const id = path.split("/")[4] ?? "";
@@ -399,6 +416,19 @@ defineMock("POST", "/api/v1/contracts/manual", ({ authenticated, body }): Contra
   };
   saved.set(created.id, created);
   return created;
+});
+
+// A40: 고른 예시 계약을 바로 지운다. 없거나 이미 지운 것은 not_found_ids 다 (SCRUM-344)
+defineMock("POST", "/api/v1/contracts/bulk-delete", ({ authenticated, body }): BulkDeleteResponse => {
+  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  return sampleBulkDelete(
+    body,
+    (id) => !deleted.has(id) && SAMPLE_RECORDS.some((record) => record.id === id),
+    (id) => {
+      deleted.add(id);
+      saved.delete(id);
+    },
+  );
 });
 
 // A16

@@ -1,4 +1,5 @@
 import type {
+  BulkDeleteResponse,
   DiagnosisCreateRequest,
   DiagnosisDetail,
   DiagnosisListItem,
@@ -7,6 +8,7 @@ import type {
 } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock } from "@/lib/api/mock";
+import { sampleBulkDelete } from "@/lib/mock/bulk-delete";
 import { calculateProfit } from "@/lib/profit";
 import { locateInSample } from "@/lib/sample-location";
 
@@ -48,7 +50,9 @@ defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {
   }));
   const limit = Number(query.get("limit")) || 20;
   const start = Number(query.get("cursor")) || 0;
-  const all = [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM, SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM];
+  const all = [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM, SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM].filter(
+    ({ id }) => !deletedDiagnoses.has(id),
+  );
   const end = start + limit;
   return { items: all.slice(start, end), next_cursor: end < all.length ? String(end) : null, total: all.length };
 });
@@ -183,6 +187,17 @@ const SAMPLE_OTHER_DIAGNOSIS_DETAIL: DiagnosisDetail = {
  */
 const created = new Map<string, DiagnosisDetail>();
 
+/** A39 로 지운 예시 진단. 목록(A10)과 조회(A11)에서 빠진다. 새로고침하면 사라진다 (SCRUM-344) */
+const deletedDiagnoses = new Set<string>();
+
+/** A39 로 지운 예시 진단인지. 서버(A12)처럼 그 진단에 연결된 예시 계약은 연결이 풀린 것으로 보여 준다 */
+export const isDeletedSampleDiagnosis = (id: string): boolean => deletedDiagnoses.has(id);
+
+/** 테스트에서 지운 예시 진단을 되살린다 */
+export function resetDeletedSampleDiagnoses(): void {
+  deletedDiagnoses.clear();
+}
+
 /** 예시 진단 상세. 예시 ID 둘과 A09 로 만든 진단만 있다 */
 export function findSampleDiagnosis(id: string): DiagnosisDetail | undefined {
   if (id === SAMPLE_DIAGNOSIS_ID) return SAMPLE_DIAGNOSIS_DETAIL;
@@ -195,10 +210,20 @@ function findDiagnosis(authenticated: boolean, path: string): DiagnosisDetail {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
   // /api/v1/diagnoses/{id}[/simulations]
   const id = path.split("/")[4] ?? "";
-  const found = findSampleDiagnosis(id);
+  const found = deletedDiagnoses.has(id) ? undefined : findSampleDiagnosis(id);
   if (!found) throw new ApiError("not_found", 404, "not_found");
   return found;
 }
+
+// A39: 고른 예시 진단을 바로 지운다. 없거나 이미 지운 것은 not_found_ids 다. 1–50개가 아니면 422
+defineMock("POST", "/api/v1/diagnoses/bulk-delete", ({ authenticated, body }): BulkDeleteResponse => {
+  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
+  return sampleBulkDelete(
+    body,
+    (id) => !deletedDiagnoses.has(id) && findSampleDiagnosis(id) !== undefined,
+    (id) => deletedDiagnoses.add(id),
+  );
+});
 
 // A11
 defineMock("GET", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => findDiagnosis(authenticated, path));

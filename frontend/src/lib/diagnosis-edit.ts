@@ -7,6 +7,17 @@ import type { DiagnosisCreateRequest } from "@/lib/api/diagnoses";
  */
 export type SavedDiagnosisRequest = { id: string; request: DiagnosisCreateRequest };
 
+/**
+ * 지운 진단(A39) 중에 지금 들고 있는 진단이 있는지 (SCRUM-344). 있으면 그 ID 를 비워야 한다.
+ * 남겨 두면 같은 값으로 다시 진단할 때 지운 진단을 다시 열거나(A11 404), 계약서를 지운 진단에 연결하려 한다(A15 404)
+ */
+export function holdsDeletedDiagnosis(
+  deletedIds: readonly string[],
+  held: { heldId: string | null; savedId: string | null },
+): boolean {
+  return deletedIds.some((id) => id === held.heldId || id === held.savedId);
+}
+
 /** 두 A09 요청이 같은지. 위치·업종·면적·비용 중 하나라도 다르면 다르다 */
 export function sameDiagnosisRequest(a: DiagnosisCreateRequest, b: DiagnosisCreateRequest): boolean {
   return stableStringify(a) === stableStringify(b);

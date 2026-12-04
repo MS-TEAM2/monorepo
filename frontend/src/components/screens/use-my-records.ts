@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   appendRecordPage,
   failRecordPage,
   initialRecordPage,
+  removeRecords,
   startRecordPage,
   type PageResponse,
 } from "@/lib/record-pages";
@@ -21,6 +22,11 @@ export function useRecordPages<T extends { id: string }>(fetchPage: FetchPage<T>
   const [page, setPage] = useState(initialRecordPage<T>);
   // attempt 는 같은 커서로 다시 부를 때도 조회가 다시 돌게 한다
   const [request, setRequest] = useState({ cursor: null as string | null, attempt: 0 });
+  // 지금 목록. 삭제 응답을 기다리는 동안 다음 쪽이 들어와도 remove 가 최신 목록에서 빼게 한다
+  const latest = useRef(page);
+  useEffect(() => {
+    latest.current = page;
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,6 +50,20 @@ export function useRecordPages<T extends { id: string }>(fetchPage: FetchPage<T>
     ...page,
     loadMore: () => load(page.nextCursor),
     retry: () => load(request.cursor),
+    /**
+     * 지운 항목을 빼고 전체 개수를 줄인다 (SCRUM-344). 받아 둔 쪽과 커서는 그대로다.
+     * 받아 둔 것을 모두 지웠는데 다음 쪽이 있으면 빈 안내 대신 다음 쪽을 이어 받는다
+     */
+    remove: (ids: readonly string[]) => {
+      const next = removeRecords(latest.current, ids);
+      latest.current = next;
+      if (next.items.length === 0 && next.nextCursor) {
+        setPage(startRecordPage(next));
+        setRequest((previous) => ({ cursor: next.nextCursor, attempt: previous.attempt + 1 }));
+        return;
+      }
+      setPage(next);
+    },
     /** 처음부터 다시 받는다(내 데이터를 지운 뒤 등) */
     reload: () => {
       setPage(initialRecordPage<T>());

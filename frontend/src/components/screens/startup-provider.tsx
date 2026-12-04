@@ -16,7 +16,7 @@ import { usePathname } from "next/navigation";
 import { createDiagnosis, getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { toDiagnosisCreateRequest, toDiagnosisFormState } from "@/lib/diagnosis-costs";
-import { reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
+import { holdsDeletedDiagnosis, reusableDiagnosisId, type SavedDiagnosisRequest } from "@/lib/diagnosis-edit";
 import { buildDongSummary, calcLoss, calcProfit } from "@/lib/mock/startup/calc";
 import { clearLegacyRecords } from "@/lib/legacy-records";
 import { CATEGORIES, INITIAL_FORM, INITIAL_PIN, NEIGHBORHOODS } from "@/lib/mock/startup/data";
@@ -121,6 +121,11 @@ export type StartupState = {
   startNewDiagnosis: () => void;
   /** 새 계약서 검토하기: 계약서 단계·항목·반영값을 처음 상태로 돌린다 */
   startNewContract: () => void;
+  /**
+   * 지운 진단(A39)을 잊는다 (SCRUM-344). 들고 있는 진단이 그중에 있으면 그 ID 와 결과를 비운다.
+   * 입력값과 지도 선택값은 그대로 둬, 다시 진단하면 새로 저장(A09)되고 계약서는 연결 없이 올라간다
+   */
+  forgetDiagnoses: (deletedIds: readonly string[]) => void;
 };
 
 const StartupContext = createContext<StartupState | null>(null);
@@ -494,6 +499,14 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setContractFields([]);
         setContractDraft(null);
         setAppliedContract(null);
+      },
+      forgetDiagnoses: (deletedIds) => {
+        if (!holdsDeletedDiagnosis(deletedIds, { heldId: diagnosisId, savedId: savedRequest?.id ?? null })) return;
+        restoreRequest.current += 1;
+        setReport(null);
+        setHeldDiagnosis(null);
+        setSavedRequest(null);
+        setDiagnosedForm(null);
       },
     }),
     [
