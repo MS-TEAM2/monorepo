@@ -29,6 +29,7 @@ const DIAGNOSIS = {
 const contract = (status: "confirmed" | "needs_review") => ({
   id: `c-${status}`,
   status,
+  source: "upload" as const,
   diagnosis: null,
   created_at: "2026-11-30T08:00:00Z",
   expires_at: "2026-12-30T00:00:00Z",

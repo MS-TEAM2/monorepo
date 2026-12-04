@@ -1,5 +1,5 @@
 """실제 PostGIS에서 계약서 업로드(A15)와 분석 작업, 조회(A16), 조건 확인(A17), 반영(A18),
-목록(A32), 진단 연결(A33)을 확인한다.
+목록(A32), 진단 연결(A33), 직접 작성(A41)을 확인한다.
 
 TEST_DATABASE_URL이 없으면 건너뛴다. 그 서버에 임시 DB를 새로 만들어 마이그레이션을 적용하고
 끝나면 지운다. 주소에 있는 DB의 내용은 바꾸지 않는다.
@@ -29,6 +29,7 @@ from app.contracts import service
 from app.contracts.schemas import (
     ContractApplyRequest,
     ContractDiagnosisLinkRequest,
+    ContractManualCreateRequest,
     ContractTermsUpdateRequest,
 )
 from app.db import create_engine as create_async_engine
@@ -2012,3 +2013,186 @@ def test_killed_analysis_is_failed_and_cleaned_after_ten_minutes(database_url, t
     assert state["original_deleted_at"] is not None
     assert list(tmp_path.iterdir()) == []
     assert ocr.stored == set()
+
+
+# A41 계약서 직접 작성 (SCRUM-340)
+
+
+def create_manual(url, terms: dict, diagnosis_id=None, user_id=OWNER):
+    body = ContractManualCreateRequest.model_validate(
+        {
+            "terms": [{"term_key": k, "confirmed_value": v} for k, v in terms.items()],
+            "diagnosis_id": diagnosis_id,
+        }
+    )
+    return run(url, lambda db: service.create_manual_contract(db, user_id, body))
+
+
+def manual_rows(url):
+    return execute(
+        url,
+        "SELECT id, user_id, diagnosis_id, status, source, step, page_count, consent_version, "
+        "consented_at, original_deleted_at = created_at AS deleted_at_creation, "
+        "expires_at - created_at AS kept FROM contracts WHERE source = 'manual'",
+    )
+
+
+def test_manual_contract_is_confirmed_without_original_or_analysis(database_url):
+    detail = create_manual(database_url, {**FULL, "deposit": 30_000_000, "monthly_rent": 2_700_000})
+
+    assert (detail.status, detail.source, detail.step) == ("confirmed", "manual", None)
+    assert detail.original_deleted is True
+    assert (detail.findings, detail.law_check, detail.judgments) == ([], None, None)
+    assert (detail.diagnosis_id, detail.application, detail.error_code) == (None, None, None)
+    assert [t.term_key for t in detail.terms] == TERM_KEYS
+    assert all(t.extracted_value is None and t.evidence_text is None for t in detail.terms)
+    [row] = manual_rows(database_url)
+    assert row["id"] == detail.id
+    assert (row["user_id"], row["status"], row["source"]) == (OWNER, "confirmed", "manual")
+    assert (row["page_count"], row["consent_version"], row["consented_at"]) == (None, None, None)
+    assert row["deleted_at_creation"] is True
+    assert row["kept"].days == 30
+    values = confirmed_values(database_url, detail.id)
+    assert values["monthly_rent"] == (2_700_000, True)
+    assert values["deposit"] == (30_000_000, True)
+    assert values["start_date"] == ("2026-12-01", True)
+    # 입력하지 않은 조건은 JSON null이 아니라 SQL NULL이다.
+    assert values["management_fee"] == (None, False)
+    [missing] = execute(
+        database_url,
+        "SELECT confirmed_value IS NULL AS sql_null FROM contract_terms "
+        "WHERE contract_id = :id AND term_key = 'management_fee'",
+        id=detail.id,
+    )
+    assert missing["sql_null"] is True
+
+
+def test_manual_contract_appears_in_detail_and_list(database_url):
+    uploaded_id = add_contract(database_url)
+    detail = create_manual(database_url, FULL, diagnosis_id=DIAGNOSIS)
+
+    assert detail.diagnosis_id == DIAGNOSIS
+    assert get(database_url, detail.id) == detail
+    listed = run(database_url, lambda db: service.list_contracts(db, OWNER, 20, None))
+    sources = {item.id: item.source for item in listed.items}
+    assert sources == {detail.id: "manual", uploaded_id: "upload"}
+    assert next(i for i in listed.items if i.id == detail.id).diagnosis.id == DIAGNOSIS
+
+
+def test_null_value_is_treated_as_not_entered(database_url):
+    detail = create_manual(database_url, {**FULL, "deposit": None})
+
+    assert confirmed_values(database_url, detail.id)["deposit"] == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("terms", "code"),
+    [
+        ({**FULL, "deposit": -1}, "invalid_term"),
+        ({**FULL, "monthly_rent": 0}, "invalid_term"),
+        ({**FULL, "start_date": "2028-11-30"}, "invalid_term"),
+        ({**FULL, "end_date": "2026/12/01"}, "invalid_term"),
+        ({**FULL, "rent_vat_included": "yes"}, "invalid_term"),
+        ({"monthly_rent": 2_700_000, "start_date": "2026-12-01"}, "terms_incomplete"),
+        ({**FULL, "monthly_rent": None}, "terms_incomplete"),
+        ({}, "terms_incomplete"),
+    ],
+)
+def test_rejected_manual_contract_saves_nothing(database_url, terms, code):
+    assert error_of(lambda: create_manual(database_url, terms)) == (422, code)
+    assert manual_rows(database_url) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE diagnoses SET user_id = :other",
+        "UPDATE diagnoses SET deletion_requested_at = now()",
+        "UPDATE diagnoses SET expires_at = now() - interval '1 second'",
+    ],
+)
+def test_manual_contract_with_hidden_diagnosis_is_404(database_url, change):
+    execute(database_url, change, **({"other": OTHER} if ":other" in change else {}))
+
+    assert error_of(lambda: create_manual(database_url, FULL, diagnosis_id=DIAGNOSIS)) == (
+        404,
+        "not_found",
+    )
+    assert error_of(lambda: create_manual(database_url, FULL, diagnosis_id=uuid.uuid4()))[0] == 404
+    assert manual_rows(database_url) == []
+
+
+def test_processing_upload_does_not_block_manual_contract(database_url):
+    add_contract(database_url, status="processing")
+
+    assert create_manual(database_url, FULL).status == "confirmed"
+    assert {r["status"] for r in execute(database_url, "SELECT status FROM contracts")} == {
+        "processing",
+        "confirmed",
+    }
+
+
+def test_manual_contract_is_hidden_from_other_users(database_url):
+    detail = create_manual(database_url, FULL)
+
+    assert error_of(lambda: get(database_url, detail.id, user_id=OTHER))[0] == 404
+    listed = run(database_url, lambda db: service.list_contracts(db, OTHER, 20, None))
+    assert listed.items == []
+
+
+def test_manual_contract_can_be_edited_and_applied(database_url):
+    execute(
+        database_url,
+        "UPDATE diagnoses SET cost_input = CAST(:costs AS jsonb), "
+        "survival_result = CAST(:survival AS jsonb)",
+        costs=json.dumps(COSTS),
+        survival=json.dumps(SURVIVAL),
+    )
+    detail = create_manual(database_url, FULL, diagnosis_id=DIAGNOSIS)
+
+    result = apply(database_url, detail.id)
+
+    assert result.after.monthly_rent == 2_700_000
+    assert get(database_url, detail.id).application == result
+    # A17로 고치면 업로드 계약처럼 반영 계산을 지운다.
+    edited = update(database_url, detail.id, {"deposit": 35_000_000}, complete=True)
+    assert (edited.status, edited.source, edited.application) == ("confirmed", "manual", None)
+
+
+def test_manual_contract_is_deleted_like_uploaded_one(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    detail = create_manual(database_url, FULL)
+
+    finished = run(database_url, lambda db: service.delete_contract(db, store, OWNER, detail.id))
+
+    assert finished is True
+    assert error_of(lambda: get(database_url, detail.id))[0] == 404
+    assert execute(database_url, "SELECT 1 FROM contracts WHERE id = :id", id=detail.id) == []
+
+
+def test_expired_manual_contract_is_cleaned_up(database_url, tmp_path):
+    store = LocalTempFileStore(tmp_path)
+    detail = create_manual(database_url, FULL)
+
+    run(database_url, lambda db: expire_and_clean(db, store, detail.id))
+
+    assert execute(database_url, "SELECT 1 FROM contracts WHERE id = :id", id=detail.id) == []
+
+
+def test_database_rejects_manual_contract_with_pages_or_upload_without_consent(database_url):
+    with pytest.raises(Exception, match="ck_contracts_source_fields"):
+        execute(
+            database_url,
+            "INSERT INTO contracts (id, user_id, status, source, page_count, original_deleted_at, "
+            "created_at, updated_at, expires_at) VALUES (gen_random_uuid(), :user_id, "
+            "'confirmed', 'manual', 1, now(), now(), now(), now() + interval '30 days')",
+            user_id=OWNER,
+        )
+    with pytest.raises(Exception, match="ck_contracts_source_fields"):
+        execute(
+            database_url,
+            "INSERT INTO contracts (id, user_id, status, page_count, created_at, updated_at, "
+            "expires_at) VALUES (gen_random_uuid(), :user_id, 'processing', 1, now(), now(), "
+            "now() + interval '30 days')",
+            user_id=OWNER,
+        )

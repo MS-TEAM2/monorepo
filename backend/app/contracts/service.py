@@ -1,5 +1,7 @@
 """계약서 업무 규칙. A16 조회, A17 조건 확인(SCRUM-143), A18 조건 반영(SCRUM-152)을 구현했다.
 
+A41 직접 작성은 SCRUM-340에서 구현했다.
+
 A15 업로드는 SCRUM-142, 분석 작업은 SCRUM-226, A32 목록과 A33 진단 연결은 SCRUM-195에서 구현했다.
 A19 삭제는 SCRUM-157에서, 멈춘 분석 처리와 남은 원본·OCR 보관분 정리는 SCRUM-144에서 구현했다.
 """
@@ -49,6 +51,7 @@ from app.contracts.schemas import (
     ContractListDiagnosis,
     ContractListItem,
     ContractListResponse,
+    ContractManualCreateRequest,
     ContractProfitSnapshot,
     ContractTerm,
     ContractTermChange,
@@ -315,6 +318,61 @@ async def create_contract(
     )
     logger.info("계약서 접수 files=%d pages=%d", len(files), sum(i.pages for i in inspected))
     return ContractAcceptedResponse(id=contract_id, status="processing", step="ocr")
+
+
+async def create_manual_contract(
+    db: AsyncSession, user_id: uuid.UUID, body: ContractManualCreateRequest
+) -> ContractDetailResponse:
+    """A41. 파일 없이 입력한 조건으로 확인을 마친(confirmed) 계약을 만든다.
+
+    분석을 거치지 않으므로 처리 중 계약 1개 제한을 받지 않고 동의도 받지 않는다. 남길 원본이
+    없으므로 `original_deleted_at`은 생성 시각이다. 조건 행은 업로드 계약처럼 9개를 모두 만들고,
+    입력하지 않은 조건은 확인값이 NULL이다. 보관 기간과 조회·수정·반영·삭제는 업로드 계약과 같다.
+    """
+    values = plan_manual_terms(body)
+    now = datetime.now(UTC)
+    contract = models.Contract(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        diagnosis_id=body.diagnosis_id,
+        status="confirmed",
+        source="manual",
+        step=None,
+        page_count=None,
+        consent_version=None,
+        consented_at=None,
+        original_deleted_at=now,
+        created_at=now,
+        updated_at=now,
+        expires_at=now + timedelta(days=CONTRACT_DAYS),
+    )
+    try:
+        if body.diagnosis_id is not None:
+            await _check_diagnosis(db, user_id, body.diagnosis_id)
+        db.add(contract)
+        await db.flush()
+        # 입력하지 않은 조건은 확인값을 넘기지 않아 JSON null이 아니라 SQL NULL로 둔다.
+        db.add_all(
+            models.ContractTerm(contract_id=contract.id, term_key=key)
+            if key not in values
+            else models.ContractTerm(
+                contract_id=contract.id,
+                term_key=key,
+                confirmed_value=values[key],
+                confirmed_at=now,
+            )
+            for key in TERM_KEYS
+        )
+        await db.commit()
+        detail = await _detail(db, contract)
+    except AppError:
+        await db.rollback()
+        raise
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+    logger.info("계약서 직접 작성 terms=%d", len(values))
+    return detail
 
 
 async def delete_contract(
@@ -722,20 +780,38 @@ def plan_terms_update(
     if status == "failed":
         raise AppError(409, "contract_failed", "분석에 실패한 계약서입니다")
 
+    values = _checked_values(body.terms)
+    merged = {k: v for k, v in {**confirmed, **values}.items() if v is not None}
+    _check_period(merged)
+    if body.complete and any(key not in merged for key in REQUIRED_TERMS):
+        raise AppError(422, "terms_incomplete", "월세와 계약 시작일·종료일을 확인해 주세요")
+    return TermsUpdate(values=values, status="confirmed" if body.complete else "needs_review")
+
+
+def _checked_values(terms) -> dict[str, Any]:
+    """조건 키마다 값의 형식을 검사한다. None은 확인 취소(A17) 또는 입력 안 함(A41)이다."""
     values = {}
-    for term in body.terms:
+    for term in terms:
         value = term.confirmed_value
         if value is not None and not VALUE_CHECKS[term.term_key](value):
             raise _invalid_term(term.term_key)
         values[term.term_key] = value
+    return values
 
-    merged = {k: v for k, v in {**confirmed, **values}.items() if v is not None}
-    start, end = merged.get("start_date"), merged.get("end_date")
+
+def _check_period(values: Mapping[str, Any]) -> None:
+    start, end = values.get("start_date"), values.get("end_date")
     if start is not None and end is not None and start >= end:
         raise _invalid_term("start_date")
-    if body.complete and any(key not in merged for key in REQUIRED_TERMS):
-        raise AppError(422, "terms_incomplete", "월세와 계약 시작일·종료일을 확인해 주세요")
-    return TermsUpdate(values=values, status="confirmed" if body.complete else "needs_review")
+
+
+def plan_manual_terms(body: ContractManualCreateRequest) -> dict[str, Any]:
+    """DB를 쓰지 않고 A41 요청을 검사해 저장할 확인값(None 제외)을 준다. 규칙은 A17과 같다."""
+    values = {k: v for k, v in _checked_values(body.terms).items() if v is not None}
+    _check_period(values)
+    if any(key not in values for key in REQUIRED_TERMS):
+        raise AppError(422, "terms_incomplete", "월세와 계약 시작일·종료일을 입력해 주세요")
+    return values
 
 
 # 조회 (A16)
@@ -898,6 +974,7 @@ async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetail
         id=contract.id,
         diagnosis_id=diagnosis_id,
         status=contract.status,
+        source=contract.source,
         step=contract.step if contract.status == "processing" else None,
         original_deleted=contract.original_deleted_at is not None,
         # 처리 중과 실패에는 빈 배열이다.
@@ -957,6 +1034,7 @@ async def list_contracts(
         select(
             contract.id,
             contract.status,
+            contract.source,
             contract.created_at,
             contract.expires_at,
             Diagnosis.id.label("diagnosis_id"),
@@ -991,6 +1069,7 @@ async def list_contracts(
             ContractListItem(
                 id=row.id,
                 status=row.status,
+                source=row.source,
                 diagnosis=None
                 if row.diagnosis_id is None
                 else ContractListDiagnosis(

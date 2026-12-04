@@ -43,6 +43,8 @@ TERM_KEYS = (
 )
 SEVERITIES = "'high', 'medium', 'low'"
 LAW_CHECK_STATUSES = "'ok', 'failed'"
+# upload: 계약서 파일을 올려 분석한 계약(A15), manual: 조건을 직접 입력한 계약(A41, SCRUM-340)
+CONTRACT_SOURCES = "'upload', 'manual'"
 
 
 class LawArticle(Base):
@@ -80,6 +82,13 @@ class Contract(Base):
         CheckConstraint(f"step IN ({CONTRACT_STEPS})", name="step"),
         CheckConstraint(f"error_code IN ({CONTRACT_ERRORS})", name="error_code"),
         CheckConstraint("page_count BETWEEN 1 AND 10", name="page_count"),
+        CheckConstraint(f"source IN ({CONTRACT_SOURCES})", name="source"),
+        # 업로드 계약은 쪽수와 동의가 있어야 하고, 직접 작성 계약은 파일이 없어 쪽수가 없다.
+        CheckConstraint(
+            "(source = 'upload' AND page_count IS NOT NULL AND consent_version IS NOT NULL "
+            "AND consented_at IS NOT NULL) OR (source = 'manual' AND page_count IS NULL)",
+            name="source_fields",
+        ),
         CheckConstraint(f"law_check_status IN ({LAW_CHECK_STATUSES})", name="law_check_status"),
         # 분석이 끝난 계약은 원본과 OCR 보관분을 지운 뒤여야 한다.
         CheckConstraint(
@@ -114,11 +123,14 @@ class Contract(Base):
     )
     status: Mapped[str] = mapped_column(Text)
     step: Mapped[str | None] = mapped_column(Text)
-    # 업로드를 접수하기 전에 센 쪽수
-    page_count: Mapped[int] = mapped_column(SmallInteger)
-    consent_version: Mapped[str] = mapped_column(Text)
-    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    # 모든 파일의 Blob과 OCR 보관분 삭제를 확인한 시각
+    # 만든 방법. 기존 계약은 모두 업로드라 기본값이 upload다.
+    source: Mapped[str] = mapped_column(Text, server_default=text("'upload'"))
+    # 업로드를 접수하기 전에 센 쪽수. 직접 작성 계약은 NULL이다.
+    page_count: Mapped[int | None] = mapped_column(SmallInteger)
+    # 계약서 처리 동의. 직접 작성 계약은 원본을 처리하지 않아 NULL이다.
+    consent_version: Mapped[str | None] = mapped_column(Text)
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 모든 파일의 Blob과 OCR 보관분 삭제를 확인한 시각. 직접 작성 계약은 원본이 없어 생성 시각이다.
     original_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(Text)
     # R01–R08 밖 조항의 법령 확인. 실행하지 않았으면 NULL이다.

@@ -38,6 +38,8 @@ TermKey = Literal[
 RuleId = Literal["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]
 Severity = Literal["high", "medium", "low"]
 LawCheckStatus = Literal["ok", "failed"]
+# upload: 계약서 파일을 올려 분석한 계약(A15), manual: 조건을 직접 입력한 계약(A41)
+ContractSource = Literal["upload", "manual"]
 
 
 class EarlyTerminationValue(BaseModel):
@@ -235,8 +237,14 @@ class ContractDetailResponse(BaseModel):
         examples=["00000000-0000-4000-8000-000000000001"],
     )
     status: ContractStatus
+    source: ContractSource = Field(
+        description="upload는 계약서를 올려 분석한 계약, "
+        "manual은 조건을 직접 입력한 계약(A41)이다. manual은 특약을 분석하지 않아 "
+        "`findings`가 항상 빈 배열이고 `law_check`·`judgments`는 null이다. "
+        "빈 `findings`를 '위험 특약 없음'으로 보여 주지 않도록 이 값으로 구분한다"
+    )
     step: ContractStep | None = Field(description="processing일 때만 값이 있다")
-    original_deleted: bool
+    original_deleted: bool = Field(description="직접 작성 계약은 원본이 없어 항상 true다")
     terms: list[ContractTerm]
     findings: list[ContractFinding]
     law_check: ContractLawCheck | None = Field(
@@ -263,6 +271,10 @@ class ContractListDiagnosis(BaseModel):
 class ContractListItem(BaseModel):
     id: UUID = Field(examples=["00000000-0000-4000-8000-000000000004"])
     status: ContractStatus = Field(examples=["needs_review"])
+    source: ContractSource = Field(
+        description="upload는 계약서를 올려 분석한 계약, manual은 조건을 직접 입력한 계약(A41)",
+        examples=["upload"],
+    )
     diagnosis: ContractListDiagnosis | None = Field(description="연결 전이거나 연결이 풀리면 null")
     created_at: datetime = Field(examples=["2026-11-25T00:00:00Z"])
     expires_at: datetime = Field(
@@ -311,6 +323,12 @@ class ContractTermUpdate(BaseModel):
     )
 
 
+def _unique_term_keys(terms: list[ContractTermUpdate]) -> list[ContractTermUpdate]:
+    if len({term.term_key for term in terms}) != len(terms):
+        raise ValueError("같은 조건 키를 두 번 보낼 수 없습니다")
+    return terms
+
+
 class ContractTermsUpdateRequest(BaseModel):
     terms: list[ContractTermUpdate] = Field(description="보낸 조건만 바꾼다. 빈 배열도 된다")
     complete: bool = Field(description="true면 확인을 마치고, false면 확인 중으로 둔다")
@@ -318,9 +336,40 @@ class ContractTermsUpdateRequest(BaseModel):
     @field_validator("terms")
     @classmethod
     def unique_term_keys(cls, terms: list[ContractTermUpdate]) -> list[ContractTermUpdate]:
-        if len({term.term_key for term in terms}) != len(terms):
-            raise ValueError("같은 조건 키를 두 번 보낼 수 없습니다")
-        return terms
+        return _unique_term_keys(terms)
+
+
+class ContractManualCreateRequest(BaseModel):
+    """A41 계약서 직접 작성. 조건 형식은 A17과 같다."""
+
+    model_config = ConfigDict(
+        # API 명세서 A41 요청 예시
+        json_schema_extra={
+            "examples": [
+                {
+                    "terms": [
+                        {"term_key": "monthly_rent", "confirmed_value": 2_700_000},
+                        {"term_key": "start_date", "confirmed_value": "2026-12-01"},
+                        {"term_key": "end_date", "confirmed_value": "2028-11-30"},
+                    ],
+                    "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+                }
+            ]
+        }
+    )
+
+    terms: list[ContractTermUpdate] = Field(
+        description="입력한 조건. `monthly_rent`, `start_date`, `end_date`는 필수이고 "
+        "`confirmed_value: null`은 입력하지 않은 것과 같다"
+    )
+    diagnosis_id: UUID | None = Field(
+        default=None, description="진단 결과에서 만들면 그 진단 ID. 없으면 진단 연결 없이 만든다"
+    )
+
+    @field_validator("terms")
+    @classmethod
+    def unique_term_keys(cls, terms: list[ContractTermUpdate]) -> list[ContractTermUpdate]:
+        return _unique_term_keys(terms)
 
 
 # 상한 100억 원은 JS 안전 정수 범위를 지키기 위한 값이다(A09와 같다).

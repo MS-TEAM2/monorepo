@@ -242,6 +242,7 @@ export function sampleContractDetail(): ContractDetail {
     id: SAMPLE_CONTRACT_ID,
     diagnosis_id: SAMPLE_DIAGNOSIS_ID,
     status: "needs_review",
+    source: "upload",
     step: null,
     original_deleted: true,
     terms: SAMPLE_VALUES.map(([term_key, fieldKey, extracted_value]) => {
@@ -326,6 +327,7 @@ defineMock("GET", "/api/v1/contracts", ({ authenticated, query }): ContractList 
     return {
       id: detail.id,
       status: detail.status,
+      source: detail.source,
       diagnosis: listDiagnosis(detail.diagnosis_id),
       created_at: detail.created_at,
       expires_at: detail.expires_at,

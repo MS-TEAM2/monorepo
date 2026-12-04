@@ -118,6 +118,13 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0011은 contracts에 source를 더하고 업로드 전용 컬럼의 NULL을 허용한다.
+    alembic(database_url, "downgrade", "0010")
+    columns = {c["name"]: c for c in inspect(engine).get_columns("contracts")}
+    assert "source" not in columns
+    assert not columns["page_count"]["nullable"]
+    alembic(database_url, "upgrade", "head")
+    assert columns_of(engine, "contracts")["source"]["default"] == "'upload'::text"
     # 0009는 체크리스트 기록 테이블 하나를 더한다.
     alembic(database_url, "downgrade", "0008")
     assert table_names(engine) == TABLES - CHECKLIST_TABLES
@@ -147,6 +154,41 @@ def test_upgrade_downgrade_upgrade(database_url, engine):
     alembic(database_url, "upgrade", "head")
     assert table_names(engine) == TABLES
     assert execute_committed(engine, "SELECT count(*) FROM risk_rules") == [8]
+
+
+def columns_of(engine, table: str) -> dict:
+    return {c["name"]: c for c in inspect(engine).get_columns(table)}
+
+
+def test_downgrade_contract_source_deletes_only_manual_contracts(database_url, engine):
+    user_id = uuid.uuid4()
+    execute_committed(
+        engine,
+        f"INSERT INTO users (id, provider, provider_subject, terms_version, terms_agreed_at, "
+        f"created_at, last_login_at) VALUES ('{user_id}', 'google', 'source-{user_id}', 'v1', "
+        "now(), now(), now())",
+    )
+    values = "now(), now(), now(), now() + interval '30 days'"
+    try:
+        execute_committed(
+            engine,
+            "INSERT INTO contracts (id, user_id, status, source, original_deleted_at, "
+            f"created_at, updated_at, expires_at) VALUES (gen_random_uuid(), '{user_id}', "
+            f"'confirmed', 'manual', {values})",
+        )
+        execute_committed(
+            engine,
+            "INSERT INTO contracts (id, user_id, status, page_count, consent_version, "
+            "consented_at, original_deleted_at, created_at, updated_at, expires_at) VALUES "
+            f"(gen_random_uuid(), '{user_id}', 'confirmed', 1, 'v1', now(), {values})",
+        )
+        alembic(database_url, "downgrade", "0010")
+        assert execute_committed(
+            engine, f"SELECT count(*) FROM contracts WHERE user_id = '{user_id}'"
+        ) == [1]
+    finally:
+        alembic(database_url, "upgrade", "head")
+        execute_committed(engine, f"DELETE FROM users WHERE id = '{user_id}'")
 
 
 def test_models_match_migrations(database_url, engine):
@@ -843,6 +885,7 @@ def test_contract_tables_have_only_agreed_columns(engine):
             "user_id",
             "diagnosis_id",
             "status",
+            "source",
             "step",
             "page_count",
             "consent_version",

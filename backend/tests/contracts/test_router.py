@@ -1,4 +1,4 @@
-"""계약서 API 명세(A15–A19·A32·A33)와 라우트의 입력·인증. A19는 빈 라우트다."""
+"""계약서 API 명세(A15–A19·A32·A33·A41)와 라우트의 입력·인증. A19는 빈 라우트다."""
 
 import uuid
 
@@ -19,6 +19,7 @@ DETAIL_PATH = "/api/v1/contracts/{contract_id}"
 TERMS_PATH = "/api/v1/contracts/{contract_id}/terms"
 APPLY_PATH = "/api/v1/contracts/{contract_id}/apply"
 LINK_PATH = "/api/v1/contracts/{contract_id}/diagnosis"
+MANUAL_PATH = "/api/v1/contracts/manual"
 UPLOAD = UPLOAD_PATH
 DETAIL = DETAIL_PATH.format(contract_id=ID)
 TERMS = TERMS_PATH.format(contract_id=ID)
@@ -33,6 +34,7 @@ REQUESTS = [
     ("DELETE", DETAIL),
     ("GET", UPLOAD),
     ("PATCH", LINK),
+    ("POST", MANUAL_PATH),
 ]
 
 TERM_KEYS = [
@@ -74,6 +76,7 @@ DETAIL_EXAMPLE = {
     "id": ID,
     "diagnosis_id": "00000000-0000-4000-8000-000000000001",
     "status": "needs_review",
+    "source": "upload",
     "step": None,
     "original_deleted": True,
     "terms": [
@@ -175,6 +178,7 @@ LIST_EXAMPLE = {
         {
             "id": ID,
             "status": "needs_review",
+            "source": "upload",
             "diagnosis": {
                 "id": "00000000-0000-4000-8000-000000000001",
                 "address": "예시 주소",
@@ -248,6 +252,7 @@ def contract_model(name: str):
         (DETAIL_PATH, "delete", {"202", "204", "401", "403", "404", "422", "429", "503"}),
         (UPLOAD_PATH, "get", {"200", "401", "403", "422", "429", "503"}),
         (LINK_PATH, "patch", {"200", "401", "403", "404", "409", "422", "429", "503"}),
+        (MANUAL_PATH, "post", {"201", "401", "403", "404", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_and_bearer_auth(path, method, statuses):
@@ -266,6 +271,7 @@ def test_spec_lists_status_codes_and_bearer_auth(path, method, statuses):
         (UPLOAD_PATH, "get", "200", "ContractListResponse"),
         # A16 응답과 같은 형식이다.
         (LINK_PATH, "patch", "200", "ContractDetailResponse"),
+        (MANUAL_PATH, "post", "201", "ContractDetailResponse"),
     ],
 )
 def test_success_response_models(path, method, status, model):
@@ -304,6 +310,7 @@ def test_success_response_models(path, method, status, model):
             "patch",
             ["same_place_unconfirmed", "contract_processing", "contract_failed"],
         ),
+        (MANUAL_PATH, "post", ["invalid_term", "terms_incomplete"]),
     ],
 )
 def test_description_lists_error_codes(path, method, codes):
@@ -354,6 +361,7 @@ def test_upload_is_documented_as_multipart():
                 "id",
                 "diagnosis_id",
                 "status",
+                "source",
                 "step",
                 "original_deleted",
                 "terms",
@@ -439,7 +447,7 @@ def test_upload_is_documented_as_multipart():
         ("ContractListResponse", {"items", "next_cursor"}, {"next_cursor"}),
         (
             "ContractListItem",
-            {"id", "status", "diagnosis", "created_at", "expires_at"},
+            {"id", "status", "source", "diagnosis", "created_at", "expires_at"},
             {"diagnosis"},
         ),
         ("ContractListDiagnosis", {"id", "address", "category_id"}, set()),
@@ -481,6 +489,8 @@ def test_schema_fields_are_always_present(model, fields, nullable):
         ("ContractFinding", "severity", ["high", "medium", "low"]),
         # A32도 canceling 계약은 뺀다.
         ("ContractListItem", "status", ["processing", "needs_review", "confirmed", "failed"]),
+        ("ContractDetailResponse", "source", ["upload", "manual"]),
+        ("ContractListItem", "source", ["upload", "manual"]),
     ],
 )
 def test_enums(model, field, values):
@@ -653,7 +663,14 @@ def reached(monkeypatch):
 
         return fake
 
-    names = ("get_contract", "update_terms", "apply_contract", "list_contracts", "link_diagnosis")
+    names = (
+        "get_contract",
+        "update_terms",
+        "apply_contract",
+        "list_contracts",
+        "link_diagnosis",
+        "create_manual_contract",
+    )
     for name in names:
         monkeypatch.setattr(service, name, stub(name))
     return calls
@@ -1147,3 +1164,96 @@ def test_expired_session_is_401(client, signed_in, reached, monkeypatch, method,
     assert response.status_code == 401
     assert response.json()["code"] == "unauthorized"
     assert reached == []
+
+
+# A41 계약서 직접 작성 (SCRUM-340)
+
+# API 명세서 A41 요청 예시
+MANUAL_BODY = {
+    "terms": [
+        {"term_key": "monthly_rent", "confirmed_value": 2_700_000},
+        {"term_key": "start_date", "confirmed_value": "2026-12-01"},
+        {"term_key": "end_date", "confirmed_value": "2028-11-30"},
+    ],
+    "diagnosis_id": "00000000-0000-4000-8000-000000000001",
+}
+
+
+def test_manual_request_schema():
+    schema = component("ContractManualCreateRequest")
+
+    assert set(schema["properties"]) == {"terms", "diagnosis_id"}
+    assert schema["required"] == ["terms"]
+    assert is_nullable(schema["properties"]["diagnosis_id"])
+    assert schema["examples"] == [MANUAL_BODY]
+    request_body = operation(MANUAL_PATH, "post")["requestBody"]
+    assert set(request_body["content"]) == {"application/json"}
+
+
+def test_manual_description_states_policies():
+    description = operation(MANUAL_PATH, "post")["description"]
+
+    for phrase in (
+        "confirmed",
+        "`diagnosis_id`",
+        "404",
+        "동의를 받지 않고",
+        "처리 중 계약이 있어도",
+    ):
+        assert phrase in description
+
+
+def test_manual_route_does_not_clash_with_contract_id():
+    # /contracts/manual 은 POST만 있고, GET /contracts/{contract_id} 는 manual을 UUID로 막는다.
+    assert set(app.openapi()["paths"][MANUAL_PATH]) == {"post"}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        MANUAL_BODY,
+        {"terms": MANUAL_BODY["terms"]},
+        {"terms": MANUAL_BODY["terms"], "diagnosis_id": None},
+        # 필수 조건 누락과 값 형식은 service가 422 terms_incomplete·invalid_term으로 막는다.
+        {"terms": []},
+        {"terms": [{"term_key": "monthly_rent", "confirmed_value": "abc"}]},
+    ],
+)
+def test_valid_manual_request_reaches_the_service(client, signed_in, reached, payload):
+    assert_stub(client.post(MANUAL_PATH, json=payload, headers=AUTH))
+    assert reached == ["create_manual_contract"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"terms": None},
+        {"terms": [{"term_key": "monthly_rent"}]},
+        {"terms": [{"term_key": "unknown", "confirmed_value": 1}]},
+        {"terms": MANUAL_BODY["terms"] * 2},
+        {"terms": MANUAL_BODY["terms"], "diagnosis_id": "not-a-uuid"},
+    ],
+)
+def test_invalid_manual_request_is_rejected(client, signed_in, reached, payload):
+    assert_invalid(client.post(MANUAL_PATH, json=payload, headers=AUTH))
+    assert reached == []
+
+
+def test_manual_route_returns_201_with_detail(client, signed_in, monkeypatch):
+    example = {**DETAIL_EXAMPLE, "status": "confirmed", "source": "manual", "findings": []}
+    calls = []
+
+    async def fake(db, user_id, body):
+        calls.append(body)
+        return contract_model("ContractDetailResponse").model_validate(example)
+
+    monkeypatch.setattr(service, "create_manual_contract", fake)
+
+    response = client.post(MANUAL_PATH, json=MANUAL_BODY, headers=AUTH)
+
+    assert response.status_code == 201
+    assert response.json() == example
+    [body] = calls
+    assert str(body.diagnosis_id) == MANUAL_BODY["diagnosis_id"]
+    assert [t.term_key for t in body.terms] == ["monthly_rent", "start_date", "end_date"]
