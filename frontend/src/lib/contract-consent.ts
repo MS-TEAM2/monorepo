@@ -5,7 +5,7 @@
  * 법률 검토 전 초안이다. 문구를 바꾸면 버전도 바꾸고, 서버(A15)가 허용하는 버전과 맞춘다.
  */
 
-export const CONTRACT_CONSENT_VERSION = "contract-draft-2026-12";
+export const CONTRACT_CONSENT_VERSION = "contract-draft-2026-12-04";
 
 export type ContractConsent = {
   id: "original" | "analysis" | "retention";
@@ -62,7 +62,7 @@ export const CONTRACT_CONSENTS: readonly ContractConsent[] = [
       },
       {
         label: "국외 처리",
-        text: "서비스 서버가 미국 서부에 있어 가리기 전의 원본과 글도 한국 밖에서 처리돼요. 조항 분석에 보내는 가린 글은 한국 밖의 Azure 리전에서 처리될 수 있고, 법령 검색에 보내는 가린 글은 미국에서 처리돼요. Azure OpenAI에 저장되는 데이터는 한국 지역에 남아요.",
+        text: "서비스 서버가 미국 서부에 있어 가리기 전의 원본과 글도 한국 밖에서 처리돼요. 조항 분석에 보내는 가린 글은 한국 밖의 Azure 리전에서 처리될 수 있어요. 법령 검색은 임베딩은 한국 지역(Standard 배포)에서, 검색어는 미국 서부(Azure AI Search)에서 처리돼요. Azure OpenAI에 저장되는 데이터는 한국 지역에 남아요.",
       },
       {
         label: "AI 서비스의 보관",
@@ -70,7 +70,7 @@ export const CONTRACT_CONSENTS: readonly ContractConsent[] = [
       },
       {
         label: "학습 사용",
-        text: "Azure OpenAI는 허락 없이 기반 모델 학습에 쓰지 않아요. 글자 인식·개인정보 찾기·법령 검색 서비스의 학습 사용 여부는 확인 중이에요.",
+        text: "Azure OpenAI는 허락 없이 기반 모델 학습에 쓰지 않아요. Azure AI Search는 고객 데이터를 모델 학습에 쓰지 않는다고 Microsoft 문서에 있어요. 글자 인식·개인정보 찾기 서비스의 학습 사용 여부는 확인 중이에요.",
       },
     ],
   },

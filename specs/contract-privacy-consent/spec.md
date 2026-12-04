@@ -35,13 +35,14 @@
 
 ## 문구의 사실 근거 (SCRUM-201, 2026-12-01)
 
-화면 문구는 `frontend/src/lib/contract-consent.ts`, 버전은 `contract-draft-2026-12`이며 서버(A15)는 이 버전만 받는다. 법률 검토 전 초안이다.
+화면 문구는 `frontend/src/lib/contract-consent.ts`, 버전은 `contract-draft-2026-12-04`(SCRUM-300)이며 서버(A15)는 이 버전과 직전 버전 `contract-draft-2026-12`를 함께 받는다. 배포 중 옛 화면이 보내는 값을 거절하지 않기 위해서이고, 다음 문구 개정 때 직전 버전을 뺀다. 동의는 화면에 저장하지 않고 업로드할 때마다 받으며 서버가 계약마다 버전을 기록하므로 다시 받을 사용자는 없다. 법률 검토 전 초안이다.
 
 | 화면에 적은 사실 | 근거 |
 | --- | --- |
 | OCR 업체·한국 지역·24시간 보관(분석 완료 시점부터)·삭제 요청, 원본이 바로 지워지지 않는 예외와 1일 수명주기 규칙 | `ocr-retention.md` (SCRUM-199). 이후 머지된 정리 작업(SCRUM-158)은 취소 중·만료 계약의 원본만 지우므로 예외는 남는다 |
 | 개인정보 탐지·조항 분석의 업체, 전송 항목, 처리 위치, 학습 사용 | `../contract-analysis/external-ai-privacy.md` (SCRUM-200) |
 | 법령 검색: 가린 조항 글을 임베딩 입력과 AI Search 검색어로 보냄 | `ai/src/ai_core/contract/law_search.py`·`law_search_azure.py` (SCRUM-234·237) |
+| 법령 검색 학습 사용: AI Search는 고객 데이터를 모델 학습에 쓰지 않음 (SCRUM-300) | `../contract-analysis/external-ai-privacy.md` [S1] (2026-12-02 확인) |
 | 임베딩 `text-embedding-3-large`: `oai-jjcs`(Korea Central), Standard 배포라 해당 Azure 지리 안에서 처리 | Notion "전지적창업시점 — Azure 리소스 사용현황"(2026-12-01 확인), [배포 유형](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/deployment-types) |
 | AI Search `as-jjcs`: West US 3 | `infra/README.md`, 위 Notion 사용현황 |
 | 서비스 서버 `ca-jjcs-api`: West US 3 | 위 Notion 사용현황, `infra/README.md`의 Job 설정(`westus3`) |
@@ -51,7 +52,7 @@
 
 ## 확인 필요
 
-화면의 초안 문구(`contract-draft-2026-12`)는 위 표에 근거가 있는 값만 적고, 근거가 없는 값은 "확인 중"으로 적거나 뺐다. 아래 항목은 계속 확인이 필요하다.
+화면의 초안 문구(`contract-draft-2026-12-04`)는 위 표에 근거가 있는 값만 적고, 근거가 없는 값은 "확인 중"으로 적거나 뺐다. 아래 항목은 계속 확인이 필요하다.
 
 - OCR 업체명·처리 위치·삭제 API 호출 시점은 `ocr-retention.md`(SCRUM-199, 2026-12-01)에 기록했다. [확인 필요: 삭제 요청 뒤 실제 파기까지의 시간, 원본 Blob의 최대 잔존 기간(수명주기 규칙은 실행 시각을 보장하지 않고 정리 작업 SCRUM-144는 미완료)]
 - 2026-12-02(SCRUM-262) 재확인 결과는 `../contract-analysis/external-ai-privacy.md`에 있다. AI Search는 고객 데이터를 모델 학습에 쓰지 않는다고 문서에 있다. 화면 문구와 어긋나는 사실은 없었다.
