@@ -55,10 +55,12 @@ TABLES = {
     "contract_additional_checks",
     "checklist_records",
     "subway_stations",
+    "push_devices",
 }
 SUBWAY_TABLES = {"subway_stations"}
-# 0011까지의 테이블. 0012가 지하철역 테이블을 더한다.
-TABLES_0011 = TABLES - SUBWAY_TABLES
+PUSH_TABLES = {"push_devices"}
+# 0011까지의 테이블. 0012가 지하철역 테이블을, 0014가 푸시 기기 테이블을 더한다.
+TABLES_0011 = TABLES - SUBWAY_TABLES - PUSH_TABLES
 CHECKLIST_TABLES = {"checklist_records"}
 LOGIN_TABLES = {"users", "login_attempts", "sessions"}
 DIAGNOSIS_TABLES = {"model_versions", "diagnoses", "simulations"}
@@ -122,6 +124,11 @@ def table_names(engine) -> set[str]:
 
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
+    assert table_names(engine) == TABLES
+    # 0014는 푸시 기기 테이블 하나를 더한다.
+    alembic(database_url, "downgrade", "0013")
+    assert table_names(engine) == TABLES - PUSH_TABLES
+    alembic(database_url, "upgrade", "head")
     assert table_names(engine) == TABLES
     # 0013은 stores에 좌표 출처 하나를 더한다.
     alembic(database_url, "downgrade", "0012")
