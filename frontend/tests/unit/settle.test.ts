@@ -44,4 +44,32 @@ describe("월세 슬라이더: 멈췄을 때만 결과 반영 (createSettler)", 
     expect(onSettle).not.toHaveBeenCalled();
     expect(settler.flush()).toBe(250);
   });
+
+  it("기본 타이머는 window 가 아닌 객체에서 불러도 된다 (브라우저 Illegal invocation 방지)", () => {
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    // 브라우저처럼 this 가 globalThis 가 아니면 던지는 타이머로 바꿔 끼운다
+    const strictSet = function (this: unknown, fn: () => void, ms?: number) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return realSet(fn, ms);
+    };
+    const strictClear = function (this: unknown, id?: ReturnType<typeof setTimeout>) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      realClear(id);
+    };
+    vi.stubGlobal("setTimeout", strictSet);
+    vi.stubGlobal("clearTimeout", strictClear);
+    try {
+      const onSettle = vi.fn();
+      const settler = createSettler<number>(onSettle, 200);
+      expect(() => {
+        settler.push(100);
+        settler.push(110);
+      }).not.toThrow();
+      vi.advanceTimersByTime(200);
+      expect(onSettle).toHaveBeenCalledWith(110);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
