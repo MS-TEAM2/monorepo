@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, FileText, ScanLine, Upload, X } from "lucide-react";
+import { Camera, FileText, PencilLine, ScanLine, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -62,6 +62,7 @@ export function ContractUpload({
   onShowExample,
   onAccepted,
   onLinkChange,
+  onManualEntry,
 }: {
   /** 진단 결과에서 왔으면 `?diagnosis=` 값. 없으면 연결 없이 올린다 */
   diagnosisId: string | null;
@@ -71,6 +72,8 @@ export function ContractUpload({
   onAccepted?: (draft: ContractDraft) => void;
   /** 연결하려는 진단이 바뀔 때. 진단을 찾을 수 없거나 연결을 해제하면 null */
   onLinkChange?: (diagnosisId: string | null) => void;
+  /** `계약서 없이 직접 입력하기`. 연결할 수 있는 진단 ID 를 넘긴다. 없으면 이 버튼을 보이지 않는다 */
+  onManualEntry?: (diagnosisId: string | null) => void;
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
@@ -151,6 +154,19 @@ export function ContractUpload({
   };
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
+
+  /** 직접 입력도 계약을 만드는 일이라 로그인이 필요하다. 연결할 진단을 확인하기 전에는 넘어가지 않는다 */
+  const startManual = () => {
+    if (promptLogin()) return;
+    if (link === "loading")
+      return notify.info("연결할 진단을 불러오는 중이에요", { description: "잠시 후 다시 눌러 주세요." });
+    if (link === "error") {
+      return notify.error("연결할 진단을 확인해 주세요", {
+        description: "위에서 다시 불러오거나 연결 없이 입력해 주세요.",
+      });
+    }
+    onManualEntry?.(linkableId);
+  };
 
   const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
@@ -409,6 +425,18 @@ export function ContractUpload({
           )}
         </button>
       </StickyActions>
+
+      {onManualEntry && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={startManual}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <PencilLine className="size-4" aria-hidden="true" />
+          계약서 없이 직접 입력하기
+        </button>
+      )}
 
       <button
         type="button"

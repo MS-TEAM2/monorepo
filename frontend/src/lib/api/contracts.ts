@@ -12,6 +12,15 @@ export const createContract = (form: FormData) =>
   apiRequest<ContractAccepted>("/api/v1/contracts", { method: "POST", body: form });
 
 /**
+ * A41 POST /api/v1/contracts/manual. 파일 없이 입력한 조건으로 확인을 마친(confirmed) 계약을 만든다. JSON 이고 동의는 받지 않는다.
+ * 응답은 A16 과 같고 `source` 는 manual, `findings` 는 빈 배열이다. 422 는 invalid_term · terms_incomplete, 404 는 진단 없음이다.
+ */
+export type ContractManualCreateRequest = components["schemas"]["ContractManualCreateRequest"];
+
+export const createManualContract = (body: ContractManualCreateRequest) =>
+  apiRequest<ContractDetail>("/api/v1/contracts/manual", { method: "POST", body });
+
+/**
  * A32 GET /api/v1/contracts. 로그인 필요. 진단 연결과 관계없이 내 계약을 최근순으로 준다(취소 중·만료 제외).
  */
 export type ContractList = components["schemas"]["ContractListResponse"];

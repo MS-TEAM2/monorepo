@@ -127,7 +127,11 @@ export function ContractServerTerms({
   files: readonly File[];
   onUploadNew: () => void;
 }) {
-  const [fields, setFields] = useState(() => fieldsFromTerms(detail.terms));
+  // 직접 입력한 계약은 읽어 온 값이 아니라 원문 근거·신뢰도·원문 미리보기가 없다
+  const manual = detail.source === "manual";
+  const [fields, setFields] = useState(() =>
+    fieldsFromTerms(detail.terms).map((field) => (manual ? { ...field, needsInput: false } : field)),
+  );
   const [status, setStatus] = useState(detail.status);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -162,7 +166,7 @@ export function ContractServerTerms({
   return (
     <ContractFrame {...REVIEW_FRAME} description={diagnosisHeadline(diagnosis)}>
       {isMockMode() && <SampleDataNotice>예시 응답으로 그린 계약이에요. 판단에 쓰지 마세요.</SampleDataNotice>}
-      <ContractPreview source="server" files={files} />
+      {!manual && <ContractPreview source="server" files={files} />}
       <section className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm">
         {status === "confirmed" && !saved && (
           <p className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-600">
@@ -170,6 +174,7 @@ export function ContractServerTerms({
           </p>
         )}
         <ContractTermsForm
+          manual={manual}
           fields={fields}
           onChange={(update) => {
             setFields(update);
@@ -196,7 +201,12 @@ export function ContractServerTerms({
             status === "confirmed" && !edited
               ? {
                   href: contractResultHref(detail.id),
-                  label: detail.diagnosis_id === null ? "위험 특약 보기" : "계약 반영 결과 보기",
+                  label:
+                    detail.diagnosis_id === null
+                      ? manual
+                        ? "확인한 조건 보기"
+                        : "위험 특약 보기"
+                      : "계약 반영 결과 보기",
                 }
               : undefined
           }
