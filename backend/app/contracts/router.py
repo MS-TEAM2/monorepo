@@ -23,7 +23,7 @@ from app.contracts.schemas import (
 from app.deps import ConsentedUser, DbSession, TempStore
 from app.errors import error_responses
 from app.responses import deleted_response
-from app.schemas import DELETING_RESPONSE
+from app.schemas import DELETING_RESPONSE, BulkDeleteRequest, BulkDeleteResponse
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
@@ -243,6 +243,24 @@ async def apply_contract(
     user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractApplyRequest
 ) -> ContractApplication:
     return await service.apply_contract(db, user.user_id, contract_id, body)
+
+
+@router.post(
+    "/bulk-delete",
+    response_model=BulkDeleteResponse,
+    responses=error_responses(401, 403, 422, 429, 503),
+    summary="계약 선택 삭제 (A40)",
+    description=(
+        "고른 계약을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A19와 같아 처리 중이면 "
+        "취소하고 원본·OCR 보관분과 기록을 지운다. 연결된 진단은 지우지 않는다. 다른 사용자의 "
+        "계약이나 이미 지웠거나 만료된 계약은 오류가 아니라 `not_found_ids`에 넣는다. "
+        "`deleting_ids`는 정리 작업이 이어서 지울 것이고 이후 조회는 404다."
+    ),
+)
+async def bulk_delete_contracts(
+    user: ConsentedUser, db: DbSession, store: TempStore, body: BulkDeleteRequest
+) -> BulkDeleteResponse:
+    return await service.delete_contracts(db, store, user.user_id, body.ids)
 
 
 @router.delete(

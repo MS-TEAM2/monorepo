@@ -80,3 +80,98 @@ def test_leaves_the_rest_to_cleanup_when_delete_fails():
 
     assert delete(db) is False
     assert db.events == ["request", "commit", "delete", "rollback"]
+
+
+# A39 선택 삭제
+
+IDS = [uuid.UUID(int=i + 1) for i in range(3)]
+
+
+class BulkDb:
+    """`scalars`(요청 기록)가 돌려줄 id와 삭제 오류를 정해 두고 호출을 기록한다."""
+
+    def __init__(self, requested, request_error=None, delete_error=None):
+        self.requested = requested
+        self.request_error = request_error
+        self.delete_error = delete_error
+        self.events: list[str] = []
+
+    async def scalars(self, statement):
+        self.events.append("request")
+        if self.request_error:
+            raise self.request_error
+        return type("Scalars", (), {"all": lambda _self: self.requested})()
+
+    async def execute(self, statement):
+        self.events.append("delete")
+        if self.delete_error:
+            raise self.delete_error
+
+    async def commit(self):
+        self.events.append("commit")
+
+    async def rollback(self):
+        self.events.append("rollback")
+
+
+def bulk_delete(db, ids):
+    return asyncio.run(service.delete_diagnoses(db, USER_ID, ids))
+
+
+def test_bulk_splits_deleted_and_not_found_in_request_order():
+    db = BulkDb(requested=[IDS[2], IDS[0]])
+
+    result = bulk_delete(db, [IDS[0], IDS[1], IDS[2]])
+
+    assert result.model_dump() == {
+        "deleted_ids": [IDS[0], IDS[2]],
+        "deleting_ids": [],
+        "not_found_ids": [IDS[1]],
+    }
+    # 요청을 먼저 기록해 커밋한 뒤에 지운다(조회가 먼저 막힌다).
+    assert db.events == ["request", "commit", "delete", "commit"]
+
+
+def test_bulk_ignores_duplicate_ids():
+    db = BulkDb(requested=[IDS[0]])
+
+    result = bulk_delete(db, [IDS[0], IDS[0], IDS[1], IDS[1]])
+
+    assert (result.deleted_ids, result.not_found_ids) == ([IDS[0]], [IDS[1]])
+
+
+def test_bulk_is_not_an_error_when_nothing_is_visible():
+    db = BulkDb(requested=[])
+
+    result = bulk_delete(db, IDS)
+
+    assert result.model_dump() == {
+        "deleted_ids": [],
+        "deleting_ids": [],
+        "not_found_ids": IDS,
+    }
+    assert "delete" not in db.events
+
+
+def test_bulk_is_503_when_request_cannot_be_recorded():
+    db = BulkDb(requested=[], request_error=SQLAlchemyError("secret-database-detail"))
+
+    with pytest.raises(AppError) as error:
+        bulk_delete(db, IDS)
+
+    assert (error.value.status, error.value.code) == (503, "service_unavailable")
+    assert "secret-database-detail" not in error.value.detail
+    assert "delete" not in db.events
+
+
+def test_bulk_leaves_requested_ones_to_cleanup_when_delete_fails():
+    db = BulkDb(requested=[IDS[0], IDS[1]], delete_error=SQLAlchemyError("secret-database-detail"))
+
+    result = bulk_delete(db, IDS)
+
+    assert result.model_dump() == {
+        "deleted_ids": [],
+        "deleting_ids": [IDS[0], IDS[1]],
+        "not_found_ids": [IDS[2]],
+    }
+    assert db.events == ["request", "commit", "delete", "rollback"]

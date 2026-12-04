@@ -26,6 +26,7 @@ TERMS = TERMS_PATH.format(contract_id=ID)
 APPLY = APPLY_PATH.format(contract_id=ID)
 LINK = LINK_PATH.format(contract_id=ID)
 AUTH = {"Authorization": "Bearer any"}
+BULK_DELETE = f"{UPLOAD}/bulk-delete"
 REQUESTS = [
     ("POST", UPLOAD),
     ("GET", DETAIL),
@@ -35,6 +36,7 @@ REQUESTS = [
     ("GET", UPLOAD),
     ("PATCH", LINK),
     ("POST", MANUAL_PATH),
+    ("POST", BULK_DELETE),
 ]
 
 TERM_KEYS = [
@@ -671,6 +673,7 @@ def reached(monkeypatch):
         "list_contracts",
         "link_diagnosis",
         "create_manual_contract",
+        "delete_contracts",
     )
     for name in names:
         monkeypatch.setattr(service, name, stub(name))
@@ -1258,3 +1261,58 @@ def test_manual_route_returns_201_with_detail(client, signed_in, monkeypatch):
     [body] = calls
     assert str(body.diagnosis_id) == MANUAL_BODY["diagnosis_id"]
     assert [t.term_key for t in body.terms] == ["monthly_rent", "start_date", "end_date"]
+
+
+# A40 선택 삭제
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        [str(uuid.UUID(int=i + 1)) for i in range(1)],
+        [str(uuid.UUID(int=i + 1)) for i in range(50)],
+        [str(uuid.UUID(int=1))] * 3,
+    ],
+    ids=["one", "fifty", "duplicates"],
+)
+def test_valid_bulk_delete_reaches_the_service(client, signed_in, reached, ids):
+    assert_stub(client.post(BULK_DELETE, json={"ids": ids}, headers=AUTH))
+    assert reached == ["delete_contracts"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"ids": []},
+        {"ids": [str(uuid.UUID(int=i + 1)) for i in range(51)]},
+        {"ids": ["not-a-uuid"]},
+        {"ids": None},
+        {"ids": [str(uuid.UUID(int=i + 1)) for i in range(1)], "extra": 1},
+    ],
+    ids=["missing", "empty", "over-50", "not-uuid", "null", "extra-field"],
+)
+def test_invalid_bulk_delete_is_rejected(client, signed_in, reached, payload):
+    assert_invalid(client.post(BULK_DELETE, json=payload, headers=AUTH))
+    assert reached == []
+
+
+def test_bulk_delete_response_fields_are_always_present():
+    schema = component("BulkDeleteResponse")
+
+    assert set(schema["properties"]) == {"deleted_ids", "deleting_ids", "not_found_ids"}
+    assert set(schema["required"]) == set(schema["properties"])
+
+
+def test_bulk_delete_requires_agreed_terms(client):
+    async def fake_db():
+        yield object()
+
+    app.dependency_overrides[get_db] = fake_db
+    app.dependency_overrides[get_login_user] = lambda: LoginUser(uuid.uuid4(), uuid.uuid4(), False)
+    try:
+        response = client.post(BULK_DELETE, json={"ids": [str(uuid.uuid4())]}, headers=AUTH)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (response.status_code, response.json()["code"]) == (403, "terms_not_agreed")
