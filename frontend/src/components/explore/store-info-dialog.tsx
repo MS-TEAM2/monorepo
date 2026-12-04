@@ -7,6 +7,9 @@ import type { Store as StoreItem } from "@/lib/mock/startup/types";
 import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
+/** 매장 정보 창 위쪽 뱃지. 높이를 고정하고 줄 높이를 1로 둬 글자가 위아래 가운데에 온다 */
+const BADGE = "inline-flex h-6 items-center justify-center rounded-full px-2.5 text-xs leading-none font-bold";
+
 export type StoreInfo = StoreItem & { distM: number; inside: boolean };
 
 /**
@@ -54,7 +57,7 @@ function StoreInfoBody({
       {/* 위쪽 띠: 영업은 주황, 폐업은 회색. 마커와 같은 모양의 아이콘을 둬 지도와 이어서 읽힌다 */}
       <div
         className={cn(
-          "relative flex items-end gap-3 px-5 pt-6 pb-4",
+          "relative flex items-center gap-3 px-5 pt-6 pb-4",
           closed ? "bg-secondary" : "bg-gradient-to-b from-brand-50 to-card",
         )}
       >
@@ -78,10 +81,12 @@ function StoreInfoBody({
           )}
         </span>
         <div className="min-w-0 pr-8">
+          {/* 상태·업종 뱃지는 같은 높이(h-6)·줄 높이로 맞춰 글자가 뱃지 가운데에 오게 한다 (SCRUM-372) */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={cn(
-                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-extrabold",
+                BADGE,
+                "gap-1",
                 closed ? "bg-map-closed-light text-ink-700" : "bg-success-soft text-success-700",
               )}
             >
@@ -93,14 +98,14 @@ function StoreInfoBody({
             </span>
             <span
               className={cn(
-                "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold",
-                closed ? "bg-map-closed-light text-ink-700" : "bg-primary-soft text-primary",
+                BADGE,
+                closed ? "border border-border bg-card text-ink-600" : "bg-primary-soft text-primary",
               )}
             >
               {store.categoryLabel}
             </span>
           </div>
-          <DialogTitle className="mt-1.5 text-xl leading-tight font-extrabold break-keep text-foreground">
+          <DialogTitle className="mt-1 text-xl leading-tight font-extrabold break-keep text-foreground">
             {store.name}
           </DialogTitle>
         </div>
