@@ -8,6 +8,7 @@ import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
+import { MascotSpinner } from "@/components/mascot";
 import { listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { isDiagnosisMockMode } from "@/lib/api/mock";
@@ -66,7 +67,12 @@ export function HomeContinue() {
   }
 
   if (view.kind === "loading") {
-    return <p className="text-sm text-muted-foreground">최근 진단을 확인하는 중이에요…</p>;
+    return (
+      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <MascotSpinner motion="lights" />
+        최근 진단을 확인하는 중이에요…
+      </p>
+    );
   }
 
   if (view.kind === "none") return null;

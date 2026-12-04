@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { YesNoChoice } from "@/components/screens/contract-terms-form";
 import { INC, NumberField } from "@/components/screens/number-field";
+import { MascotSpinner } from "@/components/mascot";
 import { MAX_EXIT_MONTH, type ExitForm, type ExitFormErrors } from "@/lib/contract-apply";
 
 /** 만원 칸은 벗어나면 반올림해 보여 줘서, 소수가 있으면 적은 값을 그대로 알려 준다 */
@@ -108,7 +109,7 @@ export function ContractExitForm({
         onClick={onSubmit}
         className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
       >
-        <Calculator className="size-4" aria-hidden="true" />
+        {submitting ? <MascotSpinner className="size-5" /> : <Calculator className="size-4" aria-hidden="true" />}
         {submitting ? "계산하는 중이에요…" : submitLabel}
       </button>
     </section>

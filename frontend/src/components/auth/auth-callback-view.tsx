@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { completeLogin } from "@/lib/api/auth";
 import { loginHref, parseCallbackQuery } from "@/lib/auth";
 import { takeLoginReturn } from "@/lib/return-to";
+import { MascotLoader } from "@/components/mascot";
 
 /**
  * 로그인 콜백 (A27 이 돌려보내는 화면). 1회용 코드를 주소에서 바로 지우고 A01 로 교환한다.
@@ -35,11 +36,8 @@ export function AuthCallbackView() {
   }, [router]);
 
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-3 px-4 py-16">
-      <span className="size-8 animate-spin rounded-full border-4 border-muted border-t-primary" aria-hidden="true" />
-      <p role="status" className="text-muted-foreground">
-        로그인하는 중이에요…
-      </p>
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 py-16">
+      <MascotLoader message="로그인하는 중이에요…" />
     </main>
   );
 }

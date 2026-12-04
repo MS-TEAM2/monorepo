@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MascotSpinner } from "@/components/mascot";
 import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
 import {
   buildTermsRequest,
@@ -200,7 +201,11 @@ export function ContractTermsForm({
               data-coach="contract-terms-submit"
               className={PRIMARY_ACTION_CLASS}
             >
-              <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
+              {submitting ? (
+                <MascotSpinner className="size-5" />
+              ) : (
+                <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
+              )}
               {submitting ? "저장하는 중이에요…" : submitLabel}
             </button>
           )}

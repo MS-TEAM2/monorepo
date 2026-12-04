@@ -14,6 +14,7 @@ import { CheckCircle } from "@/components/screens/check-circle";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { StickyActions } from "@/components/screens/sticky-actions";
+import { MascotSpinner } from "@/components/mascot";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
@@ -281,7 +282,7 @@ export function ContractUpload({
                 allConsented && !guest ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
               )}
             >
-              <ScanLine className="size-6" aria-hidden="true" />
+              {scanning ? <MascotSpinner className="size-6" /> : <ScanLine className="size-6" aria-hidden="true" />}
               <span>
                 <span className="block text-[15px] leading-tight font-extrabold">
                   {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
@@ -394,13 +395,18 @@ export function ContractUpload({
               : "bg-muted text-ink-400 shadow-none",
           )}
         >
-          {submitting
-            ? "올리는 중이에요…"
-            : preparing
-              ? "사진을 준비하고 있어요…"
-              : guest
-                ? "로그인하고 계약서 올리기"
-                : "계약서 올리기"}
+          {submitting ? (
+            <span className="inline-flex items-center gap-1.5">
+              <MascotSpinner className="size-5" />
+              올리는 중이에요…
+            </span>
+          ) : preparing ? (
+            "사진을 준비하고 있어요…"
+          ) : guest ? (
+            "로그인하고 계약서 올리기"
+          ) : (
+            "계약서 올리기"
+          )}
         </button>
       </StickyActions>
 
@@ -534,7 +540,8 @@ export function DiagnosisTarget({
   if (status === "none") return null;
   if (status === "loading") {
     return (
-      <p role="status" className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
+      <p role="status" className="flex items-center gap-1.5 rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500">
+        <MascotSpinner motion="lights" />
         연결할 진단을 불러오는 중이에요…
       </p>
     );

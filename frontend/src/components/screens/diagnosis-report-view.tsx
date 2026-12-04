@@ -11,6 +11,7 @@ import { useAppInfo } from "@/hooks/use-app-info";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { RentSliderInput } from "@/components/screens/rent-slider-input";
 import { SurvivalChart } from "@/components/screens/survival-chart";
+import { MascotSpinner } from "@/components/mascot";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
@@ -257,7 +258,9 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
           {survival.status === "loading" ? (
-            <RefreshCw className="size-4 animate-spin text-brand" aria-label="불러오는 중" />
+            <span role="img" aria-label="불러오는 중">
+              <MascotSpinner motion="lights" className="size-5" />
+            </span>
           ) : (
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-ink-600">
               {SURVIVAL_STATUS_LABEL[survival.status]}
@@ -409,7 +412,11 @@ function ProfitPanel({
       <section data-coach="report-profit" className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-extrabold text-foreground">월세에 따른 손익</h3>
-          {isSliderSyncing && <RefreshCw className="size-4 animate-spin text-brand" aria-label="다시 계산 중" />}
+          {isSliderSyncing && (
+            <span role="img" aria-label="다시 계산 중">
+              <MascotSpinner className="size-5" />
+            </span>
+          )}
         </div>
         <p className="-mt-2 text-xs text-ink-500">{ASSUMPTION_NOTE}</p>
         <dl className="grid grid-cols-2 gap-2.5">

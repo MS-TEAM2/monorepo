@@ -731,32 +731,91 @@ html[data-app] .page-backdrop {
 }
 
 /*
- * 기다리는 마스코트 (components/mascot 의 animated, LoadingDots). 앱 스플래시(mobile AnimatedSplash)와 같은 리듬이다.
- * 깡충: 260ms 동안 올라가고 320ms 동안 통통 튀며 내려온 뒤 500ms 쉰다(한 번에 1080ms). 뛰기 직전 살짝 눌린다.
+ * 기다리는 마스코트 (components/mascot 의 Mascot animated·MascotLoader·MascotSpinner, LoadingDots). SCRUM-345 시안을 따른다.
+ * 깡충(hop): 앱 스플래시(mobile AnimatedSplash)와 같은 리듬. 260ms 동안 올라가고 320ms 동안 통통 튀며 내려온 뒤 500ms 쉰다(1080ms). 뛰기 직전 살짝 눌린다.
+ * 차양 물결(wave): 몸이 1400ms 동안 5px 둥실거리고 차양 줄무늬가 120ms 간격으로 차례로 펄럭인다.
+ * 뒤뚱 걷기(walk): 900ms 동안 좌우로 6° 기울며 발을 번갈아 들고, 바닥 점선이 뒤로 흐른다.
  * 깜빡임: 700ms 기다렸다 70ms 감고 110ms 뜬 뒤 1600ms 쉰다(2480ms). 눈높이(72/120)를 기준으로 접는다.
+ * 작은 아이콘(24/24): 통통(640ms), 차양 칸 차례로 켜기(880ms), 갸웃(1000ms, ±10°).
  * 점 세 개: 900ms 동안 차례로 밝아진다. 동작 줄이기면 모두 멈춘 모습이다.
  */
 @media (prefers-reduced-motion: no-preference) {
-  [data-mascot-animated] [data-mascot-body] {
+  [data-mascot-animated] [data-mascot-body],
+  [data-mascot-animated] [data-mascot-foot] {
     transform-box: view-box;
     transform-origin: 60px 107px;
-    animation: mascot-hop 1080ms infinite;
-  }
-  [data-mascot-animated] [data-mascot-shadow] {
-    transform-box: view-box;
-    transform-origin: 60px 110px;
-    animation: mascot-shadow 1080ms infinite;
   }
   [data-mascot-animated] [data-mascot-face] {
     transform-box: view-box;
     transform-origin: 60px 72px;
     animation: mascot-blink 2480ms infinite;
   }
+  [data-mascot-animated] [data-mascot-shadow] {
+    transform-box: view-box;
+    transform-origin: 60px 110px;
+  }
+  [data-mascot-animated="hop"] [data-mascot-body] {
+    animation: mascot-hop 1080ms infinite;
+  }
+  [data-mascot-animated="hop"] [data-mascot-shadow] {
+    animation: mascot-shadow 1080ms infinite;
+  }
+  [data-mascot-animated="wave"] [data-mascot-body] {
+    animation: mascot-bob 1400ms ease-in-out infinite;
+  }
+  [data-mascot-animated="wave"] [data-mascot-shadow] {
+    animation: mascot-breathe 1400ms ease-in-out infinite;
+  }
+  [data-mascot-animated="wave"] [data-mascot-stripe] {
+    transform-box: fill-box;
+    transform-origin: 50% 0;
+    animation: mascot-wave 1400ms ease-in-out infinite;
+  }
+  [data-mascot-animated="walk"] [data-mascot-body] {
+    animation: mascot-waddle 900ms ease-in-out infinite;
+  }
+  [data-mascot-animated="walk"] [data-mascot-foot="left"] {
+    animation: mascot-step-left 900ms ease-in-out infinite;
+  }
+  [data-mascot-animated="walk"] [data-mascot-foot="right"] {
+    animation: mascot-step-right 900ms ease-in-out infinite;
+  }
+  [data-mascot-animated="walk"] [data-mascot-ground] {
+    animation: mascot-road 900ms linear infinite;
+  }
+  [data-mini-mascot] [data-mini-body] {
+    transform-box: view-box;
+    transform-origin: 12px 21.5px;
+  }
+  [data-mini-mascot="hop"] [data-mini-body] {
+    animation: mini-mascot-hop 640ms ease-in-out infinite;
+  }
+  [data-mini-mascot="lights"] [data-mini-stripe] {
+    animation: mini-mascot-light 880ms linear infinite backwards;
+  }
+  [data-mini-mascot="tilt"] [data-mini-body] {
+    animation: mini-mascot-tilt 1000ms ease-in-out infinite;
+  }
+  [data-mini-mascot="tilt"] [data-mini-eyes] {
+    animation: mini-mascot-look 1000ms ease-in-out infinite;
+  }
   [data-loading-dot] {
     animation: loading-dot 900ms linear infinite backwards;
   }
   [data-loading-bar] {
     animation: loading-bar 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+/* 큰·중간 대기 표시는 0.3초 뒤에 나타난다. 움직임이 아니라 깜빡임을 막는 것이라 동작 줄이기와 상관없이 적용한다 */
+[data-loader-delay] {
+  animation: loader-appear 200ms ease-out 300ms both;
+}
+@keyframes loader-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes mascot-hop {
@@ -811,6 +870,118 @@ html[data-app] .page-backdrop {
   35.5%,
   100% {
     scale: 1 1;
+  }
+}
+@keyframes mascot-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -5px;
+  }
+}
+@keyframes mascot-breathe {
+  0%,
+  100% {
+    scale: 1 1;
+    opacity: 1;
+  }
+  50% {
+    scale: 0.88 1;
+    opacity: 0.7;
+  }
+}
+@keyframes mascot-wave {
+  0%,
+  60%,
+  100% {
+    scale: 1 1;
+  }
+  20% {
+    scale: 1 1.28;
+  }
+  40% {
+    scale: 1 0.9;
+  }
+}
+@keyframes mascot-waddle {
+  0%,
+  100% {
+    rotate: -6deg;
+  }
+  50% {
+    rotate: 6deg;
+  }
+}
+@keyframes mascot-step-left {
+  0%,
+  50%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: 0 -5px;
+  }
+}
+@keyframes mascot-step-right {
+  0%,
+  50%,
+  100% {
+    translate: 0 0;
+  }
+  75% {
+    translate: 0 -5px;
+  }
+}
+@keyframes mascot-road {
+  to {
+    stroke-dashoffset: 38;
+  }
+}
+@keyframes mini-mascot-hop {
+  0%,
+  70%,
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  10% {
+    scale: 1.06 0.9;
+  }
+  40% {
+    translate: 0 -2.6px;
+    scale: 0.97 1.04;
+  }
+}
+@keyframes mini-mascot-light {
+  0% {
+    opacity: 0.3;
+  }
+  15% {
+    opacity: 1;
+  }
+  45%,
+  100% {
+    opacity: 0.3;
+  }
+}
+@keyframes mini-mascot-tilt {
+  0%,
+  100% {
+    rotate: -10deg;
+  }
+  50% {
+    rotate: 10deg;
+  }
+}
+@keyframes mini-mascot-look {
+  0%,
+  100% {
+    translate: -0.8px 0;
+  }
+  50% {
+    translate: 0.8px 0;
   }
 }
 @keyframes loading-dot {

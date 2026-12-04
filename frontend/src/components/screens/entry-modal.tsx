@@ -33,6 +33,7 @@ import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Mascot } from "@/components/mascot";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MascotSpinner } from "@/components/mascot";
 import { useAppMode } from "@/hooks/use-app-mode";
 import { useNarrowScreen, useWideScreen } from "@/hooks/use-wide-screen";
 import {
@@ -384,7 +385,10 @@ function SampleAreaSearch({
         {trimmed.length === 0 || state.kind === "idle" ? (
           idle
         ) : state.kind === "searching" ? (
-          <p className="text-sm text-ink-500">상권을 찾는 중이에요…</p>
+          <p className="flex items-center gap-1.5 text-sm text-ink-500">
+            <MascotSpinner motion="tilt" />
+            상권을 찾는 중이에요…
+          </p>
         ) : state.kind === "error" ? (
           <p role="alert" className="text-sm text-destructive">
             검색하지 못했어요. 잠시 뒤 다시 입력해 주세요.
@@ -542,7 +546,10 @@ function KakaoAreaSearch({
       {trimmed.length < MIN_QUERY_LENGTH || closedQuery === trimmed ? (
         idle
       ) : state.kind === "searching" ? (
-        <p className="text-sm text-ink-500">주소를 찾는 중이에요…</p>
+        <p className="flex items-center gap-1.5 text-sm text-ink-500">
+          <MascotSpinner motion="tilt" />
+          주소를 찾는 중이에요…
+        </p>
       ) : state.kind === "error" ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <span>{AREA_SEARCH_FAILED_MESSAGE}</span>
@@ -723,7 +730,7 @@ function AreaSearchStep({
           disabled={locating}
           className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary transition-colors hover:bg-brand-100 side:min-h-9 side:rounded-full side:text-[13px] disabled:cursor-wait disabled:opacity-60"
         >
-          <LocateFixed className="size-4" aria-hidden="true" />
+          {locating ? <MascotSpinner motion="tilt" /> : <LocateFixed className="size-4" aria-hidden="true" />}
           {locating ? "찾는 중…" : "현재 위치"}
         </button>
         <button

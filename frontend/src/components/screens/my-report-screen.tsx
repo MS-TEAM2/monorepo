@@ -17,6 +17,7 @@ import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
 import { useRecordPages } from "@/components/screens/use-my-records";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NavIcon } from "@/components/layout/nav-icon";
+import { MascotSpinner } from "@/components/mascot";
 import { listContracts, type ContractListItem } from "@/lib/api/contracts";
 import { listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
@@ -264,7 +265,14 @@ export function LoadMoreButton({
       disabled={records.loading}
       className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-input bg-card text-sm font-bold text-primary transition-colors hover:border-brand-light disabled:text-ink-400"
     >
-      {records.loading ? "불러오는 중…" : "더 불러오기"}
+      {records.loading ? (
+        <span className="inline-flex items-center gap-1.5">
+          <MascotSpinner className="size-5" />
+          불러오는 중…
+        </span>
+      ) : (
+        "더 불러오기"
+      )}
     </button>
   );
 }

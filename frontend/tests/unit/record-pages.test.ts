@@ -149,7 +149,10 @@ describe("기록 목록 상태별 표시", () => {
     const button = (records: Parameters<typeof LoadMoreButton>[0]["records"]) =>
       renderToStaticMarkup(createElement(LoadMoreButton, { records, onLoadMore: noop }));
     expect(button({ nextCursor: "20", loading: false, error: null })).toContain("더 불러오기");
-    expect(button({ nextCursor: "20", loading: true, error: null })).toMatch(/disabled=""[^>]*>불러오는 중…/);
+    const loading = button({ nextCursor: "20", loading: true, error: null });
+    expect(loading).toMatch(/^<button[^>]*disabled=""/);
+    expect(loading).toContain('data-mini-mascot="hop"');
+    expect(loading).toMatch(/<\/svg>불러오는 중…/);
     expect(button({ nextCursor: null, loading: false, error: null })).toBe("");
     expect(button({ nextCursor: "20", loading: false, error: "server" })).toBe("");
   });

@@ -22,6 +22,7 @@ import { motion } from "motion/react";
 import { useAppMode } from "@/hooks/use-app-mode";
 import { StoreInfoDialog } from "@/components/explore/store-info-dialog";
 import { NaverMapLayer, type FlyTo, type MapArea, type MyLocation } from "@/components/screens/naver-map-layer";
+import { MascotSpinner } from "@/components/mascot";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
@@ -185,7 +186,8 @@ function BoundaryNote({ state }: { state: DongBoundaryState }) {
   }
   if (loading) {
     return (
-      <p className="mt-2 text-[11px] text-ink-500" aria-live="polite">
+      <p className="mt-2 flex items-center gap-1 text-[11px] text-ink-500" aria-live="polite">
+        <MascotSpinner motion="tilt" className="size-3.5" />
         행정동 경계를 불러오는 중이에요…
       </p>
     );
@@ -697,8 +699,8 @@ export function ExploreMapView({
           </div>
           {!dongView ? (
             mapData.summaryLoading ? (
-              <p className="text-sm text-ink-600" aria-live="polite">
-                이 동네 집계를 불러오는 중이에요…
+              <p className="flex items-center gap-1.5 text-sm text-ink-600" aria-live="polite">
+                <MascotSpinner motion="lights" />이 동네 집계를 불러오는 중이에요…
               </p>
             ) : mapData.summaryError ? (
               <div className="flex items-center justify-between gap-2" role="alert">
@@ -1512,7 +1514,10 @@ export function ExploreMapView({
                   </button>
                 </>
               ) : mapData.loading ? (
-                <span className="py-2">매장을 불러오는 중이에요…</span>
+                <span className="flex items-center gap-1.5 py-2">
+                  <MascotSpinner motion="lights" />
+                  매장을 불러오는 중이에요…
+                </span>
               ) : (
                 <span className="py-2">
                   영업 {mapData.list?.total.toLocaleString("ko-KR")}곳 중 가까운{" "}
