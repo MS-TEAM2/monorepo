@@ -31,7 +31,7 @@ export function PressRing({ x, y, duration }: { x: number; y: number; duration: 
   return (
     <motion.div
       aria-hidden="true"
-      className="pointer-events-none absolute z-10 size-12 -translate-x-1/2 -translate-y-1/2"
+      className="pointer-events-none absolute z-10 size-28 -translate-x-1/2 -translate-y-1/2"
       style={{ left: x, top: y }}
       initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
       animate={{ opacity: 1, scale: 1 }}
