@@ -100,7 +100,7 @@ const NO_CATEGORIES: Category[] = [];
 const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: true };
 const NO_STORES: PlacedStore[] = [];
 const NO_ACTIVE: ActiveStore[] = [];
-/** 범례 토글 칩. 켜지면 옅은 마커 색 바탕, 꺼지면 색을 빼고 옅은 바탕을 채운다 */
+/** 범례 토글 칩. 켜지면 마커 색 바탕, 꺼지면 색을 빼고 떠 있는 흰 버튼으로 둔다 */
 const LEGEND_TOGGLE =
   "relative inline-flex cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** 업종별 표에서 처음에 보여 줄 줄 수 */
@@ -1016,8 +1016,8 @@ export function ExploreMapView({
       ? "h-[34px] gap-1.5 pr-3.5 pl-1.5"
       : // 보이는 칩은 작게 두고 누르는 영역만 위아래로 넓힌다
         "gap-1.5 py-1 pr-2.5 pl-1 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']";
-    // 꺼진 칩: 테두리 대신 옅은 바탕을 채워 누를 수 있는 칩으로 보이게 한다(테두리 자리는 투명으로 남겨 크기를 맞춘다)
-    const off = "border-transparent bg-line text-ink-500 hover:bg-line-strong";
+    // 꺼진 칩: 흰 바탕에 살짝 떠 있는 그림자로 누를 수 있는 버튼임을 보인다. 켜진 칩은 그림자 없이 색 바탕(눌린 상태)
+    const off = "border-transparent bg-white text-ink-600 shadow-float hover:bg-line/60";
     return (
       // 칩 두 개와 (둘 다 끈 경우) 안내 문구를 흰 틀 하나에 담는다. 문구는 칩 아래 둘째 줄로 틀을 늘려 넣는다.
       // 모서리는 한 줄일 때 알약 모양이 되도록 높이의 절반으로 둔다
@@ -1040,7 +1040,7 @@ export function ExploreMapView({
             className={cn(
               LEGEND_TOGGLE,
               chip,
-              storeKinds.active ? "border-transparent bg-brand-50 text-foreground" : off,
+              storeKinds.active ? "border-transparent bg-brand-100 text-primary" : off,
             )}
           >
             <span
@@ -1062,7 +1062,7 @@ export function ExploreMapView({
             className={cn(
               LEGEND_TOGGLE,
               chip,
-              storeKinds.closed_1y ? "border-transparent bg-map-closed-light/50 text-foreground" : off,
+              storeKinds.closed_1y ? "border-transparent bg-map-closed-light text-ink-700" : off,
             )}
           >
             <span
