@@ -27,7 +27,7 @@ const VERDICT_STYLES: Record<JudgmentVerdict, { icon: LucideIcon; card: string; 
   caution: {
     icon: TriangleAlert,
     card: "border-destructive-line",
-    chip: "bg-destructive-soft text-destructive-700",
+    chip: "bg-destructive-700 text-destructive-soft",
   },
   check: { icon: CircleAlert, card: "border-warning-line", chip: "bg-warning-soft text-warning-700" },
   ok: { icon: CheckCircle2, card: "border-border", chip: "bg-secondary text-ink-600" },
