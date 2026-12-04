@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { CONTRACT_ACTION_CLASS, ContractAction, ContractNotice } from "@/components/screens/contract-frame";
 import { useContractRecords } from "@/components/screens/use-contract-records";
-import { MascotLoader, MascotSpinner } from "@/components/mascot";
+import { MascotSpinner } from "@/components/mascot";
+import { Skeleton } from "@/components/ui/skeleton";
 import { listContracts, type ContractListItem } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
@@ -80,7 +81,7 @@ export function ContractRecordListView({
         </ul>
       )}
 
-      {loading && <MascotLoader size="md" motion="wave" message="계약 기록을 불러오는 중이에요…" className="py-6" />}
+      {loading && <ContractRecordSkeleton rows={items.length === 0 ? 3 : 1} />}
       {!loading && !failure && items.length === 0 && (
         <p className="rounded-2xl border border-dashed border-line-strong bg-secondary p-4 text-center text-sm text-ink-500">
           아직 검토한 계약서가 없어요.
@@ -93,6 +94,32 @@ export function ContractRecordListView({
       )}
       {!loading && !failure && nextCursor !== null && <ContractAction onClick={loadMore}>더 보기</ContractAction>}
     </section>
+  );
+}
+
+/** 계약 기록 카드가 올 자리. 카드와 같은 안쪽 여백·줄 높이로 그려 내용이 들어와도 많이 밀리지 않게 한다 */
+export function ContractRecordSkeleton({ rows = 3 }: { rows?: number }) {
+  const bar = "bg-line-strong motion-reduce:animate-none";
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">계약 기록을 불러오는 중이에요…</span>
+      <ul aria-hidden="true" className="space-y-2">
+        {Array.from({ length: rows }, (_, key) => (
+          <li key={key} className="flex items-center gap-2 rounded-2xl border border-border bg-secondary p-4">
+            <div className="min-w-0 flex-1 space-y-1">
+              {/* 제목 줄은 본문 줄 높이(1.6)를 따라 16px × 1.6 = 25.6px이다 */}
+              <div className="flex h-[25.6px] items-center gap-1.5">
+                <Skeleton className={cn("h-5 w-14 rounded-full", bar)} />
+                <Skeleton className={cn("h-4 w-28 rounded-md", bar)} />
+              </div>
+              <Skeleton className={cn("h-5 w-4/5 rounded-md", bar)} />
+              <Skeleton className={cn("h-4 w-1/2 rounded-md", bar)} />
+            </div>
+            <Skeleton className={cn("size-4 shrink-0 rounded-full", bar)} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
