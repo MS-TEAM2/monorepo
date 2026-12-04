@@ -23,6 +23,7 @@ import { useAppMode } from "@/hooks/use-app-mode";
 import { StoreInfoDialog } from "@/components/explore/store-info-dialog";
 import { NaverMapLayer, type FlyTo, type MapArea, type MyLocation } from "@/components/screens/naver-map-layer";
 import { MascotSpinner } from "@/components/mascot";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, Store as StoreItem } from "@/lib/mock/startup/types";
 import type { MapLayers } from "@/lib/entry-draft";
@@ -30,6 +31,7 @@ import { isInsideBoundary, type DongBoundary } from "@/lib/dong-boundary";
 import { peekDongCodeAt, prefetchDongBoundaryAt } from "@/lib/dong-at-point";
 import { useDongBoundary, type DongBoundaryState } from "@/lib/use-dong-boundary";
 import { NO_DATA } from "@/lib/area-summary";
+import { activeText, countText, numText } from "@/lib/explore-count-text";
 import { toDongView } from "@/lib/map-area-data";
 import { useMapAreaData } from "@/lib/use-map-area-data";
 import { prefetchMapAreaAt } from "@/lib/map-area-prefetch";
@@ -94,22 +96,46 @@ const TABLE_PREVIEW_ROWS = 5;
 const OTHER_PANEL =
   "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
 
-const SLOW = "…";
-/** 영업 중 매장 수. 조회 중이면 …, 아직 없으면 자료 없음 */
-function activeText(stats: { activeCount: number } | null, loading: boolean): string {
-  if (stats) return `${stats.activeCount.toLocaleString("ko-KR")}건`;
-  return loading ? SLOW : NO_DATA;
-}
-/** 5건 미만(masked)·자료 없음(unavailable)은 API 가 준 문구를, 정확한 값은 `N건` 으로 보여 준다 */
-function countText(value: { status: string; display: string } | null | undefined, loading: boolean): string {
-  if (!value) return loading ? SLOW : "-";
-  return value.status === "exact" ? `${value.display}건` : value.display;
+/** 스켈레톤 반짝임. 요약 카드 바탕(secondary)에서도 보이게 선 색으로 칠하고, 동작 줄이기를 켜면 멈춘다 */
+const PULSE = "animate-pulse bg-line-strong motion-reduce:animate-none";
+
+/**
+ * 값 글자 자리. 값이 오기 전(null)에는 글자 높이만 한 막대를 그려 칸 높이를 그대로 둔다 (SCRUM-351).
+ * 제목(h2·p)·표 칸 안에도 들어가므로 div 인 Skeleton 대신 span 으로 같은 모양을 그린다. 낭독기에는 불러오는 중이라고 읽힌다
+ */
+function ValueSlot({ text, className }: { text: string | null; className?: string }) {
+  if (text !== null) return <>{text}</>;
+  return (
+    <>
+      <span className="sr-only">불러오는 중</span>
+      <span aria-hidden="true" className={cn("inline-block h-[1em] w-10 rounded-md align-middle", PULSE, className)} />
+    </>
+  );
 }
 
-/** 정확한 개수(영업 수 등). 조회 중이면 …, 없으면 - */
-function numText(value: number | null, loading: boolean): string {
-  if (value !== null) return `${value.toLocaleString("ko-KR")}건`;
-  return loading ? SLOW : "-";
+/** 행정동 상권 지표가 오기 전 모습. 유동인구 줄과 시간대 막대 6개 자리를 실제와 같은 크기로 그린다 (SCRUM-351) */
+function DongIndicatorsSkeleton({ withRates }: { withRates: boolean }) {
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">이 동네 집계를 불러오는 중이에요…</span>
+      <div aria-hidden="true" className="space-y-3">
+        <div className="flex h-5 items-center justify-between">
+          <Skeleton className={cn(PULSE, "h-3.5 w-28 rounded-md")} />
+          {withRates && <Skeleton className={cn(PULSE, "h-3.5 w-32 rounded-md")} />}
+        </div>
+        <div className="grid h-16 grid-cols-6 items-end gap-1.5 pt-1">
+          {["06", "09", "12", "15", "18", "21"].map((slot) => (
+            <div key={slot} className="flex h-full flex-col items-center justify-end">
+              <Skeleton className={cn(PULSE, "h-10 w-full rounded-t rounded-b-none")} />
+              <div className="mt-1 flex h-4 items-center">
+                <Skeleton className={cn(PULSE, "h-3 w-5 rounded")} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 const manText = (man: number | null) => (man === null ? NO_DATA : `${man.toLocaleString("ko-KR")}만`);
 const pctText = (pct: number | null) => (pct === null ? NO_DATA : `${pct}%`);
@@ -604,19 +630,19 @@ export function ExploreMapView({
           <div className="rounded-2xl border border-border bg-secondary px-1 py-3">
             <div className="text-sm text-ink-600">{singleCategory ? "영업 동일업종" : "영업 매장"}</div>
             <div className="mt-0.5 text-lg font-extrabold text-foreground tabular-nums">
-              {numText(counts.active, loading)}
+              <ValueSlot text={numText(counts.active, loading)} className="w-12" />
             </div>
           </div>
           <div className="rounded-2xl border border-success-line bg-success-soft px-1 py-3">
             <div className="text-sm text-success-700">1년 개업</div>
             <div className="mt-0.5 text-lg font-extrabold text-success-700 tabular-nums">
-              {countText(counts.opened, loading)}
+              <ValueSlot text={countText(counts.opened, loading)} className="w-12" />
             </div>
           </div>
           <div className="rounded-2xl border border-destructive-line bg-destructive-soft px-1 py-3">
             <div className="text-sm text-destructive-700">1년 폐업</div>
             <div className="mt-0.5 text-lg font-extrabold text-destructive tabular-nums">
-              {countText(counts.closed, loading)}
+              <ValueSlot text={countText(counts.closed, loading)} className="w-12" />
             </div>
           </div>
         </div>
@@ -658,11 +684,17 @@ export function ExploreMapView({
                       <ChevronRight className="size-3.5 text-ink-400" aria-hidden="true" />
                     </button>
                   </th>
-                  <td className="py-0.5 text-right text-ink-700">{numText(row.active, loading)}</td>
+                  <td className="py-0.5 text-right text-ink-700">
+                    <ValueSlot text={numText(row.active, loading)} className="w-8" />
+                  </td>
                   {flowCols && (
                     <>
-                      <td className="py-0.5 text-right text-success-700">{countText(row.opened, rowsLoading)}</td>
-                      <td className="py-0.5 text-right text-destructive-700">{countText(row.closed, rowsLoading)}</td>
+                      <td className="py-0.5 text-right text-success-700">
+                        <ValueSlot text={countText(row.opened, rowsLoading)} className="w-8" />
+                      </td>
+                      <td className="py-0.5 text-right text-destructive-700">
+                        <ValueSlot text={countText(row.closed, rowsLoading)} className="w-8" />
+                      </td>
                     </>
                   )}
                 </tr>
@@ -714,9 +746,7 @@ export function ExploreMapView({
           </div>
           {!dongView ? (
             mapData.summaryLoading ? (
-              <p className="flex items-center gap-1.5 text-sm text-ink-600" aria-live="polite">
-                <MascotSpinner motion="lights" />이 동네 집계를 불러오는 중이에요…
-              </p>
+              <DongIndicatorsSkeleton withRates={singleCategory !== null} />
             ) : mapData.summaryError ? (
               <div className="flex items-center justify-between gap-2" role="alert">
                 <p className="text-sm text-destructive">이 동네 집계를 불러오지 못했어요.</p>
@@ -772,13 +802,22 @@ export function ExploreMapView({
                           {c.label}
                         </th>
                         <td className="py-1.5 text-right text-ink-700">
-                          {view ? manText(view.avgSalesMan) : categorySummaries.loading ? SLOW : NO_DATA}
+                          <ValueSlot
+                            text={view ? manText(view.avgSalesMan) : categorySummaries.loading ? null : NO_DATA}
+                            className="w-12"
+                          />
                         </td>
                         <td className="py-1.5 text-right text-success-700">
-                          {view ? pctText(view.openRatePct) : categorySummaries.loading ? SLOW : "-"}
+                          <ValueSlot
+                            text={view ? pctText(view.openRatePct) : categorySummaries.loading ? null : "-"}
+                            className="w-8"
+                          />
                         </td>
                         <td className="py-1.5 text-right text-destructive-700">
-                          {view ? pctText(view.closeRatePct) : categorySummaries.loading ? SLOW : "-"}
+                          <ValueSlot
+                            text={view ? pctText(view.closeRatePct) : categorySummaries.loading ? null : "-"}
+                            className="w-8"
+                          />
                         </td>
                       </tr>
                     ))}
@@ -1609,7 +1648,7 @@ export function ExploreMapView({
                   <p className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
                     {neighborhood.shortName} · {categoriesTitle} 상권 요약
                     <span className="text-sm font-bold text-primary tabular-nums">
-                      영업 {activeText(stats, mapData.loading)}
+                      영업 <ValueSlot text={activeText(stats, mapData.loading)} />
                     </span>
                   </p>
                   <p className="mt-0.5 text-sm text-ink-500">
@@ -1654,7 +1693,7 @@ export function ExploreMapView({
               <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-extrabold text-foreground">
                 {neighborhood.shortName} · {categoriesTitle} 상권 요약
                 <span className="text-sm font-bold text-primary tabular-nums">
-                  영업 {activeText(stats, mapData.loading)}
+                  영업 <ValueSlot text={activeText(stats, mapData.loading)} />
                 </span>
               </h2>
               <p className="mt-0.5 text-sm text-ink-500">
