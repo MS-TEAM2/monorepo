@@ -27,8 +27,15 @@ import { PRIVACY_NOTES } from "@/lib/data-status";
 import { resetCoach } from "@/lib/coach-marks";
 import { MORE_NAV_ITEMS } from "@/lib/navigation";
 import { CATEGORIES } from "@/lib/mock/startup/data";
-import { daysLeft, formatRecordTime, MY_REPORT_PATHS, previewRecords } from "@/lib/my-report-view";
-import { ALL_PAGE_SIZE, isFirstLoad, MY_PAGE_FETCH_LIMIT, recordCountLabel, type RecordPage } from "@/lib/record-pages";
+import { daysLeft, formatRecordTime, MY_REPORT_PATHS, MY_REPORT_PREVIEW_COUNT } from "@/lib/my-report-view";
+import {
+  ALL_PAGE_SIZE,
+  hasMoreThan,
+  isFirstLoad,
+  MY_PAGE_FETCH_LIMIT,
+  recordCountLabel,
+  type RecordPage,
+} from "@/lib/record-pages";
 import { reportHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +62,7 @@ function ReportSection({
   id: string;
   icon: ReactNode;
   title: string;
-  /** `3건`·`100건+`. 처음 불러오는 중이면 null(숨긴다) */
+  /** 전체 개수 `3건`. 아직 받지 못했으면 null(숨긴다) */
   count: string | null;
   /** 최신 몇 개만 보여 줄 때 전체 보기 페이지 주소 (SCRUM-248) */
   moreHref?: string;
@@ -314,19 +321,17 @@ function useRecordActions() {
  * → 더 보기·개인정보 처리 → 계정.
  * 로그아웃·데이터 삭제·회원 탈퇴는 자주 쓰지 않고 되돌릴 수 없어 맨 아래에 작게 두고, 누르면 확인 창을 띄운다.
  * 3개보다 많으면 `전체 보기`로 전체 목록 페이지에 간다 (SCRUM-248).
- * 기록은 서버 목록(A10 진단·A32 계약)이다 (SCRUM-249). 한 번에 넉넉히(100개) 받아 앞의 3개를 보여 주고,
- * 받은 수로 건수를 센다(lib/record-pages). 진단·계약서를 보관하는 동작은 각 기능 화면이 맡는다.
+ * 기록은 서버 목록(A10 진단·A32 계약)이다 (SCRUM-249). 보여 줄 최신 3개만 받고, 건수와 `전체 보기` 여부는
+ * 응답의 전체 개수(`total`)로 정한다 (SCRUM-343, lib/record-pages). 진단·계약서를 보관하는 동작은 각 기능 화면이 맡는다.
  */
 export function MyReportScreen() {
   const { now, resetAll, openLogin, newDiagnosis, newContract, openDiagnosisItem, openContractItem, openChecklist } =
     useRecordActions();
   const diagnosisRecords = useRecordPages(listDiagnoses, MY_PAGE_FETCH_LIMIT);
   const contractRecords = useRecordPages(listContracts, MY_PAGE_FETCH_LIMIT);
-  const diagnoses = previewRecords(diagnosisRecords.items);
-  const contracts = previewRecords(contractRecords.items);
-  // 받은 것보다 더 있거나(다음 쪽) 3개보다 많으면 전체 보기로 간다
-  const moreDiagnoses = diagnoses.hasMore || diagnosisRecords.nextCursor !== null;
-  const moreContracts = contracts.hasMore || contractRecords.nextCursor !== null;
+  // 전체가 3개보다 많으면 전체 보기로 간다
+  const moreDiagnoses = hasMoreThan(diagnosisRecords, MY_REPORT_PREVIEW_COUNT);
+  const moreContracts = hasMoreThan(contractRecords, MY_REPORT_PREVIEW_COUNT);
 
   return (
     <PageShell appFooter>
@@ -373,7 +378,7 @@ export function MyReportScreen() {
               onRetry={diagnosisRecords.retry}
               onLogin={openLogin}
             >
-              <DiagnosisList items={diagnoses.shown} now={now} onOpen={openDiagnosisItem} />
+              <DiagnosisList items={diagnosisRecords.items} now={now} onOpen={openDiagnosisItem} />
             </RecordsState>
           </ReportSection>
 
@@ -398,7 +403,7 @@ export function MyReportScreen() {
               onRetry={contractRecords.retry}
               onLogin={openLogin}
             >
-              <ContractList items={contracts.shown} now={now} onOpen={openContractItem} />
+              <ContractList items={contractRecords.items} now={now} onOpen={openContractItem} />
             </RecordsState>
           </ReportSection>
         </div>

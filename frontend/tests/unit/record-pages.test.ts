@@ -9,6 +9,7 @@ import {
   ALL_PAGE_SIZE,
   appendRecordPage,
   failRecordPage,
+  hasMoreThan,
   initialRecordPage,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
@@ -19,9 +20,10 @@ import {
 import "@/lib/mock";
 
 type Item = { id: string };
-const page = (ids: string[], next: string | null): PageResponse<Item> => ({
+const page = (ids: string[], next: string | null, total = ids.length): PageResponse<Item> => ({
   items: ids.map((id) => ({ id })),
   next_cursor: next,
+  total,
 });
 
 describe("기록 목록 쪽 상태 (SCRUM-249)", () => {
@@ -35,19 +37,31 @@ describe("기록 목록 쪽 상태 (SCRUM-249)", () => {
   it("실패해도 받아 둔 항목과 커서는 남기고 오류 종류를 둔다", () => {
     const loaded = appendRecordPage(initialRecordPage<Item>(), page(["a"], "1"));
     const failed = failRecordPage(startRecordPage(loaded), new ApiError("server", 503, null));
-    expect(failed).toMatchObject({ items: [{ id: "a" }], nextCursor: "1", loading: false, error: "server" });
+    expect(failed).toMatchObject({ items: [{ id: "a" }], nextCursor: "1", total: 1, loading: false, error: "server" });
     expect(failRecordPage(loaded, new ApiError("unauthorized", 401, "unauthorized")).error).toBe("unauthorized");
   });
 
-  it("건수는 받은 수로 세고, 다음 쪽이 있으면 + 를 붙인다. 처음 불러오는 중이면 null", () => {
-    expect(recordCountLabel(initialRecordPage<Item>())).toBeNull();
+  it("건수는 받은 수가 아니라 전체 개수(total)다 (SCRUM-343)", () => {
+    expect(recordCountLabel(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c"], "3", 45)))).toBe("45건");
     expect(recordCountLabel(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c", "d"], null)))).toBe("4건");
-    expect(recordCountLabel(appendRecordPage(initialRecordPage<Item>(), page(["a"], "100")))).toBe("1건+");
     expect(recordCountLabel(appendRecordPage(initialRecordPage<Item>(), page([], null)))).toBe("0건");
   });
 
-  it("마이페이지는 API 최대값(100)으로 한 번에, 전체 보기는 20개씩 받는다", () => {
-    expect(MY_PAGE_FETCH_LIMIT).toBe(100);
+  it("건수는 아직 받지 못했으면(처음 불러오는 중·첫 쪽 실패) 숨기고, 다음 쪽을 받는 동안은 그대로 둔다", () => {
+    expect(recordCountLabel(initialRecordPage<Item>())).toBeNull();
+    expect(recordCountLabel(failRecordPage(initialRecordPage<Item>(), new ApiError("server", 503, null)))).toBeNull();
+    const loaded = appendRecordPage(initialRecordPage<Item>(), page(["a"], "1", 2));
+    expect(recordCountLabel(startRecordPage(loaded))).toBe("2건");
+  });
+
+  it("전체가 보여 준 수보다 많을 때만 더 있다고 본다", () => {
+    expect(hasMoreThan(initialRecordPage<Item>(), 3)).toBe(false);
+    expect(hasMoreThan(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c"], "3", 4)), 3)).toBe(true);
+    expect(hasMoreThan(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c"], null)), 3)).toBe(false);
+  });
+
+  it("마이페이지는 보여 줄 3개만, 전체 보기는 20개씩 받는다", () => {
+    expect(MY_PAGE_FETCH_LIMIT).toBe(3);
     expect(ALL_PAGE_SIZE).toBe(20);
   });
 
@@ -64,6 +78,7 @@ describe("예시 응답(A10·A32)을 커서로 끝까지 넘긴다", () => {
     let state = initialRecordPage<Item>();
     let cursor: string | null = null;
     let calls = 0;
+    const totals: number[] = [];
     do {
       const query = new URLSearchParams({ limit: String(limit), ...(cursor ? { cursor } : {}) });
       const response = handler({
@@ -74,21 +89,24 @@ describe("예시 응답(A10·A32)을 커서로 끝까지 넘긴다", () => {
         authenticated: true,
       }) as PageResponse<Item>;
       state = appendRecordPage(state, response);
+      totals.push(response.total);
       cursor = state.nextCursor;
       calls += 1;
     } while (cursor && calls < 50);
-    return { state, calls };
+    return { state, calls, totals };
   };
 
   it.each(["/api/v1/diagnoses", "/api/v1/contracts"])(
-    "%s: 1개씩 넘겨도 한 번에 받은 것과 같고 마지막에 커서가 없다",
+    "%s: 1개씩 넘겨도 한 번에 받은 것과 같고 마지막에 커서가 없다. total 은 쪽마다 같고 전체 수와 같다",
     (path) => {
-      const all = walk(path, MY_PAGE_FETCH_LIMIT);
+      const all = walk(path, 100);
       const oneByOne = walk(path, 1);
       expect(all.calls).toBe(1);
       expect(all.state.nextCursor).toBeNull();
       expect(oneByOne.state.items.map((i) => i.id)).toEqual(all.state.items.map((i) => i.id));
       expect(oneByOne.calls).toBe(all.state.items.length);
+      expect(new Set(oneByOne.totals)).toEqual(new Set([all.state.items.length]));
+      expect(oneByOne.state.total).toBe(all.state.items.length);
     },
   );
 

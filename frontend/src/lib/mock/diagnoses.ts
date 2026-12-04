@@ -50,7 +50,7 @@ defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {
   const start = Number(query.get("cursor")) || 0;
   const all = [...recent, SAMPLE_DIAGNOSIS_LIST_ITEM, SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM];
   const end = start + limit;
-  return { items: all.slice(start, end), next_cursor: end < all.length ? String(end) : null };
+  return { items: all.slice(start, end), next_cursor: end < all.length ? String(end) : null, total: all.length };
 });
 
 /**
