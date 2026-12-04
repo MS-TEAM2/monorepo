@@ -149,10 +149,10 @@ describe("S08 예시 결과 화면", () => {
     const row = periodRow(renderResult(LINKED));
 
     expect(row).toMatch(
-      /<td class="[^"]*text-foreground[^"]*">24개월<span.*?2028-12-31<\/span><\/span><span[^>]*bg-muted[^>]*>같음<\/span>/,
+      /<td class="[^"]*text-foreground[^"]*">2년<span.*?2028-12-31<\/span><\/span><span[^>]*bg-muted[^>]*>같음<\/span>/,
     );
     expect(periodRow(renderResult(LINKED, "2029-01-15"))).toMatch(
-      /<td class="[^"]*text-primary[^"]*">24개월 .*?<\/span><span[^>]*bg-warning-soft[^>]*>다름<\/span>/,
+      /<td class="[^"]*text-primary[^"]*">2년 .*?<\/span><span[^>]*bg-warning-soft[^>]*>다름<\/span>/,
     );
   });
 
@@ -160,7 +160,7 @@ describe("S08 예시 결과 화면", () => {
     const row = periodRow(renderResult(LINKED));
 
     expect(row).toContain(
-      '24개월<span class="mt-0.5 block text-xs font-normal text-ink-500"><span class="whitespace-nowrap">2027-01-01 ~</span> <span class="whitespace-nowrap">2028-12-31</span></span>',
+      '2년<span class="mt-0.5 block text-xs font-normal text-ink-500"><span class="whitespace-nowrap">2027-01-01 ~</span> <span class="whitespace-nowrap">2028-12-31</span></span>',
     );
     expect(row).toContain("같음");
   });

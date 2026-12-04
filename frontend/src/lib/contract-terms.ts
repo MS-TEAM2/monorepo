@@ -144,17 +144,6 @@ export function contractPeriod(start: string, end: string): { months: number; da
   return { months, days: Math.round((until - addMonths(from, months)) / DAY_MS) };
 }
 
-/** 날짜 칸에 적는 대로 YYYY-MM-DD 로 만든다. 숫자만 남겨 8자리까지 받는다 */
-export function formatDateInput(raw: string): string {
-  // 붙여 넣은 2027.1.5 처럼 구분자가 있고 자릿수가 모자란 날짜는 0 을 채운다
-  const pasted = /^\s*(\d{4})[./]\s*(\d{1,2})[./]\s*(\d{1,2})\.?\s*$/.exec(raw);
-  const digits = pasted
-    ? `${pasted[1]}${pasted[2]?.padStart(2, "0")}${pasted[3]?.padStart(2, "0")}`
-    : raw.replace(/\D/g, "").slice(0, 8);
-  // 끝에 `-` 를 미리 붙이지 않아야 지우기가 막히지 않는다
-  return [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)].filter(Boolean).join("-");
-}
-
 /**
  * 달력에 넘길 날짜. 다 친 올바른 `YYYY-MM-DD`만 그 날의 로컬 자정으로 바꾸고, 아니면 undefined(고른 날 없음)다.
  * 달력은 기기 시간대의 날짜를 쓰므로 UTC 로 만들면 하루가 밀릴 수 있다
@@ -184,9 +173,12 @@ export function periodProblem(start: string, end: string): string | null {
   return complete && !contractPeriod(start, end) ? "종료일은 시작일보다 뒤여야 해요." : null;
 }
 
+/** 12개월은 1년으로 보여 준다 (14개월 5일은 1년 2개월 5일) */
 export function formatPeriod({ months, days }: { months: number; days: number }): string {
-  if (days === 0) return `${months}개월`;
-  return months === 0 ? `${days}일` : `${months}개월 ${days}일`;
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const parts = [years > 0 ? `${years}년` : null, rest > 0 ? `${rest}개월` : null, days > 0 ? `${days}일` : null];
+  return parts.filter((part) => part !== null).join(" ") || "0일";
 }
 
 /** 입력한 금액을 원 단위 정수로. 비었으면 null, 형식·범위가 틀리면 undefined */
