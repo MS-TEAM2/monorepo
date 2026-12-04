@@ -16,6 +16,8 @@ from app.explore.schemas import (
     CategoryItem,
     CategoryListResponse,
     CountValue,
+    NearestStation,
+    NearestStationResponse,
     RegionResolveResponse,
     StoreItem,
     StoreListResponse,
@@ -751,3 +753,75 @@ def test_boundary_not_found_follows_spec_and_is_not_cached(db_client, monkeypatc
     assert response.status_code == 404
     assert response.json() == {"detail": "행정동을 찾을 수 없습니다", "code": "not_found"}
     assert response.headers.get("Cache-Control") != CACHE_CONTROL
+
+
+# --- A42 가까운 지하철역 (SCRUM-364) ---
+
+NEAREST = "/api/v1/stations/nearest"
+CITY_HALL = NearestStationResponse(
+    station=NearestStation(name="시청", lines=["1호선", "2호선"], distance_m=230, walk_minutes=4)
+)
+
+
+def test_nearest_station_spec_is_public_and_nullable():
+    op = operation(NEAREST)
+    assert set(op["responses"]) == {"200", "400", "422", "429", "503"}
+    assert "security" not in op
+    assert set(parameters(NEAREST)) == {"lat", "lng"}
+    assert is_nullable(component("NearestStationResponse")["properties"]["station"])
+    assert set(component("NearestStation")["required"]) == {
+        "name",
+        "lines",
+        "distance_m",
+        "walk_minutes",
+    }
+
+
+@pytest.mark.parametrize("result", [CITY_HALL, NearestStationResponse(station=None)])
+def test_nearest_station_returns_service_result(db_client, monkeypatch, result):
+    calls = []
+
+    async def fake(db, lat, lng):
+        assert isinstance(db, FakeSession)
+        calls.append((lat, lng))
+        return result
+
+    monkeypatch.setattr(service, "nearest_station", fake)
+
+    response = db_client.get(f"{NEAREST}?{HERE}")
+
+    assert response.status_code == 200
+    assert response.json() == result.model_dump(mode="json")
+    assert calls == [(37.5665, 126.978)]
+
+
+@pytest.mark.parametrize(
+    "query", ["", "lat=37.5665", "lat=91&lng=126.978", "lat=37.5665&lng=181", "lat=a&lng=b"]
+)
+def test_nearest_station_invalid_coordinates_are_422(db_client, query):
+    response = db_client.get(f"{NEAREST}?{query}")
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+
+
+def test_nearest_station_outside_seoul_is_400(db_client, monkeypatch):
+    async def fake(db, lat, lng):
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+
+    monkeypatch.setattr(service, "nearest_station", fake)
+
+    response = db_client.get(f"{NEAREST}?lat=37.40&lng=127.10")
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "서비스 지역(서울) 밖입니다",
+        "code": "out_of_service_area",
+    }
+
+
+def test_nearest_station_without_database_is_503(client):
+    response = client.get(f"{NEAREST}?{HERE}")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "service_unavailable"
