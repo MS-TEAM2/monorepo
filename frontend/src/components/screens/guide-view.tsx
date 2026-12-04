@@ -8,10 +8,12 @@ import {
   Landmark,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   TriangleAlert,
   Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, useAnimate, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Celebration } from "@/components/feedback/celebration";
 import { notify } from "@/components/feedback/toast";
@@ -28,7 +30,19 @@ import {
   AlertDialogIcon,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { PhaseTrack, ProgressRing } from "@/components/screens/checklist-progress";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { FloatingPhaseTrack, PhaseTrack, ProgressRing } from "@/components/screens/checklist-progress";
+import {
+  PhaseStamp,
+  RingPop,
+  SPARKLE_ARRIVE_MS,
+  SPARKLE_DONE_MS,
+  STAMP_IMPACT_S,
+  SparkleLayer,
+  centerOf,
+  type Point,
+  type SparkleBurst,
+} from "@/components/screens/checklist-sparkle";
 import { PageIntro } from "@/components/screens/page-intro";
 import { StickyActions } from "@/components/screens/sticky-actions";
 import { StepProgress } from "@/components/screens/step-progress";
@@ -45,13 +59,30 @@ import {
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import { ApiError } from "@/lib/api/errors";
-import { blockDuringDemo } from "@/lib/coach-demo";
+import { blockDuringDemo, isDemoRunning } from "@/lib/coach-demo";
 import { checklistSync } from "@/lib/checklist/account";
+import {
+  markNudgeSeen,
+  nudgeTitle,
+  phaseCounts,
+  phaseMilestone,
+  remainingEntries,
+  shouldNudgeOnLeave,
+  type NudgeStorage,
+  type PhaseMilestone,
+} from "@/lib/checklist/phase-nudge";
 import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
 import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
-import type { ChecklistConditionKey, ChecklistEntry, ChecklistTagName, ReportType } from "@/lib/checklist/types";
+import type {
+  ChecklistConditionKey,
+  ChecklistEntry,
+  ChecklistPhase,
+  ChecklistTagName,
+  ReportType,
+} from "@/lib/checklist/types";
 import type { CategoryId } from "@/lib/routes";
 import { particleRo } from "@/lib/korean-particle";
+import { haptic } from "@/lib/native";
 import { cn } from "@/lib/utils";
 
 const NONE: readonly ChecklistConditionKey[] = [];
@@ -80,6 +111,26 @@ const STEP_TIPS = [
 const LAST_STEP = SETUP_LABELS.length;
 
 const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id === id)?.name ?? "";
+
+/** 모두 끝낸 체크로 마지막 도장이 찍힌 뒤 큰 축하를 띄우기까지(ms). 도장을 먼저 보여 준다 */
+const CELEBRATE_AFTER_STAMP_MS = 1000;
+/** 시기 응원 문구를 보여 주는 시간(ms) */
+const HINT_MS = 2800;
+/** 시기를 넘어갈 때의 안내 창에 보여 줄 남은 항목 수. 더 있으면 "외 n개" */
+const NUDGE_LIST_MAX = 4;
+/** 안내 창이 닫히는 시간(ms, 시트 닫힘 애니메이션 200ms + 여유). 이 뒤에 스크롤·포커스를 옮긴다 */
+const SHEET_CLOSE_MS = 260;
+
+/** 이 기기 저장소. 못 쓰는 환경(사생활 보호 모드 등)이면 null */
+function deviceStorage(): NudgeStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+type PhaseNudge = { target: number; phase: ChecklistPhase; remaining: ChecklistEntry[]; total: number };
 
 /**
  * S12 체크리스트(메뉴 이름은 팀 합의로 `창업 가이드` → `체크리스트`). 업종(신고 종류) → 조건 → 체크리스트 3단계로 나눈다.
@@ -110,11 +161,41 @@ export function GuideView({
   // 모두 체크했을 때의 축하를 이미 보여 줬는지(기록에 남긴다). 풀었다 다시 체크해도 한 번만, 초기화하면 다시 보여 준다
   const [celebrated, setCelebrated] = useState(record?.celebrated ?? false);
   const [celebrating, setCelebrating] = useState(false);
+  // 링·숫자·시기 막대가 보여 주는 체크. 체크 표시와 저장은 바로 하고, 이것만 별빛이 링에 닿을 때 따라 채운다
+  const [shownIds, setShownIds] = useState<readonly string[]>(record?.done ?? []);
+  const latestDone = useRef<readonly string[]>(record?.done ?? []);
+  const [bursts, setBursts] = useState<SparkleBurst[]>([]);
+  const burstSeq = useRef(0);
+  const [ringPulse, setRingPulse] = useState(0);
+  // 방금 다 채워 도장을 "쾅" 찍을 시기. 이미 끝낸 시기를 다시 볼 때는 찍힌 채로만 보인다
+  const [stampPhase, setStampPhase] = useState<ChecklistPhase | null>(null);
+  const [listScope, animateList] = useAnimate<HTMLDivElement>();
+  // 시기 응원(하나 남음·다 채움), 방금 다 채운 시기(막대 빛), 다음 시기 버튼 두근거림
+  const [hint, setHint] = useState<PhaseMilestone | null>(null);
+  const [shinePhase, setShinePhase] = useState<ChecklistPhase | null>(null);
+  const [nextPulse, setNextPulse] = useState(0);
+  const [nextButton, animateNextButton] = useAnimate<HTMLButtonElement>();
+  // 시기를 다 채우지 않고 넘어갈 때의 안내 창과, "남은 항목 보기"로 짚어 줄 항목
+  const [nudge, setNudge] = useState<PhaseNudge | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  // 시기를 옮긴 뒤 화면을 어디로 보낼지. id 가 있으면 그 항목(첫 미완료)으로, null 이면 맨 위로.
+  // 새 시기 목록이 그려진 뒤에 움직여야 해서 요청만 남기고 아래 효과에서 처리한다
+  const [focusRequest, setFocusRequest] = useState<{ id: string | null; delay: number; seq: number } | null>(null);
+  const reduceMotion = useReducedMotion();
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const later = useCallback((run: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      run();
+    }, ms);
+    timers.current.add(timer);
+  }, []);
   // 기록이 있는 업종에서 다른 업종을 고르면 바로 바꾸지 않고 확인받는다
   const [pendingCategory, setPendingCategory] = useState<CategoryId | null>(entry.suggested);
   // 다른 업종의 진단에서 넘어와 모달을 띄웠는지. 모달 문구가 달라진다
   const [fromLink, setFromLink] = useState(entry.suggested !== null);
   const done = useMemo(() => Object.fromEntries(doneIds.map((id) => [id, true])), [doneIds]);
+  const shown = useMemo(() => Object.fromEntries(shownIds.map((id) => [id, true])), [shownIds]);
 
   const fixedReportType = reportTypeFor(category);
   const reportType = fixedReportType ?? chosenReportType;
@@ -128,11 +209,15 @@ export function GuideView({
 
   const allItems = groups.flatMap((g) => g.items);
   const doneCount = allItems.filter(({ entry }) => done[entry.id]).length;
-  const donePct = allItems.length ? Math.round((doneCount / allItems.length) * 100) : 0;
   const allDone = allItems.length > 0 && doneCount === allItems.length;
+  const shownCount = allItems.filter(({ entry }) => shown[entry.id]).length;
+  const shownPct = allItems.length ? Math.round((shownCount / allItems.length) * 100) : 0;
+  const shownPhases = phaseCounts(groups, shown);
   const safeGroupIndex = Math.min(groupIndex, Math.max(0, groups.length - 1));
   const group = groups[safeGroupIndex];
   const isLastGroup = safeGroupIndex >= groups.length - 1;
+  // 지금 보는 시기를 다 채웠으면(링이 채워진 뒤 기준) 도장을 보여 준다
+  const groupStamped = !!group && group.items.length > 0 && group.items.every(({ entry }) => shown[entry.id]);
   const canGoNext = step !== 0 || reportType !== null;
 
   // 계정 저장이 실패하면 한 번 알린다. 화면을 떠날 때 모아 둔 저장을 바로 보낸다 (SCRUM-277)
@@ -164,6 +249,41 @@ export function GuideView({
     };
   }, []);
 
+  // 화면을 떠나면 남은 연출 타이머를 멈춘다
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+
+  // 시기를 옮긴 뒤: 미완료 항목이 있으면 그 첫 항목으로 내려가 체크 칸에 포커스, 없으면 맨 위로.
+  // 안내 창을 닫으며 옮길 때는 창이 닫히고 스크롤 잠금이 풀린 뒤에 움직인다(delay)
+  useEffect(() => {
+    if (!focusRequest) return;
+    let frame = 0;
+    const timer = setTimeout(() => {
+      frame = requestAnimationFrame(() => {
+        const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+        const row = focusRequest.id ? document.getElementById(`guide-row-${focusRequest.id}`) : null;
+        if (row) {
+          row.scrollIntoView({ behavior, block: "start" });
+          document.getElementById(`guide-${focusRequest.id}`)?.focus({ preventScroll: true });
+        } else {
+          window.scrollTo({ top: 0, behavior });
+        }
+      });
+    }, focusRequest.delay);
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
+  }, [focusRequest, reduceMotion]);
+
+  // 한 시기를 다 채우면 다음 시기 버튼이 두 번 두근거려 다음으로 이끈다
+  useEffect(() => {
+    if (nextPulse === 0 || !nextButton.current) return;
+    void animateNextButton(nextButton.current, { scale: [1, 1.05, 1, 1.05, 1] }, { duration: 1, ease: "easeInOut" });
+  }, [nextPulse, animateNextButton, nextButton]);
+
   const persist = (nextDone: readonly string[], nextCelebrated = celebrated) => {
     checklistSync.save({
       category,
@@ -175,25 +295,83 @@ export function GuideView({
     setRecordCategory(category);
   };
   const updateDone = (nextDone: readonly string[], nextCelebrated = celebrated) => {
+    latestDone.current = nextDone;
     setDoneIds(nextDone);
     persist(nextDone, nextCelebrated);
   };
-  const toggleDone = (id: string, checked: boolean) => {
+  /**
+   * 체크한 자리(origin)에서 별을 진행 링으로 날린다. 스크롤해서 링이 가려져 시기 막대가 위에 떠 있으면
+   * 떠 있는 막대의 그 시기 칸으로 날린다. 움직임 줄이기 설정이거나 날릴 곳을 못 찾으면 false (바로 채운다)
+   */
+  const launchSparkle = (origin: Point | null): boolean => {
+    if (reduceMotion || !origin || !group) return false;
+    const floating = document.querySelector('[data-floating-track][data-visible="true"]');
+    const target = floating
+      ? floating.querySelector(`[data-phase-bar="${group.phase}"]`)
+      : document.querySelector('[data-sparkle-target="ring"]');
+    if (!target) return false;
+    const id = ++burstSeq.current;
+    setBursts((list) => [...list, { id, from: origin, to: centerOf(target) }]);
+    later(() => setBursts((list) => list.filter((burst) => burst.id !== id)), SPARKLE_DONE_MS);
+    return true;
+  };
+  /** 도장을 찍는다. 찍히는 순간 목록이 살짝 흔들린다 */
+  const stampPhaseNow = (phase: ChecklistPhase) => {
+    setStampPhase(phase);
+    later(() => setStampPhase((current) => (current === phase ? null : current)), 1500);
+    if (!reduceMotion && listScope.current) {
+      void animateList(
+        listScope.current,
+        { x: [0, -3, 3, -2, 1, 0] },
+        { duration: 0.32, delay: STAMP_IMPACT_S, ease: "easeOut" },
+      );
+    }
+  };
+  /** 시기가 하나 남았거나 다 찼을 때의 응원. 다 채웠으면 막대에 빛이 지나가고 다음 시기 버튼이 두근거린다 */
+  const cheerPhase = (milestone: PhaseMilestone, leadsToNext: boolean) => {
+    setHint(milestone);
+    later(() => setHint((current) => (current === milestone ? null : current)), HINT_MS);
+    if (milestone.kind !== "complete") return;
+    setShinePhase(milestone.phase);
+    stampPhaseNow(milestone.phase);
+    later(() => setShinePhase((current) => (current === milestone.phase ? null : current)), 1600);
+    if (leadsToNext) setNextPulse((count) => count + 1);
+  };
+  const toggleDone = (id: string, checked: boolean, origin: Point | null = null) => {
     const nextDone = checked ? [...doneIds.filter((d) => d !== id), id] : doneIds.filter((d) => d !== id);
+    const nextMap = Object.fromEntries(nextDone.map((d) => [d, true]));
+    const milestone = checked ? phaseMilestone(phaseCounts(groups, done), phaseCounts(groups, nextMap)) : null;
+    const leadsToNext = milestone?.phase === group?.phase && !isLastGroup;
     // 이번 체크로 처음 모두 끝냈으면 축하한다. 한 번 보여 주면 기록에 남겨 다시 띄우지 않는다
     const finished = checked && allItems.length > 0 && allItems.every(({ entry }) => nextDone.includes(entry.id));
-    if (finished && !celebrated) {
+    const firstFinish = finished && !celebrated;
+    if (firstFinish) {
       setCelebrated(true);
-      setCelebrating(true);
       updateDone(nextDone, true);
-      return;
+    } else {
+      updateDone(nextDone);
     }
-    updateDone(nextDone);
+    // 별이 링에 닿는 순간 링·숫자·막대를 채운다. 모두 끝냈으면 큰 축하가 시기 응원을 대신한다
+    const arrive = () => {
+      setShownIds(latestDone.current);
+      if (!checked) return;
+      setRingPulse((count) => count + 1);
+      haptic("light");
+      if (firstFinish) {
+        // 마지막 시기 도장을 먼저 찍고 큰 축하를 띄운다
+        if (milestone?.kind === "complete") stampPhaseNow(milestone.phase);
+        later(() => setCelebrating(true), milestone?.kind === "complete" ? CELEBRATE_AFTER_STAMP_MS : 0);
+      } else if (milestone && !finished) cheerPhase(milestone, leadsToNext);
+    };
+    if (checked && launchSparkle(origin)) later(arrive, SPARKLE_ARRIVE_MS);
+    else arrive();
   };
   /** 체크를 모두 지운다. 축하도 처음부터 다시 받을 수 있다 */
   const resetDone = () => {
     setCelebrated(false);
     updateDone([], false);
+    setShownIds([]);
+    setHint(null);
   };
 
   const closeCelebration = useCallback(() => setCelebrating(false), []);
@@ -207,9 +385,45 @@ export function GuideView({
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-  const goGroup = (next: number) => {
+  /** 시기를 옮긴다. 그 시기에 미완료 항목이 있으면 첫 미완료 항목으로, 다 끝냈으면 맨 위로 보낸다 */
+  const goGroup = (next: number, delay = 0) => {
     setGroupIndex(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const firstOpen = remainingEntries(groups[next], done)[0]?.id ?? null;
+    setFocusRequest((prev) => ({ id: firstOpen, delay, seq: (prev?.seq ?? 0) + 1 }));
+  };
+  /**
+   * 다음 시기로 넘어간다. 지금 시기에 남은 항목이 있으면 이 업종·시기에서 처음 한 번만 안내 창을 띄운다.
+   * 둘러보기 중에는 띄우지 않는다
+   */
+  const leaveTo = (target: number) => {
+    if (group && target > safeGroupIndex && !isDemoRunning()) {
+      const remaining = remainingEntries(group, done);
+      const storage = deviceStorage();
+      if (shouldNudgeOnLeave(storage, category, group.phase, remaining.length)) {
+        markNudgeSeen(storage, category, group.phase);
+        setNudge({ target, phase: group.phase, remaining, total: group.items.length });
+        return;
+      }
+    }
+    goGroup(target);
+  };
+  /** 안내 창에서 "남은 항목 보기": 창을 닫고 첫 남은 항목으로 내려가 잠깐 강조한다 */
+  const showRemaining = () => {
+    const first = nudge?.remaining[0];
+    setNudge(null);
+    if (!first) return;
+    // 창이 닫히고 스크롤 잠금이 풀린 뒤에 내려간다
+    setFocusRequest((prev) => ({ id: first.id, delay: SHEET_CLOSE_MS, seq: (prev?.seq ?? 0) + 1 }));
+    later(() => {
+      setHighlightId(first.id);
+      later(() => setHighlightId((current) => (current === first.id ? null : current)), 1800);
+    }, SHEET_CLOSE_MS);
+  };
+  const skipToNext = () => {
+    if (!nudge) return;
+    const target = nudge.target;
+    setNudge(null);
+    goGroup(target, SHEET_CLOSE_MS);
   };
   const applyCategory = (next: CategoryId) => {
     setCategory(next);
@@ -228,7 +442,9 @@ export function GuideView({
     if (!pendingCategory) return;
     checklistSync.clear();
     setRecordCategory(null);
+    latestDone.current = [];
     setDoneIds([]);
+    setShownIds([]);
     setCelebrated(false);
     setConditions(NO_CONDITIONS);
     applyCategory(pendingCategory);
@@ -389,33 +605,45 @@ export function GuideView({
               ) : (
                 <ChecklistProgress
                   groups={groups}
-                  done={done}
-                  doneCount={doneCount}
+                  done={shown}
+                  doneCount={shownCount}
                   total={allItems.length}
-                  donePct={donePct}
+                  donePct={shownPct}
                   activeIndex={safeGroupIndex}
+                  ringPulse={ringPulse}
+                  hint={hint}
+                  shinePhase={shinePhase}
+                  showReset={doneCount > 0}
                   onReset={resetDone}
-                  onSelectGroup={goGroup}
+                  onSelectGroup={leaveTo}
                 />
               )}
 
               {group && (
-                <ul
-                  key={group.phase}
-                  className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
-                >
-                  {group.items.map(({ entry, matchedConditions }, rowIndex) => (
-                    <ChecklistRow
-                      key={entry.id}
-                      coach={rowIndex === 0 ? "guide-item" : undefined}
-                      entry={entry}
-                      matchedConditions={matchedConditions}
-                      checked={!!done[entry.id]}
-                      onToggle={(checked) => toggleDone(entry.id, checked)}
-                      onGo={entry.action === "map" ? onGoMap : onGoContract}
-                    />
-                  ))}
-                </ul>
+                <div ref={listScope} data-checklist-list="" className="relative">
+                  <AnimatePresence>
+                    {groupStamped && (
+                      <PhaseStamp key={group.phase} phase={group.phase} stamping={stampPhase === group.phase} />
+                    )}
+                  </AnimatePresence>
+                  <ul
+                    key={group.phase}
+                    className="space-y-2 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
+                  >
+                    {group.items.map(({ entry, matchedConditions }, rowIndex) => (
+                      <ChecklistRow
+                        key={entry.id}
+                        coach={rowIndex === 0 ? "guide-item" : undefined}
+                        entry={entry}
+                        matchedConditions={matchedConditions}
+                        checked={!!done[entry.id]}
+                        highlight={highlightId === entry.id}
+                        onToggle={(checked, origin) => toggleDone(entry.id, checked, origin)}
+                        onGo={entry.action === "map" ? onGoMap : onGoContract}
+                      />
+                    ))}
+                  </ul>
+                </div>
               )}
 
               <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-xs text-ink-500">
@@ -453,8 +681,9 @@ export function GuideView({
           {/* 체크리스트 단계에서는 다음 시기로 넘기는 버튼이 화면 아래에 따라다닌다. 마지막 시기면 없다 */}
           {step === LAST_STEP && group && !isLastGroup && (
             <button
+              ref={nextButton}
               type="button"
-              onClick={() => goGroup(safeGroupIndex + 1)}
+              onClick={() => leaveTo(safeGroupIndex + 1)}
               className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary px-3 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
             >
               <span className="truncate">다음 시기: {groups[safeGroupIndex + 1]?.phase}</span>
@@ -480,6 +709,26 @@ export function GuideView({
           </button>
         </section>
       )}
+
+      {/* 체크한 자리에서 진행 링(또는 떠 있는 시기 막대)으로 날아가는 별빛 */}
+      <SparkleLayer bursts={bursts} />
+      {/* 스크롤해서 시기 막대가 가려지면 같은 막대가 위에 떠서 따라온다 */}
+      {step === LAST_STEP && groups.length > 0 && (
+        <FloatingPhaseTrack
+          phases={shownPhases}
+          activeIndex={safeGroupIndex}
+          onSelect={leaveTo}
+          shinePhase={shinePhase}
+        />
+      )}
+
+      {/* 시기를 다 채우지 않고 넘어갈 때, 업종·시기마다 처음 한 번만 남은 항목을 알려 준다 */}
+      <Sheet open={nudge !== null} onOpenChange={(open) => !open && setNudge(null)}>
+        {/* 닫을 때 원래 버튼으로 포커스를 돌려주지 않는다. 옮긴 시기의 항목이나 맨 위로 직접 보낸다 */}
+        <SheetContent side="adaptive" className="gap-0" onCloseAutoFocus={(event) => event.preventDefault()}>
+          {nudge && <PhaseNudgeBody nudge={nudge} onShowRemaining={showRemaining} onSkip={skipToNext} />}
+        </SheetContent>
+      </Sheet>
 
       <Celebration
         open={celebrating}
@@ -577,6 +826,10 @@ function ChecklistProgress({
   total,
   donePct,
   activeIndex,
+  ringPulse,
+  hint,
+  shinePhase,
+  showReset,
   onReset,
   onSelectGroup,
 }: {
@@ -586,6 +839,12 @@ function ChecklistProgress({
   total: number;
   donePct: number;
   activeIndex: number;
+  /** 별이 링에 닿을 때마다 늘어난다. 링이 "통" 하고 커졌다 돌아온다 */
+  ringPulse: number;
+  /** 시기 응원. 있으면 "다음 할 일" 줄 자리에 잠깐 보여 준다(자리를 새로 만들지 않아 항목이 밀리지 않는다) */
+  hint: PhaseMilestone | null;
+  shinePhase: ChecklistPhase | null;
+  showReset: boolean;
   onReset: () => void;
   onSelectGroup: (index: number) => void;
 }) {
@@ -599,17 +858,41 @@ function ChecklistProgress({
   return (
     <div data-coach="guide-progress" className="space-y-3 rounded-2xl bg-secondary p-4">
       <div className="flex items-center gap-4">
-        <ProgressRing percent={donePct} complete={complete} />
+        <RingPop pulse={ringPulse} target="ring">
+          <ProgressRing percent={donePct} complete={complete} />
+        </RingPop>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold text-primary">전체 진행</p>
           <p className="text-lg font-extrabold text-foreground tabular-nums" aria-live="polite">
             {doneCount}/{total}개 완료
           </p>
-          <p className="truncate text-xs text-ink-500">
-            {complete ? "모두 챙겼어요" : next ? `다음 할 일 · ${next}` : ""}
-          </p>
+          {hint && !complete ? (
+            <p
+              key={`${hint.kind}-${hint.phase}`}
+              aria-live="polite"
+              className={cn(
+                "flex items-center gap-1 truncate text-xs font-bold motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1",
+                hint.kind === "complete" ? "text-success-700" : "text-primary",
+              )}
+            >
+              {hint.kind === "complete" ? (
+                <Check className="size-3.5 shrink-0" strokeWidth={3} aria-hidden="true" />
+              ) : (
+                <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                {hint.kind === "complete"
+                  ? `${hint.phase} 단계를 모두 챙겼어요!`
+                  : `1개만 더 하면 ${hint.phase} 단계 완성이에요!`}
+              </span>
+            </p>
+          ) : (
+            <p className="truncate text-xs text-ink-500">
+              {complete ? "모두 챙겼어요" : next ? `다음 할 일 · ${next}` : ""}
+            </p>
+          )}
         </div>
-        {doneCount > 0 && (
+        {showReset && (
           <button
             type="button"
             onClick={onReset}
@@ -620,8 +903,86 @@ function ChecklistProgress({
           </button>
         )}
       </div>
-      <PhaseTrack phases={phases} activeIndex={activeIndex} onSelect={onSelectGroup} />
+      <div data-phase-track-anchor="">
+        <PhaseTrack phases={phases} activeIndex={activeIndex} onSelect={onSelectGroup} shinePhase={shinePhase} />
+      </div>
     </div>
+  );
+}
+
+/**
+ * 시기를 다 채우지 않고 넘어갈 때의 안내 창 내용. 남은 항목과 그 시기 진행을 보여 주고,
+ * 남은 항목을 보러 갈지(주 버튼) 그대로 다음 시기로 갈지 고른다. 막지는 않는다
+ */
+function PhaseNudgeBody({
+  nudge,
+  onShowRemaining,
+  onSkip,
+}: {
+  nudge: PhaseNudge;
+  onShowRemaining: () => void;
+  onSkip: () => void;
+}) {
+  const { phase, remaining, total } = nudge;
+  const doneInPhase = total - remaining.length;
+  const listed = remaining.slice(0, NUDGE_LIST_MAX);
+  const more = remaining.length - listed.length;
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle className="flex items-center gap-1.5 text-lg font-extrabold text-foreground">
+          <Sparkles className="size-5 shrink-0 text-brand" aria-hidden="true" />
+          {nudgeTitle(phase, remaining.length, total)}
+        </SheetTitle>
+        <SheetDescription className="text-sm text-ink-600">
+          {remaining.length}개만 더 체크하면 {phase} 단계 완성이에요!
+        </SheetDescription>
+      </SheetHeader>
+      <div className="space-y-3 px-5">
+        <div className="flex items-center gap-3 rounded-2xl bg-secondary p-3">
+          <ProgressRing percent={Math.round((doneInPhase / total) * 100)} complete={false} />
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-primary">{phase}</p>
+            <p className="font-extrabold text-foreground tabular-nums">
+              {doneInPhase}/{total}개 완료
+            </p>
+          </div>
+        </div>
+        <ul aria-label={`${phase} 남은 항목`} className="space-y-1.5">
+          {listed.map((entry) => (
+            <li key={entry.id} className="flex items-center gap-2 text-sm">
+              <span className="size-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
+              <span className="min-w-0 truncate font-bold text-foreground">{entry.title}</span>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-xs font-bold",
+                  TAG_STYLE[entry.tag],
+                )}
+              >
+                {entry.tag}
+              </span>
+            </li>
+          ))}
+          {more > 0 && <li className="pl-3.5 text-xs text-ink-500">외 {more}개</li>}
+        </ul>
+      </div>
+      <div className="flex gap-2 p-5 pb-[calc(1.25rem+var(--safe-bottom))] sm:pb-5">
+        <button
+          type="button"
+          onClick={onSkip}
+          className="flex min-h-12 flex-1 items-center justify-center rounded-2xl border border-input bg-card px-3 font-bold text-ink-600"
+        >
+          다음 시기로
+        </button>
+        <button
+          type="button"
+          onClick={onShowRemaining}
+          className="flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-primary px-3 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+        >
+          남은 항목 보기
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -637,6 +998,7 @@ function ChecklistRow({
   entry,
   matchedConditions,
   checked,
+  highlight = false,
   onToggle,
   onGo,
   coach,
@@ -646,17 +1008,24 @@ function ChecklistRow({
   entry: ChecklistEntry;
   matchedConditions: ChecklistConditionKey[];
   checked: boolean;
-  onToggle: (checked: boolean) => void;
+  /** 시기 안내 창에서 "남은 항목 보기"로 짚어 줄 때 잠깐 테두리를 밝힌다 */
+  highlight?: boolean;
+  /** origin: 체크 동그라미의 화면 좌표. 별빛이 여기서 출발한다 */
+  onToggle: (checked: boolean, origin: Point | null) => void;
   onGo: () => void;
 }) {
   const id = `guide-${entry.id}`;
+  const circle = useRef<HTMLSpanElement>(null);
   const reasons = CHECKLIST_CONDITIONS.filter((c) => matchedConditions.includes(c.key)).map((c) => c.label);
   return (
     <li
+      id={`guide-row-${entry.id}`}
       data-coach={coach}
       className={cn(
-        "rounded-2xl border p-3.5 transition-colors",
+        // 시기를 옮겨 이 항목으로 내려올 때 위쪽 헤더·떠 있는 시기 막대에 가리지 않게 띄운다
+        "scroll-mt-[calc(var(--sticky-top)+4.5rem)] rounded-2xl border p-3.5 transition-[color,background-color,border-color,box-shadow] duration-300",
         checked ? "border-success-line bg-success-soft" : "border-border bg-card",
+        highlight && "ring-2 ring-primary ring-offset-2 ring-offset-card",
       )}
     >
       <div className="flex items-start gap-3">
@@ -664,7 +1033,7 @@ function ChecklistRow({
           id={id}
           type="checkbox"
           checked={checked}
-          onChange={(e) => onToggle(e.target.checked)}
+          onChange={(e) => onToggle(e.target.checked, circle.current ? centerOf(circle.current) : null)}
           className="peer sr-only"
         />
         <label
@@ -673,6 +1042,7 @@ function ChecklistRow({
           className="-m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
         >
           <span
+            ref={circle}
             className={cn(
               "flex size-6 items-center justify-center rounded-full border-2 transition-all duration-200",
               checked ? "scale-100 border-success-500 bg-success-500 text-white" : "border-line-strong bg-card",
