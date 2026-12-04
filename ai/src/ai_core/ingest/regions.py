@@ -8,13 +8,18 @@
   서울·구 합계에서는 `source_code`마다 한 번만 더한다.
 - merged: 통계의 동 여럿이 현재 동 하나로 합쳐짐. 건수·금액만 더하고 비율은 다시 계산한다.
 
-    # 매핑표를 만들고 검증 보고를 출력한다 (DB 반영은 regions를 채운 뒤 별도로 한다)
+    # 매핑표를 만들고 검증 보고를 출력한다 (파일 입력, DB는 건드리지 않는다)
     uv run python -m ai_core.ingest.regions --stats-dir <상권분석서비스 폴더> --dongs <행안부 CSV>
+    # DB의 stat_regions·regions로 만들어 보고만 출력 / SQL 파일로 저장 / 바로 반영
+    DATABASE_URL=<접속 문자열> uv run python -m ai_core.ingest.regions --from-db
+    ... --from-db --sql-out mapping.sql      # 운영은 이 파일을 psql로 실행한다
+    ... --from-db --apply                    # 검증 문제가 없을 때만 region_code_mappings에 반영
 """
 
 import argparse
 import csv
 import json
+import os
 import re
 import sys
 import zipfile
@@ -344,25 +349,67 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m ai_core.ingest.regions", description="행정동 코드 매핑표 만들기와 검증"
     )
-    parser.add_argument("--stats-dir", type=Path, required=True, help="서울시_상권분석서비스 폴더")
-    parser.add_argument("--dongs", type=Path, required=True, help="행안부 읍면동 단위 CSV")
-    parser.add_argument("--out", type=Path, help="매핑표 CSV를 저장할 경로")
-    args = parser.parse_args(argv)
-
-    stat_codes = read_stat_codes(args.stats_dir)
-    current = read_current_dongs(args.dongs)
-    mappings = build_mappings(stat_codes, current)
-    report = validate(mappings, stat_codes, current)
-    counts = read_store_counts(args.stats_dir)
-    latest = counts[counts["quarter"] == counts["quarter"].max()]
-    report["double_count"] = {"quarter": latest["quarter"].iloc[0]} | double_count(
-        latest, mappings, "store_count"
+    parser.add_argument("--stats-dir", type=Path, help="서울시_상권분석서비스 폴더 (파일 입력)")
+    parser.add_argument("--dongs", type=Path, help="행안부 읍면동 단위 CSV (파일 입력)")
+    parser.add_argument(
+        "--from-db",
+        action="store_true",
+        help="파일 대신 DB의 stat_regions·regions로 만든다 (DATABASE_URL 환경 변수 필요)",
     )
-    if report["double_count"]["aggregate_extra"] != 0:
-        report["problems"]["aggregate_double_count"] = [report["double_count"]["aggregate_extra"]]
+    parser.add_argument("--out", type=Path, help="매핑표 CSV를 저장할 경로")
+    parser.add_argument("--sql-out", type=Path, help="psql로 적재할 SQL 파일 경로 (--from-db)")
+    parser.add_argument(
+        "--apply", action="store_true", help="DB의 region_code_mappings에 반영 (--from-db)"
+    )
+    args = parser.parse_args(argv)
+    if args.from_db:
+        if args.stats_dir or args.dongs:
+            parser.error("--from-db에는 --stats-dir, --dongs를 함께 쓰지 않는다")
+    else:
+        if not (args.stats_dir and args.dongs):
+            parser.error("--stats-dir와 --dongs가 필요합니다 (DB로 만들려면 --from-db)")
+        if args.apply or args.sql_out:
+            parser.error("--apply, --sql-out은 --from-db에서만 쓴다")
+
+    engine = None
+    if args.from_db:
+        url = os.environ.get("DATABASE_URL")
+        if not url:
+            parser.error("DATABASE_URL 환경 변수가 없습니다")
+        from ai_core.ingest import region_map_load
+        from ai_core.ingest.load import make_engine
+
+        engine = make_engine(url)
+        try:
+            mappings, report = region_map_load.plan(engine)
+        except Exception as e:  # 접속 정보가 섞일 수 있어 종류만 출력한다.
+            print(json.dumps({"status": "failed", "error": type(e).__name__}, ensure_ascii=False))
+            return 1
+    else:
+        stat_codes = read_stat_codes(args.stats_dir)
+        current = read_current_dongs(args.dongs)
+        mappings = build_mappings(stat_codes, current)
+        report = validate(mappings, stat_codes, current)
+        counts = read_store_counts(args.stats_dir)
+        latest = counts[counts["quarter"] == counts["quarter"].max()]
+        report["double_count"] = {"quarter": latest["quarter"].iloc[0]} | double_count(
+            latest, mappings, "store_count"
+        )
+        if report["double_count"]["aggregate_extra"] != 0:
+            report["problems"]["aggregate_double_count"] = [
+                report["double_count"]["aggregate_extra"]
+            ]
     if args.out:
         mappings.to_csv(args.out, index=False, encoding="utf-8")
         report["out"] = str(args.out)
+    if args.sql_out and not report["problems"]:
+        args.sql_out.write_text(region_map_load.to_sql(mappings), encoding="utf-8")
+        report["sql_out"] = str(args.sql_out)
+    if args.apply and not report["problems"]:
+        try:
+            report["applied"] = region_map_load.load(engine, mappings, report)
+        except Exception as e:  # 접속 정보가 섞일 수 있어 종류만 출력한다.
+            report["problems"]["apply_failed"] = [type(e).__name__]
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     return 1 if report["problems"] else 0
 
