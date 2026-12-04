@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const pathname = vi.hoisted(() => ({ value: "/diagnose" }));
+const pathname = vi.hoisted(() => ({ value: "/report" }));
 const session = vi.hoisted(() => ({ value: "logged_out" as "logged_in" | "logged_out" }));
 
 vi.mock("next/navigation", () => ({
@@ -34,7 +34,7 @@ describe("인증 대기 화면 (SCRUM-322)", () => {
   });
 
   it("보호 화면에서 로그인 상태를 확인하는 동안", () => {
-    pathname.value = "/diagnose";
+    pathname.value = "/report";
     session.value = "logged_out";
     expectWaitingScreen(
       renderToStaticMarkup(createElement(AuthGuard, null, CHILD)),
@@ -51,7 +51,7 @@ describe("인증 대기 화면 (SCRUM-322)", () => {
   });
 
   it("로그인했지만 약관 동의 여부를 아직 모르면 보호 화면 대신 기다린다", () => {
-    pathname.value = "/diagnose";
+    pathname.value = "/report";
     session.value = "logged_in";
     expectWaitingScreen(
       renderToStaticMarkup(createElement(ConsentGate, null, CHILD)),

@@ -280,6 +280,29 @@ export function ContractUpload({
         </ol>
       </div>
 
+      {/* 계약서가 없는 사람도 스크롤 없이 바로 보이게 동의 위에 둔다 (SCRUM-352). 동의와 촬영·선택 사이 순서는 그대로다 */}
+      <div className="space-y-1">
+        {onManualEntry && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={startManual}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <PencilLine className="size-4" aria-hidden="true" />
+            계약서 없이 직접 입력하기
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={showExample}
+          className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
+        >
+          계약서가 없어요 · 예시 계약서로 둘러보기
+        </button>
+      </div>
+
       {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
       <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
         <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
@@ -425,27 +448,6 @@ export function ContractUpload({
           )}
         </button>
       </StickyActions>
-
-      {onManualEntry && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={startManual}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <PencilLine className="size-4" aria-hidden="true" />
-          계약서 없이 직접 입력하기
-        </button>
-      )}
-
-      <button
-        type="button"
-        disabled={submitting}
-        onClick={showExample}
-        className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
-      >
-        계약서가 없어요 · 예시 계약서로 둘러보기
-      </button>
     </div>
   );
 }
