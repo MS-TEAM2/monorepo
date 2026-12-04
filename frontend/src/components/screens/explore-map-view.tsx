@@ -1017,7 +1017,7 @@ export function ExploreMapView({
       : // 보이는 칩은 작게 두고 누르는 영역만 위아래로 넓힌다
         "gap-1.5 py-1 pr-2.5 pl-1 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']";
     // 꺼진 칩: 흰 바탕에 살짝 떠 있는 그림자로 누를 수 있는 버튼임을 보인다. 켜진 칩은 그림자 없이 색 바탕(눌린 상태)
-    const off = "border-transparent bg-white text-ink-600 shadow-float hover:bg-line/60";
+    const off = "border-transparent bg-white text-ink-600 shadow-[0_1px_6px_rgb(0_0_0/0.1)] hover:bg-line/60";
     return (
       // 칩 두 개와 (둘 다 끈 경우) 안내 문구를 흰 틀 하나에 담는다. 문구는 칩 아래 둘째 줄로 틀을 늘려 넣는다.
       // 모서리는 한 줄일 때 알약 모양이 되도록 높이의 절반으로 둔다
