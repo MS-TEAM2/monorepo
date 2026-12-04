@@ -43,6 +43,7 @@ import {
 import { formatMan } from "@/lib/mock/startup/calc";
 import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { useTabState } from "@/lib/tab-state";
+import { offerPushOptIn } from "@/lib/push-prompt";
 import { contractReviewHref } from "@/lib/routes";
 import { getSessionStatus } from "@/lib/session";
 import { useSessionStatus } from "@/lib/use-session";
@@ -219,6 +220,8 @@ export function ContractUpload({
       notify.success("계약서를 접수했어요", { description: "분석이 끝나면 조건을 확인할 수 있어요." });
       setFiles([]);
       setAcceptedId(id);
+      // iPhone 앱이면 분석이 끝났을 때 알림으로 알려 드릴지 한 번 묻는다
+      offerPushOptIn(appInfo);
     } catch (error) {
       const next = uploadFailure(error, { linked: linkId !== null });
       if (next.kind === "diagnosis_not_found" && linkId) {

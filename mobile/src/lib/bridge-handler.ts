@@ -10,6 +10,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Linking, Share } from "react-native";
 
 import { AUTH_RETURN_URL, isAllowedAuthCallback, isAllowedAuthStart } from "./auth-url-policy";
+import { registerForPush } from "./push";
 import { requestScan } from "./scan-session";
 
 type Handlers = {
@@ -32,6 +33,10 @@ const handlers: Handlers = {
     const limit = Math.min(maxPages, SCAN_MAX_PAGES);
     const images = await requestScan({ maxPages: limit, quality });
     return { images: images.slice(0, limit) };
+  },
+  async registerPush({ prompt }) {
+    // iPhone 만 푸시를 쓴다. 권한을 묻고 Expo 푸시 토큰을 돌려준다(Android 는 unsupported)
+    return registerForPush(prompt);
   },
   async haptic({ style }) {
     await HAPTICS[style]();

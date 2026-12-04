@@ -5,7 +5,7 @@ import {
   toInjectedAppInfo,
   toInjectedResponse,
 } from "@ax/bridge";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Linking, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from "react-native-webview";
@@ -14,6 +14,7 @@ import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTyp
 import { appVersion, WEB_BACKGROUND } from "../config";
 import { handleBridgeMessage } from "../lib/bridge-handler";
 import { isPageReadyMessage, pageReadyScript } from "../lib/page-ready";
+import { routeToUrl, subscribePushRoute, takePushRoute } from "../lib/push-route";
 import { safeAreaScript } from "../lib/safe-area";
 import { shouldOpenInWebView } from "../lib/url-policy";
 import { ErrorScreen } from "./ErrorScreen";
@@ -35,6 +36,7 @@ export function WebShell({
 }) {
   const webView = useRef<ComponentRef<typeof WebView>>(null);
   const canGoBack = useRef(false);
+  const pageReady = useRef(false);
   const [failed, setFailed] = useState(false);
   // 기기 안전 영역(노치·홈 바). 화면이 돌거나 크기가 바뀌면 새 값이 온다
   const insets = useSafeAreaInsets();
@@ -44,6 +46,21 @@ export function WebShell({
   useEffect(() => {
     webView.current?.injectJavaScript(insetsScript);
   }, [insetsScript]);
+
+  // 알림을 눌러 연 화면으로 이동한다. 앱이 꺼져 있다가 열렸다면 첫 화면이 준비될 때까지 기다린다
+  const openPushRoute = useCallback(() => {
+    const path = takePushRoute();
+    if (!path) return;
+    webView.current?.injectJavaScript(`window.location.assign(${JSON.stringify(routeToUrl(url, path))});true;`);
+  }, [url]);
+
+  useEffect(
+    () =>
+      subscribePushRoute(() => {
+        if (pageReady.current) openPushRoute();
+      }),
+    [openPushRoute],
+  );
 
   // 안드로이드 뒤로 가기: 웹 페이지 기록이 있으면 웹에서 뒤로, 없으면 앱 종료(기본 동작)
   useEffect(() => {
@@ -69,6 +86,8 @@ export function WebShell({
   const onMessage = async (event: WebViewMessageEvent) => {
     // 첫 화면이 준비되면(DOMContentLoaded) 웹폰트·이미지를 다 받기 전에도 스플래시를 걷는다 (SCRUM-367)
     if (isPageReadyMessage(event.nativeEvent.data)) {
+      pageReady.current = true;
+      openPushRoute();
       onReady?.();
       return;
     }

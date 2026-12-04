@@ -1,0 +1,81 @@
+/**
+ * 푸시 알림 등록 (F18·F19). iPhone 앱(bridgeVersion 4 이상)에서만 동작하고 그 밖에는 아무것도 하지 않는다.
+ * Android 앱·웹 브라우저·구버전 앱은 지금처럼 화면이 결과를 다시 조회한다.
+ * 푸시 토큰은 이 기기의 localStorage 에만 두고, 로그아웃할 때 서버에서 지우는 데 쓴다. 로그에 남기지 않는다.
+ */
+import { type AppInfo, NATIVE_PUSH_BRIDGE_VERSION } from "@ax/bridge";
+
+import { registerPushDevice, unregisterPushDevice } from "@/lib/api/push";
+import { callApp, getAppInfo } from "@/lib/bridge";
+
+export const PUSH_TOKEN_KEY = "jcs.push.token.v1";
+/** 계약서를 올린 뒤 알림 안내를 이미 보여 줬는지 */
+export const PUSH_ASKED_KEY = "jcs.push.asked.v1";
+
+/** 권한 창을 기다리는 시간 */
+const REGISTER_TIMEOUT_MS = 60_000;
+
+export function supportsPush(info: AppInfo | null): boolean {
+  return info !== null && info.platform === "ios" && info.bridgeVersion >= NATIVE_PUSH_BRIDGE_VERSION;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // 저장하지 못해도 알림 동작에는 영향이 없다
+  }
+}
+
+export function hasAskedForPush(): boolean {
+  return readStorage(PUSH_ASKED_KEY) !== null;
+}
+
+export function markAskedForPush(): void {
+  writeStorage(PUSH_ASKED_KEY, "1");
+}
+
+export type PushRegistration = "registered" | "denied" | "unsupported" | "failed";
+
+/**
+ * 앱에서 토큰을 받아 서버에 등록한다. prompt 가 false 면 이미 허용한 때만 등록하고 권한 창을 띄우지 않는다
+ * (로그인할 때 조용히 다시 등록하는 용도). 알림은 꾸밈이라 어떤 실패도 화면 흐름을 막지 않는다.
+ */
+export async function registerPush({ prompt }: { prompt: boolean }): Promise<PushRegistration> {
+  if (!supportsPush(getAppInfo())) return "unsupported";
+  try {
+    const result = await callApp("registerPush", { prompt }, { timeoutMs: REGISTER_TIMEOUT_MS });
+    if (result.status !== "granted") return result.status;
+    await registerPushDevice(result.token);
+    writeStorage(PUSH_TOKEN_KEY, result.token);
+    return "registered";
+  } catch {
+    return "failed";
+  }
+}
+
+/** 이 기기의 토큰을 서버에서 지운다. 로그아웃하기 전에 부르며, 실패해도 로그아웃을 막지 않는다 */
+export async function unregisterPush(): Promise<void> {
+  const token = readStorage(PUSH_TOKEN_KEY);
+  if (token === null) return;
+  writeStorage(PUSH_TOKEN_KEY, null);
+  try {
+    await unregisterPushDevice(token);
+  } catch {
+    // 서버가 확인하지 못해도 이 기기에서는 더 이상 쓰지 않는다. 다음 발송 때 서버가 해제된 토큰을 지운다
+  }
+}
+
+/** 탈퇴·데이터 삭제는 서버가 토큰을 지우므로 이 기기의 기록만 비운다 */
+export function forgetPushToken(): void {
+  writeStorage(PUSH_TOKEN_KEY, null);
+}

@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # 로그인 뒤에는 아래 두 곳으로만 돌려보낸다. 웹은 뒤에 /auth/callback을 붙인다.
     web_base_url: str = "http://localhost:3000"
     app_return_url: str = "axservice://auth/callback"
+    # Expo Push API의 강화된 보안을 켰을 때만 쓰는 액세스 토큰(F18·F19). 없으면 토큰 없이 보낸다.
+    # 비밀 값이라 Key Vault → Container Apps 환경 변수로 주입한다.
+    expo_access_token: SecretStr | None = None
     # 로그인 시작에서 허용하는 약관 동의 버전이며 마지막 값이 현재 버전이다.
     # 웹의 TERMS_VERSION과 맞춘다. 배포 중 예전 화면이 보내는 버전도 받도록 이전 값을 남긴다.
     # draft-2026-12: 이용약관 초안 본문 반영(SCRUM-173).

@@ -25,6 +25,7 @@ import asyncio
 import json
 import logging
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,7 @@ from app.config import settings
 from app.contracts import service as contracts_service
 from app.db import create_engine, create_session_factory
 from app.diagnoses import service as diagnoses_service
+from app.push import service as push_service
 from app.storage import TempFileStore, open_temp_file_store
 from app.users import service as users_service
 
@@ -63,6 +65,7 @@ def build_steps(
     now: datetime,
     unconsented_retention: timedelta,
     ocr: OcrClient | None = None,
+    notify: Callable[[uuid.UUID], Awaitable[None]] | None = None,
 ) -> list[tuple[str, Step]]:
     async def logins(db: AsyncSession) -> dict[str, int]:
         sessions, attempts = await auth_service.purge_expired_logins(db, now)
@@ -72,7 +75,13 @@ def build_steps(
         return {"diagnoses_deleted": await diagnoses_service.purge_diagnoses(db, now)}
 
     async def stuck_contracts(db: AsyncSession) -> dict[str, int]:
-        return {"contracts_failed_stuck": await contracts_service.fail_stuck_contracts(db, now)}
+        # 푸시 알림(F18)을 보내려면 실패 처리하기 전에 대상을 알아 둔다.
+        stuck = await push_service.stuck_contract_ids(db, now) if notify else []
+        failed = await contracts_service.fail_stuck_contracts(db, now)
+        for contract_id in stuck:
+            # 그 사이 분석이 끝났거나 취소됐으면 `notify`가 상태를 보고 보내지 않는다.
+            await notify(contract_id)  # type: ignore[misc]
+        return {"contracts_failed_stuck": failed}
 
     async def unidentified_ocr(db: AsyncSession) -> dict[str, int]:
         return {"ocr_without_id_closed": await contracts_service.close_unidentified_ocr(db, now)}
@@ -116,6 +125,7 @@ async def run_cleanup(
     now: datetime | None = None,
     unconsented_retention: timedelta | None = None,
     ocr: OcrClient | None = None,
+    notify: Callable[[uuid.UUID], Awaitable[None]] | None = None,
 ) -> CleanupReport:
     """모든 단계를 실행한다. 한 단계가 실패해도 다음 단계는 계속한다."""
     report = CleanupReport()
@@ -124,6 +134,7 @@ async def run_cleanup(
         now or datetime.now(UTC),
         unconsented_retention or timedelta(days=settings.unconsented_retention_days),
         ocr,
+        notify,
     )
     for name, step in steps:
         try:
@@ -144,8 +155,14 @@ async def run() -> CleanupReport:
         async with (
             open_temp_file_store(settings) as store,
             contracts_service.open_ocr_client(settings.azure_docintel_endpoint) as ocr,
+            push_service.open_http_client() as push_http,
         ):
-            return await run_cleanup(create_session_factory(engine), store, ocr=ocr)
+            session_factory = create_session_factory(engine)
+
+            async def notify(contract_id: uuid.UUID) -> None:
+                await push_service.notify_contract_result(session_factory, push_http, contract_id)
+
+            return await run_cleanup(session_factory, store, ocr=ocr, notify=notify)
     finally:
         await engine.dispose()
 

@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 
 import { AppModeSync } from "@/components/layout/app-mode-sync";
 import { TabMemory } from "@/components/layout/tab-memory";
+import { PushOptIn } from "@/components/layout/push-opt-in";
+import { PushSync } from "@/components/layout/push-sync";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { ConsentGate } from "@/components/auth/consent-gate";
@@ -58,6 +60,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         <AppModeSync />
         <TabMemory />
+        <PushSync />
+        <PushOptIn />
         <TooltipProvider delayDuration={200}>
           <StartupProvider>
             <LoginRequiredProvider>
