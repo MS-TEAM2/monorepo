@@ -62,6 +62,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useNarrowScreen } from "@/hooks/use-wide-screen";
 import { cn } from "@/lib/utils";
+import { CLOSED_ICON, STORE_ICON_SM } from "@/lib/store-markers";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
 const LONG_PRESS_MS = 450;
@@ -1593,19 +1594,17 @@ export function ExploreMapView({
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="flex size-4 items-center justify-center rounded-full border-2 border-brand-light bg-white"
-                  >
-                    <span className="size-1.5 rounded-full bg-brand" />
-                  </span>
+                    className="flex size-[22px] items-center justify-center rounded-full border-2 border-white bg-brand text-white shadow-soft"
+                    dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
+                  />
                   영업
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="flex size-4 items-center justify-center rounded-[5px] bg-map-closed-stroke text-[9px] leading-none font-black text-white"
-                  >
-                    ×
-                  </span>
+                    className="flex size-5 items-center justify-center rounded-[7px] border-[1.5px] border-white bg-map-closed-stroke text-white shadow-soft"
+                    dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
+                  />
                   1년 내 폐업
                 </span>
                 <span className="inline-flex items-center gap-1.5">
