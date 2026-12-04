@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
+  Info,
   List,
   LocateFixed,
   Lock,
@@ -39,7 +40,6 @@ import { useCategorySummaries } from "@/lib/use-category-summaries";
 import {
   dongIndicatorRowsFrom,
   dongStoreRowsFrom,
-  radiusCountsFrom,
   radiusRowsFrom,
   type CategoryCountsRow,
   type StoreCounts,
@@ -63,6 +63,14 @@ import {
 import { useNarrowScreen } from "@/hooks/use-wide-screen";
 import { cn } from "@/lib/utils";
 import { CLOSED_ICON, STORE_ICON_SM } from "@/lib/store-markers";
+import {
+  ALL_STORE_KINDS,
+  filterStoresByKind,
+  noStoreKindShown,
+  toggleStoreKind,
+  type StoreKind,
+  type StoreKindFilter,
+} from "@/lib/store-kind-filter";
 
 /** 이만큼 누르고 있으면 길게 누르기로 본다. 그 사이 이만큼 움직이면 지도 끌기로 보고 취소한다 */
 const LONG_PRESS_MS = 450;
@@ -91,11 +99,12 @@ const NO_CATEGORIES: Category[] = [];
 
 const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: true };
 const NO_STORES: PlacedStore[] = [];
+const NO_ACTIVE: ActiveStore[] = [];
+/** 범례 토글 칩. 켜지면 옅은 마커 색 바탕, 꺼지면 색을 뺀다 */
+const LEGEND_TOGGLE =
+  "relative inline-flex cursor-pointer items-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** 업종별 표에서 처음에 보여 줄 줄 수 */
 const TABLE_PREVIEW_ROWS = 5;
-/** 펼친 다른 기준 결과. 펼칠 때 위에서 살짝 내려오며 나타난다 */
-const OTHER_PANEL =
-  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
 
 /** 스켈레톤 반짝임. 요약 카드 바탕(secondary)에서도 보이게 선 색으로 칠하고, 동작 줄이기를 켜면 멈춘다 */
 const PULSE = "animate-pulse bg-line-strong motion-reduce:animate-none";
@@ -360,6 +369,13 @@ export function ExploreMapView({
           }
         : null,
     );
+  // 범례 토글: 켜진 종류(영업·1년 내 폐업)의 매장만 지도에 그린다 (SCRUM-360)
+  const [storeKinds, setStoreKinds] = useState<StoreKindFilter>(ALL_STORE_KINDS);
+  const toggleKind = (kind: StoreKind) => {
+    // 끄는 종류의 매장 정보 창이 열려 있으면 지도에서 사라지므로 함께 닫는다
+    if (storeKinds[kind] && selectedStore?.status === kind) selectStore(null);
+    setStoreKinds((current) => toggleStoreKind(current, kind));
+  };
   // 예시 그림 지도에서 마우스를 올린 매장 (맨 위로 그린다)
   const [hoveredStoreId, setHoveredStoreId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
@@ -490,6 +506,8 @@ export function ExploreMapView({
         .sort((e, t) => e.distM - t.distM),
     [storesWithDistance],
   );
+  // 매장 목록도 범례 토글을 따른다: 영업을 끄면 목록·개수가 비어 있다 (SCRUM-360)
+  const listedActive = storeKinds.active ? activeInside : NO_ACTIVE;
   // 업종을 여러 개(전체 포함) 고르면 합계 아래에 업종별 표를 둔다. A07 은 업종을 합산해 주므로 업종마다 따로 부른다
   const categorySummaries = useCategorySummaries({
     pin: pinLatLng,
@@ -534,10 +552,6 @@ export function ExploreMapView({
     opened: stats?.opened1y ?? null,
     closed: stats?.closed1y ?? null,
   };
-  // 행정동 기준에서 펼쳐 보는 반경 합계는 반경 A07 에서 온다
-  const radiusCounts = radiusCountsFrom(mapData.summary);
-  // 고르지 않은 기준의 결과를 펼쳐 봤는지. 기준을 바꾸면 다시 접힌다
-  const [otherOpenFor, setOtherOpenFor] = useState<MapArea | null>(null);
   // 업종별 표는 5줄까지만 보이고 나머지는 `더보기`로 펼친다(전체 9종이면 패널이 길어진다). 조건이 바뀌면 다시 접힌다
   const [moreOpen, setMoreOpen] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const isMore = (id: string) => moreOpen.key === selectionKey && moreOpen.ids.includes(id);
@@ -564,18 +578,22 @@ export function ExploreMapView({
         />
       </button>
     );
-  const otherOpen = otherOpenFor === area;
   // 지도에는 선택한 반경(행정동 탭이면 경계) 안의 매장만 그린다
   const storesInside = useMemo(() => storesWithDistance.filter((e) => e.inside), [storesWithDistance]);
+  const storesShown = useMemo(() => filterStoresByKind(storesInside, storeKinds), [storesInside, storeKinds]);
   /** 반경 안 영업 매장 목록. 누르면 그 매장을 고르고 지도를 매장 위치로 옮긴다 */
   const storeRows = (
     <ul className="divide-y divide-border overflow-y-auto">
-      {0 === activeInside.length ? (
+      {0 === listedActive.length ? (
         <li className="p-5 text-center text-sm text-ink-500">
-          {area === "dong" ? `${dongLabel} 안에 영업 매장이 없어요.` : "선택 반경 안에 영업 매장이 없어요."}
+          {!storeKinds.active
+            ? "영업 매장 표시를 꺼 두었어요. 지도의 ‘영업’을 누르면 다시 보여요."
+            : area === "dong"
+              ? `${dongLabel} 안에 영업 매장이 없어요.`
+              : "선택 반경 안에 영업 매장이 없어요."}
         </li>
       ) : (
-        activeInside.map((e) => {
+        listedActive.map((e) => {
           const active = selectedStore?.id === e.id;
           return (
             <li key={e.id}>
@@ -595,7 +613,7 @@ export function ExploreMapView({
                     {e.categoryLabel} · {e.licenseYear === null ? "인허가 연도 자료 없음" : `${e.licenseYear}년 인허가`}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-sm font-bold text-primary tabular-nums">
+                <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-sm font-bold text-primary tabular-nums">
                   {e.distM}m
                 </span>
               </button>
@@ -853,54 +871,23 @@ export function ExploreMapView({
       )}
     </section>
   );
-  /** 고르지 않은 기준의 결과를 펼치고 접는 줄 */
-  const otherToggle = (label: string, locked: boolean) => (
-    <button
-      type="button"
-      aria-expanded={otherOpen}
-      onClick={() => setOtherOpenFor(otherOpen ? null : area)}
-      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl border border-dashed border-line-strong px-4 text-sm font-bold text-ink-600 transition-colors hover:border-brand-300 hover:text-primary"
-    >
-      <span className="inline-flex items-center gap-1.5">
-        {label}
-        {locked && <Lock className="size-3.5 text-ink-400" aria-label="로그인 필요" />}
-      </span>
-      <ChevronDown
-        className={cn("size-4 shrink-0 transition-transform duration-200", otherOpen && "rotate-180")}
-        aria-hidden="true"
-      />
-    </button>
-  );
   const summaryBody = (
     <div
       data-coach="explore-summary"
       className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 md:max-h-none md:overflow-visible sheet:max-h-none sheet:space-y-3 sheet:overflow-visible sheet:p-4"
     >
-      {/* 고른 기준의 결과를 위에 크게, 다른 기준의 결과는 아래에 접어 둔다. 반경은 매장 수, 행정동은 상권 지표라 둘 다 필요하다 */}
+      {/* 고른 기준의 결과만 보여 준다. 지도에 그린 범위(반경 원·행정동 경계)와 요약의 범위가 어긋나지 않게 다른 기준은 펼쳐 보지 않는다 */}
       {area === "dong" ? (
         <>
           {storeCounts(`${dongLabel} 안`, areaCounts, dongStoreRows, { loading: mapData.loading, rowsLoading: false })}
           {dongIndicators}
           <BoundaryNote state={boundaryState} />
-          {otherToggle(`반경 ${radiusLabel} 매장 수도 보기`, false)}
-          {otherOpen && (
-            <div className={OTHER_PANEL}>
-              {storeCounts(`반경 ${radiusLabel}`, radiusCounts, radiusRows, {
-                loading: mapData.summaryLoading,
-                rowsLoading: categorySummaries.loading,
-              })}
-            </div>
-          )}
         </>
       ) : (
-        <>
-          {storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
-            loading: mapData.loading || mapData.summaryLoading,
-            rowsLoading: categorySummaries.loading,
-          })}
-          {otherToggle(`${dongLabel} 상권 지표도 보기`, dongLocked)}
-          {otherOpen && <div className={OTHER_PANEL}>{dongIndicators}</div>}
-        </>
+        storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
+          loading: mapData.loading || mapData.summaryLoading,
+          rowsLoading: categorySummaries.loading,
+        })
       )}
       {/* 다음 행동 버튼은 요약을 스크롤해도 창 아래에 붙어 있다 (웹 요약 창·앱 분석창 모두 이 창 안에서 스크롤된다) */}
       <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid grid-cols-2 gap-2 border-t border-border bg-card/95 px-5 pt-3 pb-5 sheet:-mx-4 sheet:-mb-4 sheet:px-4 sheet:pt-2.5 sheet:pb-4">
@@ -979,7 +966,7 @@ export function ExploreMapView({
       {(
         [
           ["summary", area === "dong" ? `${dongLabel} 기준` : `반경 ${radiusLabel} 기준`],
-          ["stores", `매장 ${activeInside.length}`],
+          ["stores", `매장 ${listedActive.length}`],
         ] as const
       ).map(([id, label]) => (
         <button
@@ -1010,7 +997,7 @@ export function ExploreMapView({
     <div role="tabpanel" className="max-h-[min(460px,55dvh)] overflow-y-auto sheet:max-h-none">
       {/* 어느 기준의 매장인지 알린다(시작 패널에서 고른 반경·행정동) */}
       <p className="px-5 pt-3 text-xs font-bold text-ink-500">
-        {area === "dong" ? `${dongLabel} 안` : `반경 ${radiusLabel} 안`} 영업 매장 {activeInside.length}곳
+        {area === "dong" ? `${dongLabel} 안` : `반경 ${radiusLabel} 안`} 영업 매장 {listedActive.length}곳
       </p>
       {area === "dong" && (
         <div className="px-5">
@@ -1018,6 +1005,128 @@ export function ExploreMapView({
         </div>
       )}
       {storeRows}
+    </div>
+  );
+
+  // 범례 겸 토글 (SCRUM-360): 지도 마커와 같은 모양(영업 동그라미·폐업 네모). 눌러서 그 종류를 지도에서 켜고 끈다.
+  // 켜진 칩은 옅은 마커 색 바탕, 꺼진 칩은 색을 뺀다(회색 아이콘·글씨).
+  // web: 넓은 화면 웹 — 초기화·매장 목록 버튼과 같은 높이(44px)·글자. 아니면 좁은 화면·앱용 작은 크기
+  const storeLegend = (web: boolean) => {
+    const chip = web
+      ? "h-9 gap-1.5 pr-3.5 pl-1.5"
+      : // 보이는 칩은 작게 두고 누르는 영역만 위아래로 넓힌다
+        "gap-1.5 py-1 pr-2.5 pl-1 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']";
+    return (
+      <div
+        role="group"
+        aria-label="지도에 표시할 매장"
+        className={cn(
+          "pointer-events-auto flex items-center rounded-full border border-input bg-white/95",
+          web
+            ? "h-11 gap-1 p-1 text-sm font-bold shadow-md"
+            : "gap-2 p-1 text-xs font-semibold shadow-sm app:border-border app:text-[11px] app:shadow-float",
+        )}
+      >
+        <button
+          type="button"
+          aria-pressed={storeKinds.active}
+          title={storeKinds.active ? "영업 매장을 지도에서 숨기기" : "영업 매장을 지도에 보이기"}
+          onClick={() => toggleKind("active")}
+          className={cn(
+            LEGEND_TOGGLE,
+            chip,
+            storeKinds.active ? "bg-brand-50 text-foreground" : "text-ink-400 hover:bg-line/60",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "flex items-center justify-center rounded-full border-[1.5px] border-white bg-brand text-white transition-opacity",
+              web ? "size-[22px] [&>svg]:size-3" : "size-[18px] [&>svg]:size-2.5",
+              !storeKinds.active && "opacity-40 grayscale",
+            )}
+            dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
+          />
+          영업
+        </button>
+        <button
+          type="button"
+          aria-pressed={storeKinds.closed_1y}
+          title={storeKinds.closed_1y ? "1년 내 폐업 자리를 지도에서 숨기기" : "1년 내 폐업 자리를 지도에 보이기"}
+          onClick={() => toggleKind("closed_1y")}
+          className={cn(
+            LEGEND_TOGGLE,
+            chip,
+            storeKinds.closed_1y ? "bg-map-closed-light/50 text-foreground" : "text-ink-400 hover:bg-line/60",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "flex items-center justify-center border border-white bg-map-closed-stroke text-white transition-opacity",
+              web ? "size-5 rounded-[7px] [&>svg]:size-3" : "size-4 rounded-[6px] [&>svg]:size-2.5",
+              !storeKinds.closed_1y && "opacity-40",
+            )}
+            dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
+          />
+          1년 내 폐업
+        </button>
+      </div>
+    );
+  };
+  /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 곁에 한 줄 알린다. 상자 없이 아이콘과 글씨만 둔다(지도 위에서 읽히게 흰 테두리 그림자) */
+  // 아이콘은 범례 왼쪽 안쪽에, 글씨 끝은 범례 `1년 내 폐업`의 끝 글자와 같은 세로줄에 둔다
+  // (오른쪽 여백 = 범례 테두리 1px + 안쪽 여백 4px + 칩 오른쪽 여백). 폭은 범례가 정한다(w-0 min-w-full)
+  const noKindsNote = (web: boolean) => (
+    <div
+      aria-live="polite"
+      className={cn("flex w-0 min-w-full self-stretch", web ? "pr-[19px] pl-2.5" : "pr-[15px] pl-1.5")}
+    >
+      {noStoreKindShown(storeKinds) && (
+        <p
+          className={cn(
+            "flex w-full items-center justify-between gap-1 font-semibold whitespace-nowrap text-ink-700 [text-shadow:0_0_3px_white,0_0_3px_white]",
+            web ? "text-[13px]" : "text-[11px]",
+          )}
+        >
+          <Info className={cn("shrink-0 fill-ink-700 text-white", web ? "size-4" : "size-3.5")} aria-hidden="true" />
+          표시할 매장 상태를 켜주세요
+        </p>
+      )}
+    </div>
+  );
+  // 넓은 화면 웹의 길게 누르기 안내. 위쪽 버튼 줄(초기화·매장 목록·범례)과 같은 높이·모양으로, 보이는 지도(사이드 패널 오른쪽)의 가운데에 둔다.
+  // 지도 폭 전체인 줄을 패널 폭의 절반(clamp(340px,28%,400px) / 2)만큼 오른쪽으로 옮기고, 패널을 접으면 되돌린다.
+  // translate 의 %는 이 줄(=지도) 폭 기준이라 패널 폭 식과 같아진다. 움직임은 패널과 똑같이 둔다.
+  // 범례·버튼이 있는데 화면이 좁으면(1360px 미만) 겹치지 않게 한 줄 아래로 내린다
+  const showWebHint = Boolean(onLongPress) && !hintSeen && !picking;
+  const webHint = (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 top-3 z-10 hidden md:block app:hidden",
+        "side:translate-x-[clamp(170px,14%,200px)] side:transition-transform side:duration-300 side:ease-out motion-reduce:transition-none",
+        "side:group-has-[[data-side-collapsed]]/explore:translate-x-0",
+        layers.stores && "max-[1359px]:top-[68px]",
+      )}
+    >
+      <div
+        role="note"
+        className="pointer-events-auto mx-auto flex h-11 w-max max-w-[min(520px,calc(100%-32rem))] items-center gap-2 rounded-full border border-input bg-white/95 pr-1.5 pl-4 text-sm text-ink-700 shadow-md side:max-w-none"
+      >
+        <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
+        <span className="side:whitespace-nowrap">
+          지도에서 마우스 <b className="font-extrabold text-foreground">왼쪽 버튼을 꾹 누르면</b> 그 자리로 반경이
+          옮겨져요
+        </span>
+        <button
+          type="button"
+          onClick={dismissHint}
+          aria-label="안내 닫기"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 
@@ -1044,26 +1153,7 @@ export function ExploreMapView({
         data-coach="explore-map"
         className="pointer-events-none absolute top-[36%] left-1/2 size-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
       />
-      {onLongPress && !hintSeen && !picking && (
-        <div
-          role="note"
-          className="pointer-events-auto absolute top-4 left-1/2 z-10 hidden max-w-[min(520px,calc(100%-32rem))] -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm text-ink-700 shadow-float md:flex app:hidden"
-        >
-          <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
-          <span>
-            지도에서 마우스 <b className="font-extrabold text-foreground">왼쪽 버튼을 꾹 누르면</b> 그 자리로 반경이
-            옮겨져요
-          </span>
-          <button
-            type="button"
-            onClick={dismissHint}
-            aria-label="안내 닫기"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {showWebHint && webHint}
       {/* 앱 전용 길게 누르기 안내 (SCRUM-321). 웹 안내(위)는 마우스 기준이라 앱에서는 손가락 기준으로 따로 둔다.
           상단 바 아래에 두고, 닫기 버튼은 44px 터치 영역을 지킨다. 웹에서는 `app:` 변형이 없어 보이지 않는다 */}
       {onLongPress && !hintSeen && !picking && (
@@ -1096,7 +1186,7 @@ export function ExploreMapView({
           area={area}
           boundary={layers.radius ? shownBoundary : null}
           draftPin={draftPin}
-          stores={layers.stores ? storesInside : NO_STORES}
+          stores={layers.stores ? storesShown : NO_STORES}
           selectedStoreId={selectedStore?.id ?? null}
           onPressMap={(point) => {
             if (!pinMovable) return;
@@ -1339,7 +1429,7 @@ export function ExploreMapView({
             // 예시 그림 지도: 네이버지도와 같은 규칙으로 그린다. 영업은 주황 동그라미, 1년 내 폐업은 회색 네모.
             // 모두 눌러서 매장 정보 창을 연다. 마우스를 올린 매장은 맨 위로 올라온다(그리는 순서를 바꾼다)
             <g>
-              {[...storesWithDistance]
+              {[...filterStoresByKind(storesWithDistance, storeKinds)]
                 .sort(
                   (a, b) =>
                     storeOrder(a, selectedStore?.id, hoveredStoreId) - storeOrder(b, selectedStore?.id, hoveredStoreId),
@@ -1470,10 +1560,30 @@ export function ExploreMapView({
       {naverFailed && (
         <span
           role="status"
-          className="absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] md:top-3 md:left-[364px] side:left-[calc(clamp(340px,28%,400px)+2.5rem)] px-3 py-1.5 rounded-full bg-white/95 border border-input shadow-md text-[13px] font-bold text-muted-foreground"
+          className={cn(
+            "absolute z-20 left-3 top-[88px] app:top-[calc(var(--edge)*2+var(--ctrl-h)+var(--safe-top))] md:top-3 md:left-[364px] side:left-[calc(clamp(340px,28%,400px)+2.5rem)] px-3 py-1.5 rounded-full bg-white/95 border border-input shadow-md text-[13px] font-bold text-muted-foreground",
+            // 넓은 화면 웹에서 범례가 왼쪽 위에 뜨면 그 아래로 내린다
+            layers.stores && "side:top-[68px]",
+          )}
         >
           네이버지도를 불러오지 못해 예시 지도를 보여 줘요
         </span>
+      )}
+      {layers.stores && (
+        // 넓은 화면 웹: 범례는 지도 왼쪽 위(사이드 패널 바로 오른쪽). 패널과 같은 폭의 레일에 붙여
+        // 패널을 접고 펼 때 같은 움직임(transform·300ms)으로 따라간다 (SCRUM-360)
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-y-0 left-0 z-20 hidden w-[clamp(340px,28%,400px)] side:block side:transition-transform side:duration-300 side:ease-out motion-reduce:transition-none",
+            "side:group-has-[[data-side-collapsed]]/explore:-translate-x-full",
+          )}
+        >
+          {/* 범례는 위쪽 버튼 줄(초기화·매장 목록)에 맞춘다 */}
+          <div className="absolute top-3 left-full ml-3 flex w-max flex-col items-start gap-2">
+            {storeLegend(true)}
+            {noKindsNote(true)}
+          </div>
+        </div>
       )}
       {layers.stores && (
         <>
@@ -1500,7 +1610,7 @@ export function ExploreMapView({
               className={`inline-flex min-h-11 items-center gap-1.5 px-4 rounded-full border shadow-md text-sm font-bold transition sheet:hidden ${listOpen ? "bg-foreground text-white border-foreground" : "bg-white/95 text-foreground border-input hover:bg-background"}`}
             >
               <List className="size-4" />
-              매장 목록 ({activeInside.length})
+              매장 목록 ({listedActive.length})
             </button>
           </div>
           {listOpen && (
@@ -1513,7 +1623,7 @@ export function ExploreMapView({
               <div className="flex items-center justify-between border-b border-border bg-secondary px-5 py-3.5">
                 <span className="text-base font-extrabold text-foreground">
                   {area === "dong" ? `${dongLabel} 안` : "반경 안"} 영업 매장{" "}
-                  <span className="text-primary tabular-nums">{activeInside.length}곳</span>
+                  <span className="text-primary tabular-nums">{listedActive.length}곳</span>
                 </span>
                 <button
                   type="button"
@@ -1544,7 +1654,7 @@ export function ExploreMapView({
           "app:will-change-transform",
         )}
       >
-        <div className="flex flex-col items-end gap-2 md:order-2 md:ml-auto">
+        <div className="flex w-full flex-col items-end gap-2 md:order-2 md:ml-auto md:w-auto md:flex-1">
           {locateError && (
             <p
               role="alert"
@@ -1592,30 +1702,13 @@ export function ExploreMapView({
               )}
             </p>
           )}
-          <div className="flex items-end gap-2">
+          {/* 좁은 화면·앱: 범례는 가운데, GPS 버튼은 오른쪽. 세 칸으로 나눠 범례가 버튼과 겹치지 않게 한다 (SCRUM-360) */}
+          <div className="grid w-full grid-cols-[1fr_auto_1fr] items-end gap-2">
             {layers.stores && (
-              // 범례: 지도 마커와 같은 모양(영업 동그라미·폐업 네모)으로 그린다. 앱은 GPS 버튼 옆에 작게 둔다
-              <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-input bg-white/95 px-3 py-2 text-[13px] font-semibold text-ink-600 shadow-sm app:gap-2.5 app:border-border app:px-2.5 app:py-1.5 app:text-xs app:shadow-float">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="flex size-[22px] items-center justify-center rounded-full border-2 border-white bg-brand text-white shadow-soft"
-                    dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
-                  />
-                  영업
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="flex size-5 items-center justify-center rounded-[7px] border-[1.5px] border-white bg-map-closed-stroke text-white shadow-soft"
-                    dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
-                  />
-                  1년 내 폐업
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="size-3 rounded-full border-2 border-white bg-map-me shadow-sm" />
-                  내 위치
-                </span>
+              // 좁은 화면·앱: 아래 가운데(GPS 버튼과 같은 줄). 넓은 화면 웹은 지도 왼쪽 위에 따로 둔다
+              <div className="col-start-2 flex flex-col items-center gap-1.5 side:hidden">
+                {noKindsNote(false)}
+                {storeLegend(false)}
               </div>
             )}
             {onLocate && (
@@ -1626,7 +1719,7 @@ export function ExploreMapView({
                 data-coach="explore-locate"
                 aria-label={locating ? "현재 위치 찾는 중" : "현재 위치로 이동"}
                 title="현재 위치로 이동"
-                className="pointer-events-auto inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-input bg-white/95 text-primary shadow-md transition-colors hover:bg-background disabled:cursor-wait relative app:size-10 app:border-border app:bg-white app:backdrop-blur-none app:shadow-float app:after:absolute app:after:-inset-0.5 app:after:content-['']"
+                className="pointer-events-auto col-start-3 inline-flex size-12 shrink-0 items-center justify-center justify-self-end rounded-full border border-input bg-white/95 text-primary shadow-md transition-colors hover:bg-background disabled:cursor-wait relative app:size-10 app:border-border app:bg-white app:backdrop-blur-none app:shadow-float app:after:absolute app:after:-inset-0.5 app:after:content-['']"
               >
                 <LocateFixed
                   className={cn("size-5 app:size-[18px]", locating && "motion-safe:animate-pulse")}

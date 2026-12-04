@@ -133,7 +133,12 @@ function ContractRecordLink({ item, now }: { item: ContractListItem; now: Date }
     >
       <span className="min-w-0 flex-1 space-y-1">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className={cn("rounded-full px-2 py-0.5 text-xs font-bold", STATUS_TONES[item.status])}>
+          <span
+            className={cn(
+              "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold",
+              STATUS_TONES[item.status],
+            )}
+          >
             {CONTRACT_STATUS_LABELS[item.status]}
           </span>
           <span className="font-bold text-foreground">임대차 계약서{category && ` · ${category}`}</span>

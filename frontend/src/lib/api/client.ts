@@ -24,6 +24,11 @@ export function apiBaseUrl(): string {
 
 const TERMS_NOT_AGREED = "terms_not_agreed";
 
+/** 응답이 이 시간 안에 끝나지 않으면 network 오류로 본다 (SCRUM-361). 서버가 멈춰도 화면이 끝없이 기다리지 않게 한다 */
+export const REQUEST_TIMEOUT_MS = 15_000;
+/** 계약서 사진·PDF 업로드는 최대 20MB 라 모바일망에서는 15초를 넘길 수 있어 따로 길게 둔다 */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
 type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
@@ -50,6 +55,8 @@ export type RequestOptions = {
   redirectOnUnauthorized?: boolean;
   /** 페이지를 닫거나 숨길 때 보내는 요청. 페이지가 내려가도 브라우저가 끝까지 보낸다(본문 64KB 이하) */
   keepalive?: boolean;
+  /** 이 시간(ms) 안에 응답이 끝나지 않으면 network 오류. 기본 REQUEST_TIMEOUT_MS */
+  timeoutMs?: number;
 };
 
 function toSearchParams(query: RequestOptions["query"]): URLSearchParams {
@@ -122,6 +129,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (options.body !== undefined && !isFormData) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  // 부른 쪽이 취소한 것(화면 이동 등)과 시간 초과를 구분한다. 시간 초과만 network 오류로 바꾼다
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const failed = (error: unknown): never => {
+    if (options.signal?.aborted) throw error;
+    throw new ApiError("network", null);
+  };
+
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl()}${path}${search ? `?${search}` : ""}`, {
@@ -129,12 +144,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers,
       body:
         options.body === undefined ? undefined : isFormData ? (options.body as FormData) : JSON.stringify(options.body),
-      signal: options.signal,
+      signal,
       keepalive: options.keepalive,
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError("network", null);
+    return failed(error);
   }
 
   if (!response.ok) {
@@ -146,7 +160,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(kind, response.status, code);
   }
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  // 본문을 받는 중에 시간이 지나도 같은 시간 제한이 적용된다
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) throw error;
+    return failed(error);
+  }
 }
 
 export const getHealth = () => apiRequest<Health>("/health");

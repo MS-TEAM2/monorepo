@@ -73,8 +73,20 @@ export type Store =
       lat?: number;
       lng?: number;
     }
-  /** 최근 1년 안에 폐업한 매장. 상호·업종은 공개하지 않는다. `closedOn` 은 API(A05)가 줄 때만 있다 */
-  | { id: string; status: "closed_1y"; closedOn?: string; x: number; y: number };
+  /**
+   * 최근 1년 안에 폐업한 매장. 상호는 서버(A05)가 한 글자를 가려서 주므로 받은 그대로 보여 준다.
+   * `closedOn` 은 API(A05)가 줄 때만 있다
+   */
+  | {
+      id: string;
+      status: "closed_1y";
+      name: string;
+      categoryLabel: string;
+      categoryId?: string;
+      closedOn?: string;
+      x: number;
+      y: number;
+    };
 
 export type RadiusStats = { activeCount: number; open1yCount: number; close1yCount: number };
 

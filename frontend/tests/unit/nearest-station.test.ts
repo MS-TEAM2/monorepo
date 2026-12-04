@@ -72,7 +72,9 @@ describe("stationQueryPoint", () => {
   });
 
   it("폐업 매장은 부르지 않는다", () => {
-    expect(stationQueryPoint({ id: "general:2", status: "closed_1y", x: 0, y: 0 })).toBeNull();
+    expect(
+      stationQueryPoint({ id: "general:2", status: "closed_1y", name: "김*천국", categoryLabel: "한식", x: 0, y: 0 }),
+    ).toBeNull();
   });
 
   it("좌표가 없는 예시 매장은 부르지 않는다", () => {

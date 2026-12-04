@@ -1153,6 +1153,8 @@ export function EntryModal({
         data-entry-open={appOpen || undefined}
         // 사이드 패널을 접으면 화면 밖으로 밀려나므로 누르거나 읽히지 않게 한다
         inert={(sidePanel && collapsed) || undefined}
+        // 지도 위 범례(왼쪽 위)가 패널을 따라 움직이는 데 쓴다 (SCRUM-360)
+        data-side-collapsed={(sidePanel && collapsed) || undefined}
         // 앱: 분석 결과가 화면 위쪽까지 펼쳐졌다. 현위치 버튼을 숨기는 데 쓴다
         data-entry-full={(showResults && appOpen) || undefined}
         className={cn(
@@ -1720,24 +1722,30 @@ export function EntryModal({
         )}
       </section>
       {sidePanel && (
-        // 넓은 화면 웹: 네이버 지도처럼 패널 오른쪽 모서리에 붙은 접기·펼치기 탭
-        <button
-          type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          aria-expanded={!collapsed}
-          aria-controls={panelId}
-          aria-label={collapsed ? "조건 패널 펼치기" : "조건 패널 접기"}
+        // 넓은 화면 웹: 네이버 지도처럼 패널 오른쪽 모서리에 붙은 접기·펼치기 탭.
+        // 패널과 같은 폭의 레일 오른쪽 끝에 붙이고 레일을 패널과 같은 transform 으로 옮겨, 접고 펼 때 패널과 함께 움직인다.
+        // (left 를 clamp() 값과 0 사이로 바꾸면 브라우저가 중간값을 못 그려 탭만 먼저 순간이동한다). 움직임 클래스는 패널과 똑같이 둔다
+        <div
           className={cn(
-            "absolute top-1/2 z-30 hidden h-14 w-6 -translate-y-1/2 items-center justify-center rounded-r-lg border border-l-0 border-line-warm bg-white text-ink-500 shadow-md transition-[left,color] duration-300 ease-out hover:text-primary motion-reduce:transition-none side:flex",
-            collapsed ? "left-0" : "left-[clamp(340px,28%,400px)]",
+            "pointer-events-none absolute inset-y-0 left-0 z-30 hidden w-[clamp(340px,28%,400px)] side:block side:transition-transform side:duration-300 side:ease-out motion-reduce:transition-none",
+            collapsed && "side:-translate-x-full",
           )}
         >
-          {collapsed ? (
-            <ChevronRight className="size-4" aria-hidden="true" />
-          ) : (
-            <ChevronLeft className="size-4" aria-hidden="true" />
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed(!collapsed)}
+            aria-expanded={!collapsed}
+            aria-controls={panelId}
+            aria-label={collapsed ? "조건 패널 펼치기" : "조건 패널 접기"}
+            className="pointer-events-auto absolute top-1/2 left-full flex h-14 w-6 -translate-y-1/2 items-center justify-center rounded-r-lg border border-l-0 border-line-warm bg-white text-ink-500 shadow-md transition-colors hover:text-primary"
+          >
+            {collapsed ? (
+              <ChevronRight className="size-4" aria-hidden="true" />
+            ) : (
+              <ChevronLeft className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       )}
     </>
   );

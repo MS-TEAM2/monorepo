@@ -279,7 +279,13 @@ export function DiagnosisOptionsSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 function Badge({ className, children }: { className: string; children: ReactNode }) {
-  return <span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-bold", className)}>{children}</span>;
+  return (
+    <span
+      className={cn("inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold", className)}
+    >
+      {children}
+    </span>
+  );
 }
 
 /** 고른 진단이 같은 자리임을 확인해야 연결한다 */

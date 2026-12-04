@@ -12,14 +12,22 @@ import type { Store } from "@/lib/mock/startup/types";
 
 /**
  * A05 매장을 지도 매장으로 바꾼다.
- * 폐업 매장은 상호·업종을 공개하지 않는 기존 정책대로 위치와 폐업일만 가져간다.
+ * 폐업 매장도 상호·업종을 가져간다. 상호는 서버가 한 글자를 가려서 주므로 그대로 쓴다.
  * `openedWithin1y` 는 API 가 인허가 연도만 주므로 기준일과 같은 해에 인허가한 매장으로 근사한다.
  * 정확한 최근 1년 개업 수는 A07 `opened_1y` 를 쓴다.
  */
 export function toMapStore(item: StoreItem, origin: LatLng, baseDate: string | null): Store {
   const point = latLngToMapPoint({ lat: item.lat, lng: item.lng }, origin);
   if (item.status === "closed") {
-    return { id: item.id, status: "closed_1y", ...(item.closed_on ? { closedOn: item.closed_on } : {}), ...point };
+    return {
+      id: item.id,
+      status: "closed_1y",
+      name: item.name ?? "이름 없음",
+      categoryLabel: categoryLabel(item.category_id),
+      categoryId: item.category_id,
+      ...(item.closed_on ? { closedOn: item.closed_on } : {}),
+      ...point,
+    };
   }
   const baseYear = baseDate === null ? null : Number(baseDate.slice(0, 4));
   return {

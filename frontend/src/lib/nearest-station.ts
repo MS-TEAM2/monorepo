@@ -31,7 +31,7 @@ export function nearestStationLine(station: NearestStation | null | undefined): 
   return { label, detail, text: `${label} · ${detail}` };
 }
 
-/** A42 를 부를 좌표. 폐업 매장(위치만 공개)과 좌표가 없는 예시 매장은 null 이라 부르지 않는다 */
+/** A42 를 부를 좌표. 폐업 매장과 좌표가 없는 예시 매장은 null 이라 부르지 않는다(역 줄은 영업 매장만) */
 export function stationQueryPoint(store: Store): { lat: number; lng: number } | null {
   if (store.status !== "active") return null;
   const { lat, lng } = store;

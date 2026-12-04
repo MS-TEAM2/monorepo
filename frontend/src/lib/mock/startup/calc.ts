@@ -99,6 +99,9 @@ export function generateStores(neighborhood: Neighborhood, category: Category): 
     stores.push({
       id: `cls-${neighborhood.dongCode}-${category.id}-${index}`,
       status: "closed_1y",
+      name: `${category.label.slice(0, 1)}*가게 ${index + 1}`,
+      categoryLabel: category.label,
+      categoryId: category.id,
       x: Number(x.toFixed(1)),
       y: Number(y.toFixed(1)),
     });
@@ -145,7 +148,7 @@ type ProfitInput = Pick<
 >;
 
 /**
- * 손익분기·월손익·감당 가능한 월세 (기획서 7장 손익).
+ * 손익분기·월손익·손익분기 월세 (기획서 7장 손익).
  * 계산은 백엔드와 같은 `lib/profit.ts`에 맡기고 화면이 쓰는 모양으로만 바꾼다 (SCRUM-130).
  * `부가세 별도`를 켜면 적은 월세가 공급가, 끄면 부가세 포함 금액이라 공급가로 환산한다.
  */
