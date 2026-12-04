@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { useTabNav } from "@/components/layout/use-tab-nav";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useCoachPage } from "@/components/coach/coach-help";
 import { openCoach } from "@/components/coach/coach-events";
@@ -139,6 +140,7 @@ export function AppSidebar() {
   const session = useSessionStatus();
   const { prompt, navigate, openLogin } = useRequireLogin();
   const { busy, logout } = useLogout();
+  const { hrefFor, markNavigation } = useTabNav();
   const [open, setOpen] = useState(false);
   // 사용법 안내가 있는 화면(지도·진단·계약서·체크리스트)에서만 메뉴에 `이 화면 사용법`을 보인다
   const coachPage = useCoachPage();
@@ -210,12 +212,13 @@ export function AppSidebar() {
                   return (
                     <li key={item.href}>
                       <Link
-                        href={item.href}
+                        href={hrefFor(item.href)}
                         aria-current={active ? "page" : undefined}
                         onClick={(event) => {
                           setOpen(false);
                           // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
                           if (prompt(item.href)) event.preventDefault();
+                          else markNavigation(item.href);
                         }}
                         className={cn(
                           MENU_ROW,
@@ -236,11 +239,12 @@ export function AppSidebar() {
                 {/* 메뉴 맨 아래 마이페이지: 하단 탭 MY 와 같이 바로 마이페이지로 간다. 로그아웃 상태면 로그인 창을 띄운다 */}
                 <li>
                   <Link
-                    href={MY_REPORT_PATHS.home}
+                    href={hrefFor(MY_REPORT_PATHS.home)}
                     aria-current={isNavActive(pathname, MY_REPORT_PATHS.home) ? "page" : undefined}
                     onClick={(event) => {
                       setOpen(false);
                       if (prompt(MY_REPORT_PATHS.home)) event.preventDefault();
+                      else markNavigation(MY_REPORT_PATHS.home);
                     }}
                     className={cn(
                       MENU_ROW,

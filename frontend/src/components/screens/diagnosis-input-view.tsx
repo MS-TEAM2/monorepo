@@ -1,7 +1,9 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Eye, MapPin } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
+
+import { useTabState } from "@/lib/tab-state";
 
 import { alertAt } from "@/components/feedback/toast";
 import { StreetScene } from "@/components/illustrations";
@@ -70,7 +72,7 @@ export function DiagnosisInputView({
   onRunDiagnosis,
   isRunning,
 }: DiagnosisInputViewProps) {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useTabState("diagnose.page", 0);
   // 단계를 바꾸면 맨 위에서 시작하고 포커스를 단계 제목에 둔다 (SCRUM-331). 빈 칸 알림으로 데려갈 때는 그 칸으로 간다
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shownPage = useRef(page);

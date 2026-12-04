@@ -17,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { useTabState } from "@/lib/tab-state";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 
@@ -370,7 +372,7 @@ export function ExploreMapView({
         : null,
     );
   // 범례 토글: 켜진 종류(영업·1년 내 폐업)의 매장만 지도에 그린다 (SCRUM-360)
-  const [storeKinds, setStoreKinds] = useState<StoreKindFilter>(ALL_STORE_KINDS);
+  const [storeKinds, setStoreKinds] = useTabState<StoreKindFilter>("explore.storeKinds", ALL_STORE_KINDS);
   const toggleKind = (kind: StoreKind) => {
     // 끄는 종류의 매장 정보 창이 열려 있으면 지도에서 사라지므로 함께 닫는다
     if (storeKinds[kind] && selectedStore?.status === kind) selectStore(null);
@@ -378,15 +380,15 @@ export function ExploreMapView({
   };
   // 예시 그림 지도에서 마우스를 올린 매장 (맨 위로 그린다)
   const [hoveredStoreId, setHoveredStoreId] = useState<string | null>(null);
-  const [listOpen, setListOpen] = useState(false);
-  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [listOpen, setListOpen] = useTabState("explore.listOpen", false);
+  const [summaryOpen, setSummaryOpen] = useTabState("explore.summaryOpen", true);
   // 앱에서는 매장 목록을 분석 결과 창의 탭으로 보여 준다 (SCRUM-238)
   const appMode = useAppMode();
   // 하단 시트로 그린다: 앱(웹뷰)이거나 좁은 화면 웹. 분석 결과는 시트의 결과 화면(resultSlot)에 그린다
   const narrow = useNarrowScreen();
   const inApp = appMode || narrow;
   // 분석 기준(반경·행정동)은 시작 패널에서 고른다. 앱 분석창은 그 기준의 요약 · 매장 목록 두 탭만 둔다
-  const [summaryView, setSummaryView] = useState<"summary" | "stores">("summary");
+  const [summaryView, setSummaryView] = useTabState<"summary" | "stores">("explore.summaryView", "summary");
   const [seenSummaryKey, setSeenSummaryKey] = useState(summaryKey);
   if (seenSummaryKey !== summaryKey) {
     setSeenSummaryKey(summaryKey);
