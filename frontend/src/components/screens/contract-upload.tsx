@@ -384,26 +384,6 @@ export function ContractUpload({
         </ol>
       )}
 
-      {/* 계약서가 없으면 직접 입력한다. 올리는 흐름(동의 → 촬영·선택 → 고른 파일)을 다 본 뒤 `또는` 아래에 둔다 (SCRUM-372) */}
-      {onManualEntry && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3 text-xs font-bold text-ink-400" aria-hidden="true">
-            <span className="h-px flex-1 bg-border" />
-            또는
-            <span className="h-px flex-1 bg-border" />
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={startManual}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <PencilLine className="size-4" aria-hidden="true" />
-            계약서 없이 직접 입력하기
-          </button>
-        </div>
-      )}
-
       {failure?.kind === "message" && (
         <ErrorMessage>
           <strong className="block">{failure.title}</strong>
@@ -455,6 +435,26 @@ export function ContractUpload({
           )}
         </button>
       </StickyActions>
+      {/* 계약서가 없으면 직접 입력한다. 올리는 흐름(동의 → 촬영·선택 → 올리기)을 다 본 뒤 `또는` 아래에 둔다.
+          올리기 버튼은 스크롤하는 동안 아래에 붙어 있다가 끝까지 내리면 이 버튼 위에 놓인다 (SCRUM-372) */}
+      {onManualEntry && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 text-xs font-bold text-ink-400" aria-hidden="true">
+            <span className="h-px flex-1 bg-border" />
+            또는
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={startManual}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <PencilLine className="size-4" aria-hidden="true" />
+            계약서 없이 직접 입력하기
+          </button>
+        </div>
+      )}
     </div>
   );
 }

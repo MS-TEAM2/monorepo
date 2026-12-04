@@ -313,7 +313,7 @@ describe("S06 화면", () => {
     expect(markup).not.toContain("예시 결과 보기");
   });
 
-  it("직접 입력하기는 동의와 파일 고르기 아래에 두고, 예시 계약서는 동의 위에 둔다 (SCRUM-372)", () => {
+  it("직접 입력하기는 동의·파일 고르기·올리기 아래에 두고, 예시 계약서는 동의 위에 둔다 (SCRUM-372)", () => {
     const markup = renderToStaticMarkup(
       createElement(ContractUpload, { diagnosisId: null, onShowExample: vi.fn(), onManualEntry: vi.fn() }),
     );
@@ -324,7 +324,8 @@ describe("S06 화면", () => {
     };
     expect(at("예시 계약서로 둘러보기")).toBeLessThan(at("계약서 개인정보 처리 동의"));
     expect(at("계약서 개인정보 처리 동의")).toBeLessThan(at("파일 고르기"));
-    expect(at("파일 고르기")).toBeLessThan(at("계약서 없이 직접 입력하기"));
+    expect(at("파일 고르기")).toBeLessThan(at("계약서 올리기</button>"));
+    expect(at("계약서 올리기</button>")).toBeLessThan(at("계약서 없이 직접 입력하기"));
   });
 
   it("분석을 쓸 수 없으면 예시 데이터임을 알리고 버튼으로만 넘어간다", () => {
