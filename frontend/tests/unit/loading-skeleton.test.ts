@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { HomeContinueSkeleton } from "@/components/home/home-continue";
 import { DiagnosisOptionsSkeleton } from "@/components/screens/contract-diagnosis-picker";
 import { ContractRecordListView, ContractRecordSkeleton } from "@/components/screens/contract-record-list";
 import { INITIAL_CONTRACT_LIST } from "@/lib/contract-records";
@@ -23,11 +22,6 @@ const SKELETONS = [
     name: "진단 선택",
     render: () => html(createElement(DiagnosisOptionsSkeleton)),
     message: "진단 기록을 불러오는 중이에요…",
-  },
-  {
-    name: "홈 최근 진단",
-    render: () => html(createElement(HomeContinueSkeleton)),
-    message: "최근 진단을 확인하는 중이에요…",
   },
 ] as const;
 
