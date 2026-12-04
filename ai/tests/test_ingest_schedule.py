@@ -129,6 +129,9 @@ def daily(monkeypatch):
         schedule, "clean_licenses", lambda s, raw: types.SimpleNamespace(stores=raw)
     )
     monkeypatch.setattr(schedule, "locate", lambda stores, boundaries: stores)
+    monkeypatch.setattr(
+        schedule, "fill_all", lambda frames: (dict(frames), dict.fromkeys(frames, 0))
+    )
 
     def load(engine, source, result):
         loaded.append(source.dataset)

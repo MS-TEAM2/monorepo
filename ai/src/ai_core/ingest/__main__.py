@@ -19,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 from ai_core.ingest.categories import EXCLUDED, UNMAPPED
+from ai_core.ingest.coord_fill import fill_all
 from ai_core.ingest.coords import locate, location_report
 from ai_core.ingest.licenses import FetchError, clean, fetch_api, iter_sources, read_csv_file
 
@@ -64,28 +65,41 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "failed", "error": error}, ensure_ascii=False))
         return 1
 
+    # 1) 모두 받아 정리한다. 2) 받은 원천을 합친 지번 기준표로 좌표를 채운다(SCRUM-363).
+    # 3) 원천마다 좌표 변환·반영한다. 한 원천이 실패해도 나머지는 계속한다.
     failed = False
+    reports: dict[str, dict] = {}
+    results = {}
     for source in iter_sources(args.source):
-        report: dict = {"dataset": source.dataset}
+        reports[source.name] = {"dataset": source.dataset}
         try:
             raw = (
                 fetch_api(source, api_key)
                 if args.api
                 else read_csv_file(args.csv_dir / source.file_name)
             )
-            result = clean(source, raw)
-            result.stores = locate(result.stores, boundaries)
+            results[source.name] = clean(source, raw)
+        except (FetchError, OSError) as e:
+            reports[source.name] |= {"status": "failed", "error": str(e)}
+            failed = True
+    filled, fill_counts = fill_all({k: r.stores for k, r in results.items()})
+    for source in iter_sources(args.source):
+        report = reports[source.name]
+        if source.name not in results:
+            print(json.dumps(report, ensure_ascii=False, default=str))
+            continue
+        result = results[source.name]
+        try:
             report |= _report(result)
+            result.stores = locate(filled[source.name], boundaries)
             report["location"] = location_report(result.stores)
+            report["location"]["filled_lot_match"] = fill_counts[source.name]
             if boundaries is None:
                 report["location"]["warning"] = "경계가 없어 행정동을 결합하지 않았습니다"
             if engine is not None:
                 summary = load_stores(engine, source, result)
                 report |= {"run_id": str(summary.run_id), "not_in_source": summary.not_in_source}
             report["status"] = "dry_run" if engine is None else "succeeded"
-        except (FetchError, OSError) as e:
-            report |= {"status": "failed", "error": str(e)}
-            failed = True
         except Exception as e:  # DB 오류 등. 접속 정보가 섞일 수 있어 종류만 출력한다.
             report |= {"status": "failed", "error": type(e).__name__}
             failed = True
@@ -103,6 +117,7 @@ def _report(result) -> dict:
         "status_counts": s["status"].value_counts().to_dict(),
         "not_target": int((s["mapping_status"] == EXCLUDED).sum()),
         "unmapped_target": int((s["mapping_status"] == UNMAPPED).sum()),
+        # 원천 기준(보완 전). 보완 뒤 남은 누락은 location.missing_location
         "missing_coordinates": int((s["x"].isna() | s["y"].isna()).sum()),
         "date_inverted": int(
             (pd.to_datetime(s["closed_on"]) < pd.to_datetime(s["licensed_on"])).sum()

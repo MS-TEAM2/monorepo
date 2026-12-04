@@ -25,8 +25,9 @@ from pathlib import Path
 from sqlalchemy import Engine, func, select
 
 from ai_core.ingest.area_stats import DATASETS, SourceError, clean, read_dataset
+from ai_core.ingest.coord_fill import fill_all
 from ai_core.ingest.coords import locate
-from ai_core.ingest.licenses import FetchError, fetch_api, iter_sources
+from ai_core.ingest.licenses import SOURCES, FetchError, fetch_api, iter_sources
 from ai_core.ingest.licenses import clean as clean_licenses
 from ai_core.ingest.load import _now, ingest_runs, load_stores, make_engine, read_boundaries
 
@@ -70,24 +71,32 @@ def run_daily(engine: Engine, api_key: str) -> list[dict]:
             | {"run_id": str(record_failure(engine, s.dataset, err))}
             for s in iter_sources(None)
         ]
-    reports = []
+    # 모두 받아 정리한 뒤, 받은 원천을 합친 지번 기준표로 좌표를 채운다(SCRUM-363).
+    reports: dict[str, dict] = {}
+    results = {}
     for source in iter_sources(None):
-        report: dict = {"dataset": source.dataset}
+        reports[source.name] = {"dataset": source.dataset}
         try:
-            result = clean_licenses(source, fetch_api(source, api_key))
-            result.stores = locate(result.stores, boundaries)
+            results[source.name] = clean_licenses(source, fetch_api(source, api_key))
+        except (FetchError, OSError) as e:
+            reports[source.name] |= _failed(engine, source.dataset, e)
+        except Exception as e:
+            reports[source.name] |= {"status": "failed", "error": type(e).__name__}
+    filled, fill_counts = fill_all({k: r.stores for k, r in results.items()})
+    for name, result in results.items():
+        source, report = SOURCES[name], reports[name]
+        try:
+            result.stores = locate(filled[name], boundaries)
             summary = load_stores(engine, source, result)  # 실패하면 스스로 failed로 남긴다.
             report |= {
                 "status": "succeeded",
                 "run_id": str(summary.run_id),
                 "rows": summary.row_count,
+                "filled_lot_match": fill_counts[name],
             }
-        except (FetchError, OSError) as e:
-            report |= _failed(engine, source.dataset, e)
         except Exception as e:  # DB 오류 등. 접속 정보가 섞일 수 있어 종류만 출력한다.
             report |= {"status": "failed", "error": type(e).__name__}
-        reports.append(report)
-    return reports
+    return list(reports.values())
 
 
 def run_weekly(engine: Engine, stats_dir: Path) -> list[dict]:

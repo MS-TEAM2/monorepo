@@ -4,6 +4,7 @@
 - 업종 기준표·매핑표·매장·성공 기록을 한 트랜잭션으로 반영한다. 중간에 실패하면 모두 되돌려
   직전 성공본이 그대로 남고, 실패 기록은 별도 트랜잭션으로 남긴다.
 - `location`, `dong_code`는 좌표 단계(`coords.locate`, SCRUM-101) 결과로 매번 덮어쓴다.
+  `location_source`는 좌표 보완(`coord_fill`, SCRUM-363) 결과이고 위치가 없으면 NULL이다.
 - `regions`는 경계 단계(`boundaries`, SCRUM-101)가 채운다. 없어진 동은 지우지 않고 비활성으로 둔다.
 - 원천에서 사라진 관리번호는 지우지 않고 건수만 보고한다.
   처리 방법은 테이블 정의서 12장에서 확인이 필요하다.
@@ -107,6 +108,7 @@ stores = Table(
     Column("road_address", Text),
     Column("lot_address", Text),
     Column("location", _Geometry("Point")),
+    Column("location_source", Text),  # source | lot_match | sbiz (SCRUM-362·363)
     Column("dong_code", Text),
     Column("source_updated_at", DateTime(timezone=True)),
     Column("ingest_run_id", Uuid),
@@ -224,7 +226,7 @@ def _upsert_category_mappings(conn, source: Source, source_types: pd.Series) -> 
 def _upsert_stores(conn, rows: list[dict]) -> None:
     stmt = insert(stores)
     updated = [c for c in STORE_COLUMNS if c not in ("source", "management_no")]
-    updated += ["location", "dong_code", "ingest_run_id"]
+    updated += ["location", "location_source", "dong_code", "ingest_run_id"]
     conn.execute(
         stmt.on_conflict_do_update(
             index_elements=["source", "management_no"],
@@ -237,13 +239,22 @@ def _upsert_stores(conn, rows: list[dict]) -> None:
 def _store_rows(frame: pd.DataFrame, run_id: uuid.UUID) -> list[dict]:
     if "location_status" not in frame:
         raise ValueError("좌표 단계(coords.locate)를 거치지 않은 매장은 반영하지 않습니다")
+    # 좌표 보완(coord_fill)을 거치지 않았으면 위치가 있는 매장은 모두 원천 좌표다.
+    sources = (
+        frame["location_source"]
+        if "location_source" in frame
+        else pd.Series("source", index=frame.index, dtype=object)
+    )
     rows = []
-    for rec in frame[[*STORE_COLUMNS, "lon", "lat", "dong_code"]].to_dict("records"):
+    records = frame[[*STORE_COLUMNS, "lon", "lat", "dong_code"]].to_dict("records")
+    for rec, source in zip(records, sources, strict=True):
         lon, lat = rec.pop("lon"), rec.pop("lat")
         row = {k: _db_value(v) for k, v in rec.items()}
         if row["area_sqm"] is not None:
             row["area_sqm"] = Decimal(str(row["area_sqm"]))
-        row["location"] = None if pd.isna(lon) or pd.isna(lat) else f"POINT({lon!r} {lat!r})"
+        has_location = not (pd.isna(lon) or pd.isna(lat))
+        row["location"] = f"POINT({lon!r} {lat!r})" if has_location else None
+        row["location_source"] = _db_value(source) if has_location else None
         row["ingest_run_id"] = run_id
         rows.append(row)
     return rows
