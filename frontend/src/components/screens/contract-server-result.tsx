@@ -19,7 +19,7 @@ import {
   ContractNotice,
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
-import { ContractFindings } from "@/components/screens/contract-findings";
+import { ContractFindings, ManualContractNotice } from "@/components/screens/contract-findings";
 import { ContractJudgmentsSection } from "@/components/screens/contract-judgments";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractLoadView } from "@/components/screens/contract-server-review";
@@ -503,6 +503,8 @@ export function ContractResultContent({
  * (`findings`와 `law_check`)를 그대로 보여 준다 (SCRUM-268).
  */
 function ContractResultFindings({ detail }: { detail: ContractDetail }) {
+  // 직접 입력한 계약은 분석하지 않아 findings 가 비어 있다. '위험 특약 없음'으로 보이지 않게 따로 알린다
+  if (detail.source === "manual") return <ManualContractNotice />;
   return detail.judgments ? (
     <ContractJudgmentsSection judgments={detail.judgments} />
   ) : (

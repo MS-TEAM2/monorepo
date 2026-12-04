@@ -2,7 +2,7 @@
 
 import { ArrowRight, CalendarDays, ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useId, useState, type ChangeEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useId, useState, type ChangeEvent, type ReactNode } from "react";
 
 import { alertAt } from "@/components/feedback/toast";
 import { MascotTip } from "@/components/mascot";
@@ -84,6 +84,12 @@ export function termCardElement(key: string | null): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-term-keys~="${CSS.escape(key)}"]`);
 }
 
+/**
+ * 계약서 없이 직접 입력하는 모드(FE-01). 읽어 온 값이 아니라서 신뢰도와 원문 근거를 보여 주지 않는다.
+ * 칸마다 prop 을 내려보내지 않으려고 컨텍스트로 둔다
+ */
+const ManualContext = createContext(false);
+
 export type ContractFieldsUpdate = (previous: ContractField[]) => ContractField[];
 
 /**
@@ -101,6 +107,7 @@ export function ContractTermsForm({
   doneAction,
   backLabel,
   onBack,
+  manual = false,
 }: {
   fields: readonly ContractField[];
   onChange: (update: ContractFieldsUpdate) => void;
@@ -118,6 +125,8 @@ export function ContractTermsForm({
   doneAction?: { href: string; label: string };
   backLabel: string;
   onBack: () => void;
+  /** 계약서 없이 직접 입력한 조건이다. 신뢰도·원문 근거 표시와 원문 안내 문구를 뺀다 */
+  manual?: boolean;
 }) {
   const patchField = (key: string, patch: Partial<ContractField>) =>
     onChange((previous) => previous.map((field) => (field.key === key ? { ...field, ...patch } : field)));
@@ -138,9 +147,11 @@ export function ContractTermsForm({
   };
 
   return (
-    <>
+    <ManualContext.Provider value={manual}>
       <MascotTip>
-        신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 틀리거나 빈 값을 고쳐 주세요. 월세와 계약 기간은 꼭 채워야 해요.
+        {manual
+          ? "계약서를 보면서 알고 있는 조건만 적어 주세요. 월세와 계약 기간은 꼭 채워야 하고, 모르는 칸은 비워 둬도 돼요."
+          : "신뢰도가 낮은 값은 비워 뒀어요. 원문을 보고 틀리거나 빈 값을 고쳐 주세요. 월세와 계약 기간은 꼭 채워야 해요."}
       </MascotTip>
 
       <fieldset disabled={submitting} className="min-w-0">
@@ -235,7 +246,8 @@ export function ContractTermsForm({
               </AlertDialogDescription>
             ) : (
               <AlertDialogDescription>
-                계약서 원문과 같은지 마지막으로 확인해 주세요. ‘{NOT_ENTERED}’ 항목은 저장하지 않아요.
+                {manual ? "입력한 값이 맞는지" : "계약서 원문과 같은지"} 마지막으로 확인해 주세요. ‘{NOT_ENTERED}’
+                항목은 저장하지 않아요.
               </AlertDialogDescription>
             )}
           </AlertDialogHeader>
@@ -254,12 +266,14 @@ export function ContractTermsForm({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </ManualContext.Provider>
   );
 }
 
 function ConfidenceBadge({ field }: { field: ContractField }) {
+  const manual = useContext(ManualContext);
   const low = isLow(field);
+  if (manual) return null;
   return (
     <span
       className={cn(
@@ -348,6 +362,7 @@ function PeriodField({
   onPatch: (key: string, patch: Partial<ContractField>) => void;
 }) {
   const baseId = useId();
+  const manual = useContext(ManualContext);
   const titleId = `${baseId}-title`;
   const [first] = card;
   if (!first) return null;
@@ -363,7 +378,8 @@ function PeriodField({
       isLow(field) === isLow(first) &&
       evidenceOf(field) === evidenceOf(first),
   );
-  const hintIdOf = (field: ContractField) => `${baseId}-${shared ? "period" : field.key}-hint`;
+  // 직접 입력에는 원문 근거가 없어 연결할 안내 문구도 없다
+  const hintIdOf = (field: ContractField) => (manual ? undefined : `${baseId}-${shared ? "period" : field.key}-hint`);
   const shortName = (field: ContractField) => (field.key === "start" ? "시작일" : "종료일");
 
   const typeDate = (key: string, event: ChangeEvent<HTMLInputElement>) => {
@@ -475,7 +491,7 @@ function PeriodField({
           {problem}
         </p>
       )}
-      {shared ? (
+      {manual ? null : shared ? (
         <p id={hintIdOf(first)} className="mt-1.5 text-right text-xs text-ink-400">
           {evidenceOf(first)}
         </p>
@@ -495,11 +511,18 @@ function PeriodField({
 }
 
 function TermField({ field, onPatch }: { field: ContractField; onPatch: (patch: Partial<ContractField>) => void }) {
+  const manual = useContext(ManualContext);
   const required = REQUIRED_FIELD_KEYS.includes(field.key);
   const badge = <ConfidenceBadge field={field} />;
-  const evidence = evidenceOf(field);
+  const evidence = manual ? undefined : evidenceOf(field);
   // 빈칸의 기본 표시 "0"은 읽은 값처럼 보여서 대신 적는 글
-  const placeholder = field.kind === "termination" && !isLow(field) ? "정한 금액 없음" : "원문 보고 입력";
+  const placeholder = manual
+    ? field.kind === "termination"
+      ? "정한 금액 없음"
+      : "알고 있으면 입력"
+    : field.kind === "termination" && !isLow(field)
+      ? "정한 금액 없음"
+      : "원문 보고 입력";
   const detail = field.detail ?? {};
   const patchDetail = (patch: ContractFieldDetail) => onPatch({ detail: { ...detail, ...patch } });
 

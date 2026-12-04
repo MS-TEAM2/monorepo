@@ -55,6 +55,14 @@ function emptyField(spec: FieldSpec): ContractField {
   return { key, label, numeric, kind, unit, value: null, conf: 0, src: "", ok: false, input: "" };
 }
 
+/**
+ * 값이 모두 빈 칸. 계약서 없이 직접 입력할 때 처음 보여 준다.
+ * 읽어 온 값이 아니라 신뢰도가 없다. 신뢰도 정보 없음으로 두어 낮은 신뢰도 칸처럼 강조하지 않는다
+ */
+export function emptyContractFields(): ContractField[] {
+  return FIELD_SPECS.map((spec) => ({ ...emptyField(spec), confUnknown: true }));
+}
+
 function withValue(field: ContractField, value: TermValue): ContractField {
   if (value === null || value === undefined) return field;
   if (typeof value === "object") {

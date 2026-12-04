@@ -29,6 +29,23 @@ const SEVERITY_STYLES: Record<FindingSeverity, { icon: LucideIcon; card: string;
  * S08 올린 계약서의 위험 특약 (A16 `findings`)과 그 밖의 추가 확인 항목 (A16 `law_check`, SCRUM-267).
  * 추가 확인 항목은 R01–R08 과 섞지 않고 아래에 따로 둔다.
  */
+/**
+ * 계약서 없이 직접 입력한 계약(`source: "manual"`)의 특약 칸. 분석을 하지 않아 `findings` 가 비어 있다.
+ * 빈 목록이 '위험 특약 없음'으로 읽히지 않게 분석하지 않았다고 알린다
+ */
+export function ManualContractNotice() {
+  return (
+    <section className="space-y-2 rounded-3xl border border-border bg-card p-5 shadow-sm">
+      <h2 className="font-extrabold text-foreground">특약은 분석하지 않았어요</h2>
+      <p className="text-sm text-ink-600">
+        직접 입력한 계약이라 계약서 원문이 없어 위험 특약을 찾지 못했어요. 위험 특약이 없다는 뜻이 아니니, 계약서 전체를
+        직접 확인하거나 계약서를 올려 검토해 보세요.
+      </p>
+      <FindingsDisclaimer />
+    </section>
+  );
+}
+
 export function ContractFindings({
   findings,
   lawCheck = null,
