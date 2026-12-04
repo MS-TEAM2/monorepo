@@ -8,7 +8,7 @@ import { useRequireLogin } from "@/components/auth/login-required";
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
-import { MascotSpinner } from "@/components/mascot";
+import { Skeleton } from "@/components/ui/skeleton";
 import { listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import { toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { isDiagnosisMockMode } from "@/lib/api/mock";
@@ -16,6 +16,29 @@ import { categoryLabel } from "@/lib/categories";
 import { homeContinueView } from "@/lib/home";
 import { reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
+import { cn } from "@/lib/utils";
+
+/** 최근 진단 카드가 올 자리. 아이콘·두 줄 글·화살표 칸을 실제 카드(p-4, 글 두 줄)와 같은 크기로 그린다 */
+export function HomeContinueSkeleton() {
+  const bar = "bg-line-strong motion-reduce:animate-none";
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">최근 진단을 확인하는 중이에요…</span>
+      <div aria-hidden="true" className="flex min-h-11 items-center gap-3 rounded-2xl border bg-card p-4">
+        <Skeleton className={cn("size-5 shrink-0 rounded-md", bar)} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-5 items-center">
+            <Skeleton className={cn("h-4 w-28 rounded-md", bar)} />
+          </div>
+          <div className="flex h-5 items-center">
+            <Skeleton className={cn("h-4 w-3/4 rounded-md", bar)} />
+          </div>
+        </div>
+        <Skeleton className={cn("size-5 shrink-0 rounded-md", bar)} />
+      </div>
+    </div>
+  );
+}
 
 /** 홈 아래쪽: 로그인 전에는 로그인 버튼, 로그인 후에는 최근 진단 이어 보기 (A10 limit=1) */
 export function HomeContinue() {
@@ -66,14 +89,7 @@ export function HomeContinue() {
     );
   }
 
-  if (view.kind === "loading") {
-    return (
-      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <MascotSpinner motion="lights" />
-        최근 진단을 확인하는 중이에요…
-      </p>
-    );
-  }
+  if (view.kind === "loading") return <HomeContinueSkeleton />;
 
   if (view.kind === "none") return null;
 

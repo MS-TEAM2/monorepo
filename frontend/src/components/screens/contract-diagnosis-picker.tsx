@@ -7,6 +7,7 @@ import { useDiagnosisOptions } from "@/components/screens/use-diagnosis-options"
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { MascotSpinner } from "@/components/mascot";
 import type { ContractDiagnosisLinkRequest } from "@/lib/api/contracts";
 import type { DiagnosisListItem } from "@/lib/api/diagnoses";
@@ -143,15 +144,7 @@ function PickerList({
           disabled={submitting}
           onSelect={onSelect}
         />
-        {loading && (
-          <p
-            role="status"
-            className="flex items-center gap-1.5 rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-500"
-          >
-            <MascotSpinner motion="lights" />
-            진단 기록을 불러오는 중이에요…
-          </p>
-        )}
+        {loading && <DiagnosisOptionsSkeleton rows={items.length === 0 ? 3 : 1} />}
         {failure && (
           <div role="alert" className="space-y-2 rounded-2xl border border-warning-line bg-warning-soft p-4">
             <p className="text-sm font-bold text-warning-700">{failure.title}</p>
@@ -260,6 +253,28 @@ export function DiagnosisOptions({
         );
       })}
     </ul>
+  );
+}
+
+/** 진단 기록 카드가 올 자리. 주소·업종 줄·입력 월세 줄을 실제 카드와 같은 높이로 그린다 */
+export function DiagnosisOptionsSkeleton({ rows = 3 }: { rows?: number }) {
+  const bar = "bg-line-strong motion-reduce:animate-none";
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">진단 기록을 불러오는 중이에요…</span>
+      <ul aria-hidden="true" className="space-y-2">
+        {Array.from({ length: rows }, (_, key) => (
+          <li key={key} className="flex items-start gap-3 rounded-2xl border border-border bg-secondary p-4">
+            <Skeleton className={cn("mt-0.5 size-5 shrink-0 rounded-full", bar)} />
+            <div className="min-w-0 flex-1 space-y-1">
+              <Skeleton className={cn("h-5 w-4/5 rounded-md", bar)} />
+              <Skeleton className={cn("h-4 w-1/2 rounded-md", bar)} />
+              <Skeleton className={cn("h-4 w-1/3 rounded-md", bar)} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
