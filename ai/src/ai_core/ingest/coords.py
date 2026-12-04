@@ -68,6 +68,19 @@ class Boundaries:
         return found
 
 
+def valid_source_xy(x, y) -> np.ndarray:
+    """원천 좌표(EPSG:5174)가 있고 변환하면 서울 범위 안인지. 좌표 보완(`coord_fill`)도 쓴다."""
+    x = pd.to_numeric(pd.Series(x), errors="coerce").to_numpy(dtype=float)
+    y = pd.to_numeric(pd.Series(y), errors="coerce").to_numpy(dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y) & (x != 0) & (y != 0)
+    if ok.any():
+        lon, lat = to_wgs84(x[ok], y[ok])
+        lon_min, lat_min, lon_max, lat_max = SEOUL_BBOX
+        inside = (lon >= lon_min) & (lon <= lon_max) & (lat >= lat_min) & (lat <= lat_max)
+        ok[np.flatnonzero(ok)[~inside]] = False
+    return ok
+
+
 def locate(stores: pd.DataFrame, boundaries: Boundaries | None) -> pd.DataFrame:
     """`x`, `y`로 `lon`, `lat`, `dong_code`, `location_status`를 붙인 복사본.
 
@@ -77,11 +90,10 @@ def locate(stores: pd.DataFrame, boundaries: Boundaries | None) -> pd.DataFrame:
     x = pd.to_numeric(out["x"], errors="coerce").to_numpy(dtype=float)
     y = pd.to_numeric(out["y"], errors="coerce").to_numpy(dtype=float)
     has_xy = np.isfinite(x) & np.isfinite(y) & (x != 0) & (y != 0)
+    valid = valid_source_xy(x, y)
     lon, lat = np.full(len(out), np.nan), np.full(len(out), np.nan)
-    lon[has_xy], lat[has_xy] = to_wgs84(x[has_xy], y[has_xy])
-    lon_min, lat_min, lon_max, lat_max = SEOUL_BBOX
-    valid = has_xy & (lon >= lon_min) & (lon <= lon_max) & (lat >= lat_min) & (lat <= lat_max)
-    lon[~valid], lat[~valid] = np.nan, np.nan
+    if valid.any():
+        lon[valid], lat[valid] = to_wgs84(x[valid], y[valid])
 
     status = np.where(has_xy, INVALID, MISSING).astype(object)
     status[valid] = OUTSIDE
