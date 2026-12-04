@@ -978,11 +978,11 @@ export function NaverMapLayer({
         // 다 차면 링이 한 번 퍼지며 사라진다
         <motion.div
           aria-hidden="true"
-          // 차오르는 링(PressRing size-28 안의 원, 약 84px)과 같은 크기에서 시작해 손가락 밖으로 퍼진다
-          className="pointer-events-none absolute z-10 size-21 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand"
+          // 앱은 차오르는 링(PressRing app:size-28 안의 원, 약 84px)과 같은 크기에서 시작해 손가락 밖으로 퍼진다
+          className="pointer-events-none absolute z-10 size-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand app:size-21"
           style={{ left: burst.x, top: burst.y }}
-          initial={{ opacity: 0.8, scale: 1 }}
-          animate={{ opacity: 0, scale: 1.8 }}
+          initial={{ opacity: 0.7, scale: 1 }}
+          animate={{ opacity: 0, scale: 2 }}
           transition={{ duration: 0.45, ease: "easeOut" }}
         />
       )}
