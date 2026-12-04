@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Celebration } from "@/components/feedback/celebration";
 import { notify } from "@/components/feedback/toast";
@@ -45,6 +45,7 @@ import {
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import { ApiError } from "@/lib/api/errors";
+import { blockDuringDemo } from "@/lib/coach-demo";
 import { checklistSync } from "@/lib/checklist/account";
 import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
 import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
@@ -57,16 +58,6 @@ const NONE: readonly ChecklistConditionKey[] = [];
 
 // 항목은 마이페이지 카드와 같은 것을 센다(lib/checklist/summary.ts)
 const CHECKLIST = VISIBLE_CHECKLIST;
-
-/**
- * 둘러보기(예시로 따라 하기, components/coach/coach-demo.tsx)가 진행 중이면 출처·바로가기 링크와 이동 버튼을 눌러도
- * 화면을 떠나지 않게 막는다. 예시 화면에서 다른 사이트나 화면으로 넘어가면 둘러보기가 끊긴다.
- */
-function blockDuringDemo(event: MouseEvent): boolean {
-  if (!document.documentElement.hasAttribute("data-coach-demo")) return false;
-  event.preventDefault();
-  return true;
-}
 
 type GuideViewProps = {
   /** /guide?category= 로 들어오면 그 업종을 미리 고른다. 저장된 기록이 있으면 기록이 먼저다 */

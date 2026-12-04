@@ -480,6 +480,29 @@ export function writeDemo(storage: CoachStorage | null | undefined, state: DemoS
   }
 }
 
+/** 둘러보기가 진행 중인 동안 `<html>` 에 붙는 표시(components/coach/coach-demo.tsx 가 붙인다). 다른 화면의 안내 창이 끼어들지 않게 한다 */
+export const DEMO_ATTRIBUTE = "data-coach-demo";
+
+/** 둘러보기가 진행 중인지. 기본은 지금 문서의 `<html>` 을 본다 */
+export function isDemoRunning(
+  root: Pick<Element, "hasAttribute"> | null | undefined = globalThis.document?.documentElement,
+): boolean {
+  return root?.hasAttribute(DEMO_ATTRIBUTE) ?? false;
+}
+
+/**
+ * 둘러보기 중에는 링크·이동 버튼을 눌러도 화면을 떠나지 않게 기본 동작을 막는다. 막았으면 true.
+ * 예시 화면에서 다른 사이트나 화면으로 넘어가면 둘러보기가 끊긴다
+ */
+export function blockDuringDemo(
+  event: Pick<Event, "preventDefault">,
+  root?: Pick<Element, "hasAttribute"> | null,
+): boolean {
+  if (!isDemoRunning(root)) return false;
+  event.preventDefault();
+  return true;
+}
+
 export function clearDemo(storage: CoachStorage | null | undefined): void {
   try {
     storage?.removeItem(COACH_DEMO_KEY);
