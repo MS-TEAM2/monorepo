@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { parseWebToAppMessage, toInjectedResponse } from "../src/index";
+import { parseWebToAppMessage, resolvePushRoute, toInjectedResponse } from "../src/index";
 
 describe("parseWebToAppMessage", () => {
   test("올바른 공유 요청을 받아들인다", () => {
@@ -51,5 +51,45 @@ describe("scanDocument · haptic (bridgeVersion 3)", () => {
       parseWebToAppMessage(JSON.stringify({ id: "1", type: "haptic", payload: { style: "success" } })),
     ).not.toBeNull();
     expect(parseWebToAppMessage(JSON.stringify({ id: "1", type: "haptic", payload: { style: "buzz" } }))).toBeNull();
+  });
+});
+
+describe("registerPush (bridgeVersion 4)", () => {
+  test("prompt 여부가 있는 요청을 받아들인다", () => {
+    const raw = JSON.stringify({ id: "1", type: "registerPush", payload: { prompt: false } });
+    expect(parseWebToAppMessage(raw)?.type).toBe("registerPush");
+  });
+
+  test.each([{}, { prompt: "yes" }, { prompt: 1 }])("prompt 가 불리언이 아닌 %o 은 null", (payload) => {
+    expect(parseWebToAppMessage(JSON.stringify({ id: "1", type: "registerPush", payload }))).toBeNull();
+  });
+});
+
+describe("resolvePushRoute", () => {
+  const id = "0b7e6c3a-5d2f-4c1e-9a8b-1234567890ab";
+
+  test("계약서 분석 완료는 조건 확인 화면으로 간다", () => {
+    expect(resolvePushRoute({ kind: "contract_result", result: "completed", contract_id: id })).toBe(
+      `/contract/review?id=${id}`,
+    );
+  });
+
+  test("계약서 분석 실패는 계약서 올리기 화면으로 간다", () => {
+    expect(resolvePushRoute({ kind: "contract_result", result: "failed", contract_id: id })).toBe("/contract");
+  });
+
+  test("정기 알림은 홈으로 간다", () => {
+    expect(resolvePushRoute({ kind: "hourly_reminder" })).toBe("/");
+  });
+
+  test.each([
+    ["data 가 없음", undefined],
+    ["객체가 아님", "/contract"],
+    ["모르는 종류", { kind: "open_url", url: "https://evil.example" }],
+    ["계약 ID 가 UUID 가 아님", { kind: "contract_result", result: "completed", contract_id: "../../admin" }],
+    ["계약 ID 가 없음", { kind: "contract_result", result: "completed" }],
+    ["모르는 결과", { kind: "contract_result", result: "other", contract_id: id }],
+  ])("%s 이면 null", (_, data) => {
+    expect(resolvePushRoute(data)).toBeNull();
   });
 });

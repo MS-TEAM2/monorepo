@@ -16,6 +16,7 @@ from app.contracts import service as contracts_service
 from app.contracts.models import Contract
 from app.diagnoses.models import Diagnosis
 from app.errors import AppError
+from app.push import service as push_service
 from app.storage import TempFileStore
 from app.users.models import User
 from app.users.schemas import MeResponse
@@ -172,6 +173,8 @@ async def request_user_data_deletion(db: AsyncSession, user_id: uuid.UUID, now: 
     )
     # 체크리스트 기록은 원본 파일이 없으므로 1단계에서 바로 지운다(테이블 정의서 10장).
     await db.execute(delete(ChecklistRecord).where(ChecklistRecord.user_id == user_id))
+    # 푸시 토큰도 원본 파일이 없어 바로 지운다(F18·F19).
+    await push_service.delete_user_devices(db, user_id)
 
 
 async def purge_user_data(

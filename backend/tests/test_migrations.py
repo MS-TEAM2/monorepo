@@ -22,6 +22,7 @@ from app.db import normalize_database_url
 from app.diagnoses import models as _diagnoses_models  # noqa: F401
 from app.explore import models as _explore_models  # noqa: F401
 from app.models import Base
+from app.push import models as _push_models  # noqa: F401
 from app.users import models as _users_models  # noqa: F401
 
 SERVER_URL = os.environ.get("TEST_DATABASE_URL")

@@ -1,6 +1,7 @@
 import { apiRequest } from "./client";
 import { ApiError } from "./errors";
 import type { components } from "./schema";
+import { forgetPushToken, unregisterPush } from "@/lib/push";
 import { clearSession } from "@/lib/session";
 import { TERMS_VERSION } from "@/lib/terms";
 
@@ -22,7 +23,10 @@ export function deletionOutcome(response: DeletionResponse): DeletionOutcome {
 }
 
 export async function deleteMyData(): Promise<DeletionOutcome> {
-  return deletionOutcome(await apiRequest<DeletionResponse>("/api/v1/users/me/data", { method: "DELETE" }));
+  const outcome = deletionOutcome(await apiRequest<DeletionResponse>("/api/v1/users/me/data", { method: "DELETE" }));
+  // 서버가 푸시 토큰을 지웠으므로 이 기기의 기록도 비운다. 다음에 앱을 열면 허용된 경우 다시 등록한다
+  forgetPushToken();
+  return outcome;
 }
 
 // ---- 계정 (A28·A29·A30, openapi.yaml) ----
@@ -45,6 +49,8 @@ export async function logout(
     apiRequest("/api/v1/auth/logout", { method: "POST", redirectOnUnauthorized: false }),
 ): Promise<{ serverConfirmed: boolean }> {
   try {
+    // 로그아웃하면 서버가 이 기기를 알 수 없으므로, 푸시 토큰은 로그아웃하기 전에 지운다(실패해도 계속한다)
+    await unregisterPush();
     await request();
     return { serverConfirmed: true };
   } catch (error) {
@@ -66,10 +72,12 @@ export async function withdraw(
   try {
     const outcome = deletionOutcome(await request());
     clearSession();
+    forgetPushToken();
     return outcome;
   } catch (error) {
     if (error instanceof ApiError && error.kind === "unauthorized") {
       clearSession();
+      forgetPushToken();
       return "done";
     }
     throw error;

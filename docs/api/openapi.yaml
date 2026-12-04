@@ -2077,6 +2077,199 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
+  /api/v1/push-devices:
+    put:
+      tags:
+      - push
+      summary: 푸시 기기 등록 (A43)
+      description: iPhone 앱이 받은 Expo 푸시 토큰을 내 기기로 등록한다. 이미 등록된 토큰이면 소유 사용자를 지금 사용자로
+        바꾼다. `platform`은 `ios`만 받는다. Android는 푸시를 쓰지 않는다.
+      operationId: register_push_device_api_v1_push_devices_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushDeviceRequest'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+    delete:
+      tags:
+      - push
+      summary: 푸시 기기 해제 (A44)
+      description: 내 토큰을 지운다. 로그아웃하기 전에 부른다. 없는 토큰이나 다른 사용자의 토큰이어도 204다.
+      operationId: unregister_push_device_api_v1_push_devices_delete
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushDeviceDeleteRequest'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+  /api/v1/push-settings:
+    get:
+      tags:
+      - push
+      summary: 푸시 설정 조회 (A45)
+      description: 푸시를 받을 iPhone이 등록돼 있는지와 정기 알림을 받는지 돌려준다.
+      operationId: get_push_settings_api_v1_push_settings_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushSettingsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+    patch:
+      tags:
+      - push
+      summary: 정기 알림 켜기·끄기 (A46)
+      description: 내 모든 기기의 정기 알림을 켜거나 끈다. 계약서 분석 알림은 이 설정과 상관없이 온다. 등록한 기기가 없으면 404다.
+      operationId: set_push_settings_api_v1_push_settings_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSettingsRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushSettingsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
 components:
   schemas:
     AreaRegion:
@@ -4254,6 +4447,75 @@ components:
       required:
       - predictions
       title: PredictResponse
+    PushDeviceDeleteRequest:
+      properties:
+        expo_push_token:
+          type: string
+          maxLength: 200
+          minLength: 20
+          pattern: ^(Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$
+          title: Expo Push Token
+          description: 해제할 Expo 푸시 토큰
+          examples:
+          - ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]
+      type: object
+      required:
+      - expo_push_token
+      title: PushDeviceDeleteRequest
+    PushDeviceRequest:
+      properties:
+        expo_push_token:
+          type: string
+          maxLength: 200
+          minLength: 20
+          pattern: ^(Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$
+          title: Expo Push Token
+          description: 앱이 받은 Expo 푸시 토큰
+          examples:
+          - ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]
+        platform:
+          type: string
+          const: ios
+          title: Platform
+          description: iPhone만 등록할 수 있다
+          examples:
+          - ios
+      type: object
+      required:
+      - expo_push_token
+      - platform
+      title: PushDeviceRequest
+    PushSettingsRequest:
+      properties:
+        hourly_reminder:
+          type: boolean
+          title: Hourly Reminder
+          description: 정기 알림을 받을지
+          examples:
+          - false
+      type: object
+      required:
+      - hourly_reminder
+      title: PushSettingsRequest
+    PushSettingsResponse:
+      properties:
+        registered:
+          type: boolean
+          title: Registered
+          description: 푸시를 받을 iPhone이 등록돼 있는지
+          examples:
+          - true
+        hourly_reminder:
+          type: boolean
+          title: Hourly Reminder
+          description: 정기 알림을 받는지. 등록한 기기가 없으면 false
+          examples:
+          - true
+      type: object
+      required:
+      - registered
+      - hourly_reminder
+      title: PushSettingsResponse
     Radius:
       type: integer
       enum:

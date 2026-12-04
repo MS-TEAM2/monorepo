@@ -17,6 +17,7 @@ from app.diagnoses.service import VerifiedSurvivalModel
 from app.errors import register_error_handlers
 from app.explore.router import router as explore_router
 from app.prediction.router import router as prediction_router
+from app.push.router import router as push_router
 from app.storage import open_temp_file_store
 from app.system.router import router as system_router
 from app.users.router import router as users_router
@@ -76,3 +77,4 @@ app.include_router(diagnoses_router, prefix=API_PREFIX)
 app.include_router(contracts_router, prefix=API_PREFIX)
 app.include_router(data_status_router, prefix=API_PREFIX)
 app.include_router(checklist_router, prefix=API_PREFIX)
+app.include_router(push_router, prefix=API_PREFIX)
