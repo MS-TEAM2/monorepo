@@ -49,11 +49,13 @@ export const CONTRACT_STAGE_LABELS = ["계약서 올리기", "조건 확인", "�
 
 /** 계약서 항목별 더하기 버튼. 원 단위 칸에는 두지 않는다 */
 const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
-  deposit: INC.largeMan,
+  // 상가 보증금은 억 단위가 흔해 큰 금액 버튼에 +1억원을 더 둔다
+  deposit: [...INC.largeMan, { label: "+1억원", amount: 10000 }],
   rent: INC.monthlyMan,
   mgmt: INC.monthlyMan,
   raise: INC.pct,
   restore: INC.largeMan,
+  penalty: INC.monthlyMan,
 };
 
 /** 하단 고정 영역의 주 버튼 (조건 검토하기) */
