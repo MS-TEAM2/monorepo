@@ -10,6 +10,7 @@ import { useAppMode } from "@/hooks/use-app-mode";
 import {
   clearDemo,
   COACH_DEMO_KEY,
+  DEMO_ATTRIBUTE,
   DEMO_EXAMPLE,
   DEMO_HOME,
   DEMO_PLACE_TOKEN,
@@ -60,9 +61,6 @@ function subscribe(onChange: () => void): () => void {
 function snapshotRaw(): string | null {
   return session()?.getItem(COACH_DEMO_KEY) ?? null;
 }
-
-/** 데모가 진행 중인 동안 `<html data-coach-demo>` 를 붙인다. 다른 화면의 안내 창이 끼어들지 않게 한다 */
-const DEMO_ATTRIBUTE = "data-coach-demo";
 
 /**
  * `둘러보기`(예시로 따라 해보기) 진행자. 레이아웃에 한 번 두어 화면을 넘나드는 동안에도 끊기지 않고 이어진다.

@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  blockDuringDemo,
   clearDemo,
   COACH_DEMO_KEY,
+  DEMO_ATTRIBUTE,
   DEMO_HOME,
   DEMO_PLACE_TOKEN,
   DEMO_PREVIEW_PATH,
   demoSteps,
   flowForPage,
+  isDemoRunning,
   parseDemo,
   readDemo,
   reloadsAfter,
@@ -185,5 +188,36 @@ describe("화면이 바뀔 때 이어갈지", () => {
     expect(resolveDemoRoute(steps, 0, "/diagnose")).toBe("abandon");
     expect(resolveDemoRoute(steps, steps.length - 1, "/explore")).toBe("abandon");
     expect(resolveDemoRoute(steps, 999, "/explore")).toBe("abandon");
+  });
+});
+
+describe("둘러보기 중 링크 막기 (SCRUM-356)", () => {
+  const root = (running: boolean) => ({ hasAttribute: (name: string) => running && name === DEMO_ATTRIBUTE });
+  const event = () => {
+    let prevented = false;
+    return {
+      preventDefault: () => {
+        prevented = true;
+      },
+      get prevented() {
+        return prevented;
+      },
+    };
+  };
+
+  it("둘러보기 중이면 기본 동작(링크 이동)을 막는다", () => {
+    const e = event();
+    expect(blockDuringDemo(e, root(true))).toBe(true);
+    expect(e.prevented).toBe(true);
+  });
+
+  it("둘러보기가 아니면 링크가 그대로 동작한다", () => {
+    const e = event();
+    expect(blockDuringDemo(e, root(false))).toBe(false);
+    expect(e.prevented).toBe(false);
+  });
+
+  it("문서가 없으면(정적 렌더링) 진행 중이 아니다", () => {
+    expect(isDemoRunning(null)).toBe(false);
   });
 });

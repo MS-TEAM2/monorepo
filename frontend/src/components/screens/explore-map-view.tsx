@@ -22,7 +22,7 @@ import { motion } from "motion/react";
 import { useAppMode } from "@/hooks/use-app-mode";
 import { StoreInfoDialog } from "@/components/explore/store-info-dialog";
 import { NaverMapLayer, type FlyTo, type MapArea, type MyLocation } from "@/components/screens/naver-map-layer";
-import { MascotSpinner } from "@/components/mascot";
+import { MascotLoader, MascotSpinner } from "@/components/mascot";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORIES, MAP_SCALE, MAP_SIZE } from "@/lib/mock/startup/data";
 import type { Category, Neighborhood, Point, RadiusM, Store as StoreItem } from "@/lib/mock/startup/types";
@@ -1022,6 +1022,16 @@ export function ExploreMapView({
 
   return (
     <div className="relative w-full overflow-hidden bg-map-bg select-none h-[calc(100dvh-7.5rem-var(--safe-bottom))] min-h-[520px] md:h-[calc(100dvh-4rem)] md:min-h-[600px] app:h-full app:min-h-0">
+      {layers.stores && mapData.loading && (
+        // 매장을 받는 동안 지도 화면 전체를 흐리게 덮고 마스코트와 움직이는 점을 보여 준다. 다 받으면 걷혀 매장이 뜬다.
+        // 금방 끝나는 조회에서 깜빡이지 않게 data-loader-delay 로 잠깐 기다렸다 나타난다
+        <div
+          data-loader-delay=""
+          className="absolute inset-0 z-40 flex items-center justify-center bg-white/50 backdrop-blur-sm"
+        >
+          <MascotLoader motion="walk" message="매장을 불러오는 중이에요…" />
+        </div>
+      )}
       {/* 사용법 안내가 `지도를 길게 눌러 보세요`를 짚는 자리. 눈에 보이지 않고 누름을 가로채지 않는다 */}
       <div
         aria-hidden="true"
@@ -1547,8 +1557,8 @@ export function ExploreMapView({
               )}
             </p>
           )}
-          {layers.stores && (mapData.error || mapData.loading || mapData.list?.truncated) && (
-            // 매장 조회 상태: 불러오는 중 · 오류(다시 시도) · 영업 매장이 한도를 넘어 가까운 순으로만 보이는 경우
+          {layers.stores && !mapData.loading && (mapData.error || mapData.list?.truncated) && (
+            // 매장 조회 상태: 오류(다시 시도) · 영업 매장이 한도를 넘어 가까운 순으로만 보이는 경우. 불러오는 중은 화면 전체를 덮는다(아래)
             <p
               role={mapData.error ? "alert" : "status"}
               className={cn(
@@ -1567,11 +1577,6 @@ export function ExploreMapView({
                     다시 시도
                   </button>
                 </>
-              ) : mapData.loading ? (
-                <span className="flex items-center gap-1.5 py-2">
-                  <MascotSpinner motion="lights" />
-                  매장을 불러오는 중이에요…
-                </span>
               ) : (
                 <span className="py-2">
                   영업 {mapData.list?.total.toLocaleString("ko-KR")}곳 중 가까운{" "}

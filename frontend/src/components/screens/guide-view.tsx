@@ -45,6 +45,7 @@ import {
   type ChecklistGroup,
 } from "@/lib/checklist/filter";
 import { ApiError } from "@/lib/api/errors";
+import { blockDuringDemo } from "@/lib/coach-demo";
 import { checklistSync } from "@/lib/checklist/account";
 import { resolveChecklistEntry, type ChecklistRecord } from "@/lib/checklist/progress";
 import { VISIBLE_CHECKLIST, conditionsFromKeys } from "@/lib/checklist/summary";
@@ -718,6 +719,7 @@ function ChecklistRow({
           출처{" "}
           <a
             href={entry.source.url}
+            onClick={blockDuringDemo}
             target="_blank"
             rel="noopener noreferrer"
             className="font-bold text-ink-700 underline underline-offset-2"
@@ -732,7 +734,9 @@ function ChecklistRow({
             {entry.action && (
               <button
                 type="button"
-                onClick={onGo}
+                onClick={(event) => {
+                  if (!blockDuringDemo(event)) onGo();
+                }}
                 className="min-h-11 rounded-xl border border-input bg-card px-3 text-sm font-bold text-primary hover:border-brand-light"
               >
                 {ACTION_LABEL[entry.action]}
@@ -741,6 +745,7 @@ function ChecklistRow({
             {entry.link && (
               <a
                 href={entry.link.url}
+                onClick={blockDuringDemo}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-700 hover:border-brand-light"
