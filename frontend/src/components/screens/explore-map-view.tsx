@@ -100,9 +100,9 @@ const NO_CATEGORIES: Category[] = [];
 const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: true };
 const NO_STORES: PlacedStore[] = [];
 const NO_ACTIVE: ActiveStore[] = [];
-/** 범례 토글 칩. 켜지면 옅은 마커 색 바탕, 꺼지면 색을 뺀다 */
+/** 범례 토글 칩. 켜지면 옅은 마커 색 바탕, 꺼지면 색을 빼고 진한 테두리로 누를 수 있는 버튼임을 보인다 */
 const LEGEND_TOGGLE =
-  "relative inline-flex cursor-pointer items-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "relative inline-flex cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 /** 업종별 표에서 처음에 보여 줄 줄 수 */
 const TABLE_PREVIEW_ROWS = 5;
 
@@ -1013,88 +1013,92 @@ export function ExploreMapView({
   // web: 넓은 화면 웹 — 초기화·매장 목록 버튼과 같은 높이(44px)·글자. 아니면 좁은 화면·앱용 작은 크기
   const storeLegend = (web: boolean) => {
     const chip = web
-      ? "h-9 gap-1.5 pr-3.5 pl-1.5"
+      ? "h-[34px] gap-1.5 pr-3.5 pl-1.5"
       : // 보이는 칩은 작게 두고 누르는 영역만 위아래로 넓힌다
         "gap-1.5 py-1 pr-2.5 pl-1 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']";
+    const off = "border-ink-200 text-ink-500 hover:bg-line/60";
     return (
+      // 칩 두 개와 (둘 다 끈 경우) 안내 문구를 흰 틀 하나에 담는다. 문구는 칩 아래 둘째 줄로 틀을 늘려 넣는다.
+      // 모서리는 한 줄일 때 알약 모양이 되도록 높이의 절반으로 둔다
       <div
         role="group"
         aria-label="지도에 표시할 매장"
         className={cn(
-          "pointer-events-auto flex items-center rounded-full border border-input bg-white/95",
+          "pointer-events-auto flex flex-col border border-input bg-white/95 p-1",
           web
-            ? "h-11 gap-1 p-1 text-sm font-bold shadow-md"
-            : "gap-2 p-1 text-xs font-semibold shadow-sm app:border-border app:text-[11px] app:shadow-float",
+            ? "rounded-[22px] text-sm font-bold shadow-md"
+            : "rounded-[19px] text-xs font-semibold shadow-sm app:border-border app:text-[11px] app:shadow-float",
         )}
       >
-        <button
-          type="button"
-          aria-pressed={storeKinds.active}
-          title={storeKinds.active ? "영업 매장을 지도에서 숨기기" : "영업 매장을 지도에 보이기"}
-          onClick={() => toggleKind("active")}
-          className={cn(
-            LEGEND_TOGGLE,
-            chip,
-            storeKinds.active ? "bg-brand-50 text-foreground" : "text-ink-400 hover:bg-line/60",
-          )}
-        >
-          <span
-            aria-hidden="true"
+        <div className={cn("flex items-center", web ? "gap-1" : "gap-2")}>
+          <button
+            type="button"
+            aria-pressed={storeKinds.active}
+            title={storeKinds.active ? "영업 매장을 지도에서 숨기기" : "영업 매장을 지도에 보이기"}
+            onClick={() => toggleKind("active")}
             className={cn(
-              "flex items-center justify-center rounded-full border-[1.5px] border-white bg-brand text-white transition-opacity",
-              web ? "size-[22px] [&>svg]:size-3" : "size-[18px] [&>svg]:size-2.5",
-              !storeKinds.active && "opacity-40 grayscale",
+              LEGEND_TOGGLE,
+              chip,
+              storeKinds.active ? "border-transparent bg-brand-50 text-foreground" : off,
             )}
-            dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
-          />
-          영업
-        </button>
-        <button
-          type="button"
-          aria-pressed={storeKinds.closed_1y}
-          title={storeKinds.closed_1y ? "1년 내 폐업 자리를 지도에서 숨기기" : "1년 내 폐업 자리를 지도에 보이기"}
-          onClick={() => toggleKind("closed_1y")}
-          className={cn(
-            LEGEND_TOGGLE,
-            chip,
-            storeKinds.closed_1y ? "bg-map-closed-light/50 text-foreground" : "text-ink-400 hover:bg-line/60",
-          )}
-        >
-          <span
-            aria-hidden="true"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex items-center justify-center rounded-full border-[1.5px] border-white bg-brand text-white transition-opacity",
+                web ? "size-[22px] [&>svg]:size-3" : "size-[18px] [&>svg]:size-2.5",
+                !storeKinds.active && "opacity-40 grayscale",
+              )}
+              dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
+            />
+            영업
+          </button>
+          <button
+            type="button"
+            aria-pressed={storeKinds.closed_1y}
+            title={storeKinds.closed_1y ? "1년 내 폐업 자리를 지도에서 숨기기" : "1년 내 폐업 자리를 지도에 보이기"}
+            onClick={() => toggleKind("closed_1y")}
             className={cn(
-              "flex items-center justify-center border border-white bg-map-closed-stroke text-white transition-opacity",
-              web ? "size-5 rounded-[7px] [&>svg]:size-3" : "size-4 rounded-[6px] [&>svg]:size-2.5",
-              !storeKinds.closed_1y && "opacity-40",
+              LEGEND_TOGGLE,
+              chip,
+              storeKinds.closed_1y ? "border-transparent bg-map-closed-light/50 text-foreground" : off,
             )}
-            dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
-          />
-          1년 내 폐업
-        </button>
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex items-center justify-center border border-white bg-map-closed-stroke text-white transition-opacity",
+                web ? "size-5 rounded-[7px] [&>svg]:size-3" : "size-4 rounded-[6px] [&>svg]:size-2.5",
+                !storeKinds.closed_1y && "opacity-40",
+              )}
+              dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
+            />
+            1년 내 폐업
+          </button>
+        </div>
+        {noKindsNote(web)}
       </div>
     );
   };
-  /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 곁에 한 줄 알린다. 상자 없이 아이콘과 글씨만 둔다(지도 위에서 읽히게 흰 테두리 그림자) */
-  // 아이콘은 범례 왼쪽 안쪽에, 글씨 끝은 범례 `1년 내 폐업`의 끝 글자와 같은 세로줄에 둔다
-  // (오른쪽 여백 = 범례 테두리 1px + 안쪽 여백 4px + 칩 오른쪽 여백). 폭은 범례가 정한다(w-0 min-w-full)
+  /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 틀 안 둘째 줄에 알린다 */
+  // 아이콘은 `영업` 아이콘과, 글씨 끝은 `1년 내 폐업`의 끝 글자와 같은 세로줄에 둔다
+  // (왼쪽 = 칩 테두리 1px + 칩 왼쪽 여백, 오른쪽 = 칩 오른쪽 여백 + 칩 테두리 1px). 폭은 칩 줄이 정한다(w-0 min-w-full)
   const noKindsNote = (web: boolean) => (
-    <div
-      aria-live="polite"
-      className={cn("flex w-0 min-w-full self-stretch", web ? "pr-[19px] pl-2.5" : "pr-[15px] pl-1.5")}
-    >
+    <div aria-live="polite" className="w-0 min-w-full">
       {noStoreKindShown(storeKinds) && (
         <p
           className={cn(
-            "flex w-full items-center justify-between gap-1 font-semibold whitespace-nowrap text-ink-700 [text-shadow:0_0_3px_white,0_0_3px_white]",
-            web ? "text-[13px]" : "text-[11px]",
+            "flex items-center justify-between gap-1 font-semibold whitespace-nowrap text-ink-700",
+            web ? "pt-1.5 pr-[15px] pb-1 pl-[7px] text-[13px]" : "pt-1 pr-[11px] pb-0.5 pl-[5px] text-[11px]",
           )}
         >
-          <Info className={cn("shrink-0 fill-ink-700 text-white", web ? "size-4" : "size-3.5")} aria-hidden="true" />
+          <Info className={cn("shrink-0 fill-ink-700 text-white", web ? "size-4" : "size-3")} aria-hidden="true" />
           표시할 매장 상태를 켜주세요
         </p>
       )}
     </div>
   );
+
   // 넓은 화면 웹의 길게 누르기 안내. 위쪽 버튼 줄(초기화·매장 목록·범례)과 같은 높이·모양으로, 보이는 지도(사이드 패널 오른쪽)의 가운데에 둔다.
   // 지도 폭 전체인 줄을 패널 폭의 절반(clamp(340px,28%,400px) / 2)만큼 오른쪽으로 옮기고, 패널을 접으면 되돌린다.
   // translate 의 %는 이 줄(=지도) 폭 기준이라 패널 폭 식과 같아진다. 움직임은 패널과 똑같이 둔다.
@@ -1579,10 +1583,7 @@ export function ExploreMapView({
           )}
         >
           {/* 범례는 위쪽 버튼 줄(초기화·매장 목록)에 맞춘다 */}
-          <div className="absolute top-3 left-full ml-3 flex w-max flex-col items-start gap-2">
-            {storeLegend(true)}
-            {noKindsNote(true)}
-          </div>
+          <div className="absolute top-3 left-full ml-3 flex w-max flex-col items-start gap-2">{storeLegend(true)}</div>
         </div>
       )}
       {layers.stores && (
@@ -1706,10 +1707,7 @@ export function ExploreMapView({
           <div className="grid w-full grid-cols-[1fr_auto_1fr] items-end gap-2">
             {layers.stores && (
               // 좁은 화면·앱: 아래 가운데(GPS 버튼과 같은 줄). 넓은 화면 웹은 지도 왼쪽 위에 따로 둔다
-              <div className="col-start-2 flex flex-col items-center gap-1.5 side:hidden">
-                {noKindsNote(false)}
-                {storeLegend(false)}
-              </div>
+              <div className="col-start-2 flex flex-col items-center gap-1.5 side:hidden">{storeLegend(false)}</div>
             )}
             {onLocate && (
               <button
