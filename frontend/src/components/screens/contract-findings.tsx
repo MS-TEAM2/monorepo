@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 
 /** 중요도는 글자와 아이콘으로 알리고 색은 보조로만 쓴다 */
 const SEVERITY_STYLES: Record<FindingSeverity, { icon: LucideIcon; card: string; badge: string }> = {
-  high: { icon: TriangleAlert, card: "border-destructive-line", badge: "bg-destructive-soft text-destructive-700" },
+  high: { icon: TriangleAlert, card: "border-destructive-line", badge: "bg-destructive-700 text-destructive-soft" },
   medium: { icon: CircleAlert, card: "border-warning-line", badge: "bg-warning-soft text-warning-700" },
   low: { icon: Info, card: "border-border", badge: "bg-secondary text-ink-600" },
 };
