@@ -177,9 +177,15 @@ export function CoachDemo() {
     const { flow } = state;
     restore(state);
     // 동의 체크·고른 단계처럼 화면 안에만 있는 상태가 남으므로 화면을 새로 불러온다
-    if (reloadsAfter(flow)) {
+    if (reloadsAfter(flow, kind)) {
       window.location.reload();
       return;
+    }
+    if (flow === "contract") {
+      // 예시로 본 계약서를 지우고 올리기 단계로 돌아간다. 업로드 칸이 새로 그려져 동의 체크도 비어 있다
+      // 길게 스크롤되는 움직임도 화면을 바쁘게 하므로 맨 위로 바로 옮긴다
+      startup.startNewContract();
+      window.scrollTo({ top: 0 });
     }
     const home = DEMO_HOME[flow];
     if (kind === "finish" && flow !== "explore-short") {

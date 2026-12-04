@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronLeft, ClipboardCheck, Landmark, LockKeyhole } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ClipboardCheck, Eye, Landmark, LockKeyhole } from "lucide-react";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
@@ -9,7 +9,6 @@ import { MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { ChangeRow, ContractNotices, TermDiffTable } from "@/components/screens/contract-comparison";
 import { ContractFindingList, FindingsDisclaimer } from "@/components/screens/contract-findings";
-import { ContractManualEntry } from "@/components/screens/contract-manual-entry";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { ContractRecordList } from "@/components/screens/contract-record-list";
@@ -105,15 +104,8 @@ export function ContractView({
   const guest = useSessionStatus() !== "logged_in";
 
   const [uploadLinkId, setUploadLinkId] = useState<string | null>(null);
-  /** 계약서 없이 직접 입력하는 중이면 연결할 진단(없으면 null). 올리기 화면 대신 입력 폼을 보인다 */
-  const [manual, setManual] = useState<{ diagnosisId: string | null } | null>(null);
   /** 계약서가 접수될 때마다 올려 기록 목록을 다시 불러온다 */
   const [acceptedCount, setAcceptedCount] = useState(0);
-  const uploadRef = useRef<HTMLElement>(null);
-  const goUpload = () => {
-    uploadRef.current?.focus({ preventScroll: true });
-    uploadRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
   // 진단 결과에서 이어서 오면 올리기부터 시작한다. 같은 진단의 계약을 보던 중이면 그 단계를 둔다.
   // 주소가 바뀔 때만 판단한다. 검토 중에 연결 정보가 바뀌어도 올리기로 되돌리지 않는다
@@ -127,24 +119,23 @@ export function ContractView({
   const stageIndex = Math.max(0, STAGES.indexOf(contractStage));
   // 전후 비교는 진단에 연결한 계약만 보여 준다. 분석기록에서 다시 연 결과는 연결을 알 수 없다 (SCRUM-224)
   const linked = Boolean(contractDraft?.diagnosisId);
-  const title =
-    contractStage === "result" && !linked
-      ? "확인한 계약이에요"
-      : contractStage === "upload" && manual
-        ? "계약 조건을 입력해 주세요"
-        : STAGE_TITLES[contractStage];
+  const title = contractStage === "result" && !linked ? "확인한 계약이에요" : STAGE_TITLES[contractStage];
 
   const goStage = (stage: ContractStage) => {
     setContractStage(stage);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // 이 화면의 조건·특약·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다
+  // 이 화면의 조건·특약·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다.
+  // 결과 미리보기: 진단의 결과 미리보기처럼 조건을 고치지 않고 예시 계약서의 반영 결과를 바로 보여 준다 (SCRUM-372)
   const showExample = (draft: ContractDraft) => {
-    setContractFields(createContractFields());
+    const fields = createContractFields();
+    setContractFields(fields);
     setContractDraft(draft);
-    goStage("review");
+    setAppliedContract(appliedFromFields(fields));
+    goStage("result");
   };
+  const previewResult = () => showExample({ files: [], diagnosisId: uploadLinkId, contractId: null });
 
   const diagnosis = useContractDiagnosis(
     contractStage === "upload" || guest ? null : (contractDraft?.diagnosisId ?? null),
@@ -200,32 +191,57 @@ export function ContractView({
       <PageIntro
         eyebrow="계약서 검토"
         title={title}
-        description={
-          contractStage !== "upload"
-            ? headline
-            : manual
-              ? "계약서 없이 알고 있는 조건을 직접 입력해요."
-              : "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요."
-        }
+        description={contractStage !== "upload" ? headline : "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요."}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
-          // 진단에서 이어 오거나 계약에 진단이 연결됐을 때만 진단 결과로 돌아갈 수 있다
-          reportId !== null ? (
-            <button
-              type="button"
-              onClick={() => onGoReport(reportId)}
-              data-coach="contract-report"
-              className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
-            >
-              진단 결과
-            </button>
+          contractStage === "upload" || reportId !== null ? (
+            <div className="flex shrink-0 items-center gap-2">
+              {/* 올리기 단계에서는 진단 입력과 같은 자리·모양으로 예시 결과를 바로 볼 수 있다 (SCRUM-372) */}
+              {contractStage === "upload" && (
+                <button
+                  type="button"
+                  onClick={previewResult}
+                  data-coach="contract-preview"
+                  className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-brand-200 bg-primary-soft px-2.5 text-sm font-bold text-primary transition-colors hover:bg-brand-100 sm:px-3"
+                >
+                  {/* 375px 폭에서 제목이 밀리지 않게 휴대폰 폭에서는 아이콘을 뺀다 */}
+                  <Eye className="hidden size-4 sm:block" aria-hidden="true" />
+                  결과 미리보기
+                </button>
+              )}
+              {/* 진단에서 이어 오거나 계약에 진단이 연결됐을 때만 진단 결과로 돌아갈 수 있다 */}
+              {reportId !== null && (
+                <button
+                  type="button"
+                  onClick={() => onGoReport(reportId)}
+                  data-coach="contract-report"
+                  className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+                >
+                  진단 결과
+                </button>
+              )}
+            </div>
           ) : undefined
         }
       />
 
       <StepProgress labels={CONTRACT_STAGE_LABELS} step={stageIndex} />
 
-      {contractStage !== "upload" && (
+      {contractStage === "result" && (
+        // 진단의 결과 미리보기와 같은 안내. 조건을 고치지 않고 예시 계약서의 결과를 바로 보여 준다 (SCRUM-372)
+        <div
+          role="note"
+          className="flex items-start gap-2 rounded-2xl border border-brand-200 bg-primary-soft px-4 py-3 text-sm text-foreground"
+        >
+          <Eye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span>
+            <b>미리보기 · 예시 결과예요.</b> 계약서를 올리면 내 계약 조건으로 이런 결과를 받아요.
+            {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."}
+            {guest && " 로그인하면 내 계약서를 올려 검토할 수 있어요."}
+          </span>
+        </div>
+      )}
+      {contractStage === "review" && (
         <SampleDataNotice>
           올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
           {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
@@ -233,21 +249,9 @@ export function ContractView({
         </SampleDataNotice>
       )}
 
-      {contractStage === "upload" && manual && (
-        <section
-          key="manual"
-          aria-label="계약서 직접 입력"
-          className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
-        >
-          <ContractManualEntry diagnosisId={manual.diagnosisId} onBack={() => setManual(null)} />
-        </section>
-      )}
-
-      {contractStage === "upload" && !manual && (
+      {contractStage === "upload" && (
         <section
           key="upload"
-          ref={uploadRef}
-          tabIndex={-1}
           aria-label="계약서 올리기"
           className="scroll-mt-20 space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300"
         >
@@ -260,18 +264,13 @@ export function ContractView({
               setAcceptedCount((count) => count + 1);
             }}
             onLinkChange={setUploadLinkId}
-            onManualEntry={(id) => {
-              setManual({ diagnosisId: id });
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
           />
         </section>
       )}
 
       {/* 올리기가 이 화면의 주 행동이라 먼저 두고, 지난 기록은 그 아래에 둔다 */}
-      {!manual &&
-        showsContractRecords(contractStage, search) &&
-        (guest ? <GuestContractRecords /> : <ContractRecordList key={acceptedCount} onUploadNew={goUpload} />)}
+      {showsContractRecords(contractStage, search) &&
+        (guest ? <GuestContractRecords /> : <ContractRecordList key={acceptedCount} />)}
 
       {contractStage === "review" && (
         <>
@@ -436,13 +435,14 @@ export function ContractView({
             </div>
           </section>
 
+          {/* 미리보기라 조건을 고치러 가지 않는다. 진단 미리보기처럼 올리기로 돌아간다 (SCRUM-372) */}
           <button
             type="button"
-            onClick={() => goStage("review")}
+            onClick={() => goStage("upload")}
             className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl border border-input bg-card font-bold text-ink-600"
           >
             <ChevronLeft className="size-5" aria-hidden="true" />
-            조건 다시 고치기
+            계약서 올리기로 돌아가기
           </button>
         </div>
       )}

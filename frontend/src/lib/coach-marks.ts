@@ -27,8 +27,6 @@ export type CoachStep = {
   waitMs?: number;
   /** 이 단계의 주 버튼 글자. 기본은 `다음`(마지막은 `시작하기`) */
   cta?: string;
-  /** advance:"click" 단계에서 누를 버튼의 이름. 안내 카드에 `‘이름’ 누르기`로 적어 어떤 버튼인지 알려 준다 */
-  tap?: string;
 };
 
 export type CoachGuide = {
@@ -59,8 +57,8 @@ export const COACH_GUIDES: Record<CoachPage, CoachGuide> = {
     title: "계약서 검토, 이렇게 써요",
     lines: [
       "임대차 계약서를 찍거나 파일로 올려요",
-      "보증금·월세·특약 같은 조건을 정리해 드려요",
-      "내 진단 손익에 반영한 결과까지 확인해요",
+      "보증금·월세·특약을 정리하고 내 진단 손익에 반영해요",
+      "계약서가 없으면 결과 미리보기로 예시 결과를 먼저 봐요",
     ],
   },
   guide: {

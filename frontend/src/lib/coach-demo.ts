@@ -58,9 +58,15 @@ export function usesChecklist(flow: DemoFlowId): boolean {
   return flow === "guide";
 }
 
-/** 끝난 뒤 화면을 새로 불러와 화면 안에만 있는 상태(동의 체크·고른 단계 등)를 비워야 하는 데모 */
-export function reloadsAfter(flow: DemoFlowId): boolean {
-  return flow === "contract" || flow === "guide";
+/**
+ * 끝난 뒤 화면을 새로 불러와 화면 안에만 있는 상태(동의 체크·고른 단계 등)를 비워야 하는 데모.
+ * 계약서는 마치는 곳이 반영 결과라 업로드 칸(동의 체크)이 화면에 없다. 상태만 처음으로 돌리면 업로드 칸이 새로 그려지므로
+ * 마칠 때는 새로 불러오지 않는다. 새로 불러오면 결과 → 로딩 → 올리기로 화면이 두 번 뜨고,
+ * 로그인 확인 전이라 로그인 버튼이 잠깐 보인다 (SCRUM-372). 중간에 그만두면 동의 체크가 남을 수 있어 새로 불러온다
+ */
+export function reloadsAfter(flow: DemoFlowId, kind: "finish" | "skip"): boolean {
+  if (flow === "contract") return kind === "skip";
+  return flow === "guide";
 }
 
 /* ───────────── 단계 ───────────── */
@@ -108,18 +114,17 @@ function exploreMapSteps(variant: CoachVariant): DemoStep[] {
       id: "analyze",
       path: "/explore",
       target: "explore-analyze",
-      title: "분석하기를 눌러 보세요",
-      body: "골라 둔 조건으로 이 상권을 분석해요. 아래 버튼을 직접 눌러 보세요.",
+      title: "이제 분석해 볼까요?",
+      body: "골라 둔 조건으로 이 상권을 분석해요. 아래 표시된 버튼을 직접 눌러 보세요.",
       placement: "top",
       advance: "click",
-      tap: "분석하기",
     },
     {
       id: "summary",
       path: "/explore",
       target: "explore-summary",
       title: "상권 요약이 나왔어요",
-      body: "고른 기준의 매장 수와 개업·폐업을 먼저 보여 줘요. 아래에서 다른 기준(반경 매장 수·행정동 상권 지표)도 펼쳐 볼 수 있어요.",
+      body: "고른 기준(반경 또는 행정동)의 매장 수와 개업·폐업을 보여 줘요. 행정동 기준이면 유동인구·추정매출 같은 상권 지표도 함께 볼 수 있어요.",
       placement: "auto",
       waitMs: 4000,
     },
@@ -135,7 +140,6 @@ const EXPLORE_DIAGNOSE_STEPS: DemoStep[] = [
     body: "마음에 든 자리는 바로 진단으로 이어갈 수 있어요. 눌러서 이어가 보세요.",
     placement: "top",
     advance: "click",
-    tap: "이 자리 진단하기",
   },
   {
     id: "diagnose-main",
@@ -154,7 +158,6 @@ const EXPLORE_DIAGNOSE_STEPS: DemoStep[] = [
     body: "입력하기 전에 어떤 결과를 받는지 예시로 볼 수 있어요. 눌러 보세요.",
     placement: "bottom",
     advance: "click",
-    tap: "결과 미리보기",
   },
   ...REPORT_STEPS,
   {
@@ -203,7 +206,6 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "필수 칸이 비어 있으면 넘어가지 않아요. 눌러서 월 비용으로 가 보세요.",
     placement: "top",
     advance: "click",
-    tap: "다음",
   },
   {
     id: "rent",
@@ -222,7 +224,6 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "눌러서 운영 비용으로 넘어가 보세요.",
     placement: "top",
     advance: "click",
-    tap: "다음",
   },
   {
     id: "labor",
@@ -241,7 +242,6 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "눌러서 초기 비용 단계로 가 보세요.",
     placement: "top",
     advance: "click",
-    tap: "다음",
   },
   {
     id: "run",
@@ -260,7 +260,6 @@ const DIAGNOSE_FLOW: DemoStep[] = [
     body: "진단하면 받게 될 결과를 예시로 볼 수 있어요. 눌러 보세요.",
     placement: "bottom",
     advance: "click",
-    tap: "결과 미리보기",
   },
   ...REPORT_STEPS,
   {
@@ -284,6 +283,16 @@ const CONTRACT_FLOW: DemoStep[] = [
     waitMs: 4000,
   },
   {
+    // 누르면 결과로 바로 넘어가 뒤의 조건 확인 단계를 보여 줄 수 없으므로, 누르게 하지 않고 자리만 알려 준다 (SCRUM-372)
+    id: "preview",
+    path: "/contract",
+    target: "contract-preview",
+    title: "결과를 먼저 볼 수도 있어요",
+    body: "계약서가 없어도 ‘결과 미리보기’를 누르면 계약서 조건을 손익에 반영한 예시 결과를 바로 볼 수 있어요.",
+    placement: "bottom",
+    waitMs: 4000,
+  },
+  {
     id: "consent",
     path: "/contract",
     target: "contract-consent",
@@ -291,7 +300,6 @@ const CONTRACT_FLOW: DemoStep[] = [
     body: "올린 원본은 분석이 끝나면 지워져요. 필수 항목에 동의해야 계약서를 찍거나 골라 올릴 수 있어요.",
     placement: "auto",
     advance: "click",
-    tap: "모두 동의하기",
   },
   {
     id: "submit",
@@ -319,7 +327,6 @@ const CONTRACT_FLOW: DemoStep[] = [
     body: "조건이 맞다면 눌러서 결과를 확인해요.",
     placement: "top",
     advance: "click",
-    tap: "확인한 조건 반영하기",
   },
   {
     id: "result",
@@ -366,7 +373,6 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "골랐다면 눌러서 조건 고르기로 가 보세요.",
     placement: "top",
     advance: "click",
-    tap: "다음",
   },
   {
     id: "choice-conditions",
@@ -385,7 +391,6 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "눌러서 체크리스트를 열어 보세요.",
     placement: "top",
     advance: "click",
-    tap: "체크리스트 보기",
   },
   {
     id: "progress",
@@ -404,7 +409,6 @@ const GUIDE_FLOW: DemoStep[] = [
     body: "항목을 눌러 체크해 보세요. 체크한 기록은 이 기기에 남아서 다음에 이어서 볼 수 있어요.",
     placement: "auto",
     advance: "click",
-    tap: "첫 번째 항목",
   },
   {
     id: "done",

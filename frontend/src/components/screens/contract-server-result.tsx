@@ -3,8 +3,9 @@
 import { Unlink } from "lucide-react";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { Celebration } from "@/components/feedback/celebration";
 import { alertAt, notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
@@ -57,6 +58,7 @@ import { ANALYSIS_DELETED_FRAME, isUnanalyzed, type ContractDeleted } from "@/li
 import { applyFailure, linkFailure, type FailureMessage } from "@/lib/contract-failure";
 import { usesSampleCostsForLiveDiagnosis } from "@/lib/contract-link";
 import type { PollState } from "@/lib/contract-progress";
+import { clearContractCelebration, hasContractCelebration } from "@/lib/contract-celebration";
 import { diagnosisHeadline } from "@/lib/contract-terms";
 import { contractReviewHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -214,6 +216,15 @@ export function ContractResultContent({
   const [failure, setFailure] = useState<FailureMessage | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [calculated, setCalculated] = useState(false);
+  /**
+   * 계약서 검토를 끝냈다는 축하(체크리스트 완료와 같은 화면). 조건 확인(S07)에서 처음 저장하고 넘어왔을 때 한 번만 띄운다.
+   * 진단 연결 여부와 상관없이 모두가 거치는 마지막 단계라서다 (SCRUM-372)
+   */
+  const [celebrating, setCelebrating] = useState(() => hasContractCelebration(detail.id));
+  const closeCelebration = useCallback(() => setCelebrating(false), []);
+  useEffect(() => {
+    if (celebrating) clearContractCelebration();
+  }, [celebrating]);
   const [diagnosisId, setDiagnosisId] = useState(detail.diagnosis_id);
   const [unlinkedReason, setUnlinkedReason] = useState<UnlinkedReason>("never");
   /** 연결이 바뀌어 지난 비교를 지웠다. 다시 계산해야 한다 */
@@ -494,6 +505,16 @@ export function ContractResultContent({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <Celebration
+        open={celebrating}
+        title="계약서 검토를 마쳤어요!"
+        description={
+          diagnosisId === null
+            ? "계약 조건을 정리했어요. 아래에서 꼭 확인할 특약을 살펴보세요."
+            : "계약 조건을 정리했어요. 꼭 확인할 특약을 살펴보고, 종료 조건을 넣으면 손익 전후도 비교해 드려요."
+        }
+        onClose={closeCelebration}
+      />
     </ContractFrame>
   );
 }

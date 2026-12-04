@@ -261,7 +261,6 @@ describe("기록 목록 화면", () => {
         sample,
         loadMore: vi.fn(),
         retry: vi.fn(),
-        onUploadNew: vi.fn(),
       }),
     ).replaceAll("<!-- -->", "");
 
@@ -283,7 +282,8 @@ describe("기록 목록 화면", () => {
     expect(html).toContain('href="/contract/review?id=ct_2"');
     expect(html).toContain("분석 실패");
     expect(html).toContain("진단 연결 없음");
-    expect(html).toContain("새로 올리기");
+    // 올리기는 바로 위 업로드 칸에서 한다. 기록 목록에는 새로 올리기 버튼을 두지 않는다 (SCRUM-372)
+    expect(html).not.toContain("새로 올리기");
     expect(html).not.toContain("더 보기");
     expect(html).not.toContain("예시 데이터");
   });
@@ -299,7 +299,6 @@ describe("기록 목록 화면", () => {
     const html = render({ failure: contractListFailure(apiError(503)) });
 
     expect(html).toContain("다시 불러오기");
-    expect(html).toContain("새로 올리기");
     expect(html).not.toContain("아직 검토한 계약서가 없어요");
   });
 

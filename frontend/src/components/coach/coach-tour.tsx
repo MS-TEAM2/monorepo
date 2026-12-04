@@ -443,13 +443,8 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
           >
             그만 보기
           </button>
-          {interactive ? (
-            // 직접 눌러 보는 단계: 다음 버튼 대신 눌러 보라고 알린다
-            <p className="ml-auto inline-flex min-w-0 items-center gap-1.5 rounded-full bg-primary-soft py-1.5 pr-3 pl-2.5 text-sm font-extrabold text-primary">
-              <Pointer className="size-4 shrink-0 motion-safe:animate-bounce" aria-hidden="true" />
-              <span className="truncate">{step.tap ? `‘${step.tap}’ 누르기` : "표시된 버튼 누르기"}</span>
-            </p>
-          ) : (
+          {/* 직접 눌러 보는 단계에는 다음 버튼을 두지 않는다. 누를 것은 손가락이 가리키는 실제 버튼 하나뿐이다 (SCRUM-372) */}
+          {!interactive && (
             <div className="ml-auto flex items-center gap-2">
               <button
                 ref={nextRef}

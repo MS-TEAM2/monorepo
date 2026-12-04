@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -30,10 +30,10 @@ const STATUS_TONES: Record<ContractListItem["status"], string> = {
 };
 
 /** S06 진단 없이 들어왔을 때 올리기 위에 두는 내 계약서 검토 기록 (A32) */
-export function ContractRecordList({ onUploadNew }: { onUploadNew: () => void }) {
+export function ContractRecordList() {
   const records = useContractRecords();
   const [now] = useState(() => new Date());
-  return <ContractRecordListView {...records} now={now} sample={isMockMode()} onUploadNew={onUploadNew} />;
+  return <ContractRecordListView {...records} now={now} sample={isMockMode()} />;
 }
 
 export function ContractRecordListView({
@@ -45,13 +45,11 @@ export function ContractRecordListView({
   sample,
   loadMore,
   retry,
-  onUploadNew,
 }: ContractListState & {
   now: Date;
   sample: boolean;
   loadMore: () => void;
   retry: () => void;
-  onUploadNew: () => void;
 }) {
   return (
     <section aria-labelledby="contract-records" className="space-y-3 rounded-3xl border bg-card p-5 shadow-sm">
@@ -62,14 +60,6 @@ export function ContractRecordListView({
         {sample && <SampleDataBadge />}
       </div>
       <p className="text-xs text-ink-500">최근순이에요. 올린 날부터 30일 동안 보관해요.</p>
-      <button
-        type="button"
-        onClick={onUploadNew}
-        className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-brand-light bg-primary-soft font-extrabold text-primary"
-      >
-        <Plus className="size-4" aria-hidden="true" />
-        새로 올리기
-      </button>
 
       {items.length > 0 && (
         <ul className="space-y-2">

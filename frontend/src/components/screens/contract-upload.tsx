@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, FileText, PencilLine, ScanLine, Upload, X } from "lucide-react";
+import { Camera, ChevronRight, FileText, ScanLine, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -62,7 +62,6 @@ export function ContractUpload({
   onShowExample,
   onAccepted,
   onLinkChange,
-  onManualEntry,
 }: {
   /** 진단 결과에서 왔으면 `?diagnosis=` 값. 없으면 연결 없이 올린다 */
   diagnosisId: string | null;
@@ -72,14 +71,13 @@ export function ContractUpload({
   onAccepted?: (draft: ContractDraft) => void;
   /** 연결하려는 진단이 바뀔 때. 진단을 찾을 수 없거나 연결을 해제하면 null */
   onLinkChange?: (diagnosisId: string | null) => void;
-  /** `계약서 없이 직접 입력하기`. 연결할 수 있는 진단 ID 를 넘긴다. 없으면 이 버튼을 보이지 않는다 */
-  onManualEntry?: (diagnosisId: string | null) => void;
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const accepted = acceptedId !== null;
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -154,19 +152,6 @@ export function ContractUpload({
   };
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
-
-  /** 직접 입력도 계약을 만드는 일이라 로그인이 필요하다. 연결할 진단을 확인하기 전에는 넘어가지 않는다 */
-  const startManual = () => {
-    if (promptLogin()) return;
-    if (link === "loading")
-      return notify.info("연결할 진단을 불러오는 중이에요", { description: "잠시 후 다시 눌러 주세요." });
-    if (link === "error") {
-      return notify.error("연결할 진단을 확인해 주세요", {
-        description: "위에서 다시 불러오거나 연결 없이 입력해 주세요.",
-      });
-    }
-    onManualEntry?.(linkableId);
-  };
 
   const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
@@ -250,7 +235,7 @@ export function ContractUpload({
     <div className="space-y-5">
       {guest && (
         <GuestPreviewNote title="로그인하면 내 계약서를 올려 검토할 수 있어요" feature={UPLOAD_FEATURE}>
-          지금은 아래 ‘예시 계약서로 둘러보기’로 조건 확인과 반영 결과를 미리 볼 수 있어요.
+          지금은 위의 ‘결과 미리보기’로 계약서 반영 결과를 미리 볼 수 있어요.
         </GuestPreviewNote>
       )}
 
@@ -280,34 +265,12 @@ export function ContractUpload({
         </ol>
       </div>
 
-      {/* 계약서가 없는 사람도 스크롤 없이 바로 보이게 동의 위에 둔다 (SCRUM-352). 동의와 촬영·선택 사이 순서는 그대로다 */}
-      <div className="space-y-1">
-        {onManualEntry && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={startManual}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <PencilLine className="size-4" aria-hidden="true" />
-            계약서 없이 직접 입력하기
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={showExample}
-          className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
-        >
-          계약서가 없어요 · 예시 계약서로 둘러보기
-        </button>
-      </div>
-
       {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
       <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
         <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
       </div>
 
+      {/* 접수하면 다음 할 일은 `분석 상태 확인하기` 하나다. 찍기·고르기는 테두리 버튼으로 낮춰 채운 버튼이 하나만 보이게 한다 (SCRUM-372) */}
       <div ref={pickerRef} className="space-y-2 rounded-2xl">
         <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
           {canScan ? (
@@ -317,8 +280,12 @@ export function ContractUpload({
               disabled={busy || scanning}
               aria-disabled={!allConsented || guest || undefined}
               className={cn(
-                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                allConsented && !guest ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
+                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                accepted
+                  ? "border border-input bg-card text-foreground hover:border-brand-light"
+                  : allConsented && !guest
+                    ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                    : "bg-primary/55 text-primary-foreground",
               )}
             >
               {scanning ? <MascotSpinner className="size-6" /> : <ScanLine className="size-6" aria-hidden="true" />}
@@ -331,7 +298,7 @@ export function ContractUpload({
             </button>
           ) : showCamera ? (
             <FilePicker
-              primary
+              primary={!accepted}
               icon={<Camera className="size-6" aria-hidden="true" />}
               label="카메라로 찍기"
               hint="종이 계약서"
@@ -344,7 +311,7 @@ export function ContractUpload({
             />
           ) : null}
           <FilePicker
-            primary={!showCamera}
+            primary={!showCamera && !accepted}
             compact={!showCamera}
             icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
             label="파일 고르기"
@@ -406,15 +373,20 @@ export function ContractUpload({
       {failure?.kind === "processing" && <ProcessingContractNotice />}
       {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
       {acceptedId && (
-        <div role="status" className="space-y-2 rounded-2xl border border-success-line bg-success-soft p-4">
+        <div
+          role="status"
+          className="space-y-3 rounded-2xl border border-success-line bg-success-soft p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+        >
           <p className="text-sm font-semibold text-success-700">
             계약서를 접수했어요. 분석이 끝나면 조건을 확인할 수 있어요.
           </p>
+          {/* 접수 뒤의 다음 단계라 이 화면에서 가장 강한(채운 주황) 버튼으로 둔다 */}
           <Link
             href={contractReviewHref(acceptedId)}
-            className="flex min-h-11 items-center justify-center rounded-xl border border-input bg-card text-sm font-bold text-ink-700"
+            className="flex min-h-12 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-colors hover:bg-primary-hover"
           >
             분석 상태 확인하기
+            <ChevronRight className="size-5" aria-hidden="true" />
           </Link>
         </div>
       )}

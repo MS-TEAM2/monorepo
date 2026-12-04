@@ -57,10 +57,12 @@ describe("화면별 데모 고르기", () => {
     expect(usesChecklist("guide")).toBe(true);
     expect(usesChecklist("contract")).toBe(false);
     // 동의 체크·고른 단계가 화면 안에 남는 데모는 끝나면 화면을 새로 불러온다
-    expect(reloadsAfter("contract")).toBe(true);
-    expect(reloadsAfter("guide")).toBe(true);
-    expect(reloadsAfter("explore")).toBe(false);
-    expect(reloadsAfter("diagnose")).toBe(false);
+    // 계약서는 마칠 때 새로 불러오지 않는다. 화면이 두 번 뜨고 로그인 버튼이 잠깐 보이기 때문이다 (SCRUM-372)
+    expect(reloadsAfter("contract", "finish")).toBe(false);
+    expect(reloadsAfter("contract", "skip")).toBe(true);
+    expect(reloadsAfter("guide", "finish")).toBe(true);
+    expect(reloadsAfter("explore", "finish")).toBe(false);
+    expect(reloadsAfter("diagnose", "skip")).toBe(false);
   });
 });
 
@@ -103,13 +105,12 @@ describe("데모 단계", () => {
     }
   });
 
-  it("직접 누르는 단계는 누를 버튼의 이름을 알려 준다", () => {
-    for (const flow of FLOWS) {
-      for (const step of demoSteps(flow, "app")) {
-        if (step.advance === "click") expect(step.tap, `${flow}:${step.id}`).toBeTruthy();
-        else expect(step.tap).toBeUndefined();
-      }
-    }
+  it("계약서 흐름은 올리기 전에 결과 미리보기 자리를 알려 주되 누르게 하지는 않는다 (SCRUM-372)", () => {
+    const steps = demoSteps("contract", "app");
+    const preview = steps.find((step) => step.target === "contract-preview");
+    expect(preview?.advance).toBeUndefined();
+    const ids = steps.map((step) => step.id);
+    expect(ids.indexOf("preview")).toBeLessThan(ids.indexOf("consent"));
   });
 
   it("실제 올리기·진단하기·저장 같은 API 동작은 누르게 하지 않는다", () => {
