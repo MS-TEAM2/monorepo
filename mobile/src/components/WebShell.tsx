@@ -13,6 +13,7 @@ import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTyp
 
 import { appVersion, WEB_BACKGROUND } from "../config";
 import { handleBridgeMessage } from "../lib/bridge-handler";
+import { isPageReadyMessage, pageReadyScript } from "../lib/page-ready";
 import { safeAreaScript } from "../lib/safe-area";
 import { shouldOpenInWebView } from "../lib/url-policy";
 import { ErrorScreen } from "./ErrorScreen";
@@ -22,13 +23,14 @@ const injectedAppInfo = toInjectedAppInfo({
   appVersion,
   bridgeVersion: BRIDGE_VERSION,
 });
+const injectedPageReady = pageReadyScript();
 
 export function WebShell({
   url,
   onReady,
 }: {
   url: string;
-  /** 첫 페이지를 다 불러왔거나 불러오지 못했을 때 한 번. 스플래시를 걷는 데 쓴다 */
+  /** 첫 화면이 준비됐거나(DOMContentLoaded) 다 불러왔거나 불러오지 못했을 때. 여러 번 올 수 있다. 스플래시를 걷는 데 쓴다 */
   onReady?: () => void;
 }) {
   const webView = useRef<ComponentRef<typeof WebView>>(null);
@@ -65,6 +67,11 @@ export function WebShell({
   };
 
   const onMessage = async (event: WebViewMessageEvent) => {
+    // 첫 화면이 준비되면(DOMContentLoaded) 웹폰트·이미지를 다 받기 전에도 스플래시를 걷는다 (SCRUM-367)
+    if (isPageReadyMessage(event.nativeEvent.data)) {
+      onReady?.();
+      return;
+    }
     const message = parseWebToAppMessage(event.nativeEvent.data);
     if (!message) return;
     const response = await handleBridgeMessage(message);
@@ -90,14 +97,15 @@ export function WebShell({
       source={{ uri: url }}
       style={{ flex: 1, backgroundColor: WEB_BACKGROUND }}
       applicationNameForUserAgent={`${APP_USER_AGENT_NAME}/${appVersion}`}
-      // 앱 정보와 안전 영역 높이를 페이지가 그려지기 전에 넣는다. 페이지를 옮길 때마다 다시 실행된다
-      injectedJavaScriptBeforeContentLoaded={`${injectedAppInfo}\n${insetsScript}`}
+      // 앱 정보·안전 영역 높이·첫 화면 준비 신호를 페이지가 그려지기 전에 넣는다. 페이지를 옮길 때마다 다시 실행된다
+      injectedJavaScriptBeforeContentLoaded={`${injectedAppInfo}\n${insetsScript}\n${injectedPageReady}`}
       // iOS 가 안전 영역만큼 웹 내용을 스스로 밀어내지 않게 한다. 여백은 웹이 --app-safe-* 로 직접 둔다
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustContentInsets={false}
       onMessage={onMessage}
       onNavigationStateChange={onNavigationStateChange}
-      // 안드로이드는 불러오기 전 스크립트가 늦게 도는 경우가 있어, 다 불러온 뒤에도 안전 영역 높이를 한 번 더 넣는다
+      // 안드로이드는 불러오기 전 스크립트가 늦게 도는 경우가 있어, 다 불러온 뒤에도 안전 영역 높이를 한 번 더 넣는다.
+      // 준비 신호가 오지 않았을 때도 여기서 스플래시를 걷는다
       onLoadEnd={() => {
         webView.current?.injectJavaScript(insetsScript);
         onReady?.();
