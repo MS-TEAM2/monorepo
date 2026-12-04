@@ -274,6 +274,9 @@ class ContractListItem(BaseModel):
 class ContractListResponse(BaseModel):
     items: list[ContractListItem]
     next_cursor: str | None = Field(description="마지막 쪽은 null")
+    total: int = Field(
+        ge=0, description="canceling·만료를 뺀 내 계약 전체 개수. 쪽과 관계없이 같은 값"
+    )
 
 
 class ContractDiagnosisLinkRequest(BaseModel):

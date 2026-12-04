@@ -1614,6 +1614,8 @@ def test_list_shows_my_visible_contracts_newest_first(database_url):
         "category_id": "cafe",
     }
     assert result.next_cursor is None
+    # 다른 사용자·canceling·만료 계약은 전체 개수에 들어가지 않는다.
+    assert result.total == 3
 
 
 @pytest.mark.parametrize("change", HIDE_DIAGNOSIS)
@@ -1627,7 +1629,7 @@ def test_list_hides_invisible_diagnosis_but_keeps_contract(database_url, change)
 
 
 def test_empty_list(database_url):
-    assert list_of(database_url).model_dump() == {"items": [], "next_cursor": None}
+    assert list_of(database_url).model_dump() == {"items": [], "next_cursor": None, "total": 0}
 
 
 @pytest.mark.parametrize("limit", [1, 2, 5, 20])
@@ -1645,6 +1647,8 @@ def test_list_pages_without_gaps_when_created_at_ties(database_url, limit):
     seen, cursor, sizes = [], None, []
     while True:
         page = list_of(database_url, limit=limit, cursor=cursor)
+        # 쪽과 관계없이 전체 개수가 같다.
+        assert page.total == 5
         seen += [item.id for item in page.items]
         sizes.append(len(page.items))
         cursor = page.next_cursor

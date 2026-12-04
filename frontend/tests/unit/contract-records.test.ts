@@ -130,10 +130,18 @@ describe("다시 열기", () => {
 });
 
 describe("페이지 이어 받기", () => {
-  const first = appendContractPage(INITIAL_CONTRACT_LIST, { items: [item("a"), item("b")], next_cursor: "c1" });
+  const first = appendContractPage(INITIAL_CONTRACT_LIST, {
+    items: [item("a"), item("b")],
+    next_cursor: "c1",
+    total: 3,
+  });
 
   it("받은 순서대로 이어 붙이고 겹친 항목은 한 번만 둔다", () => {
-    const next = appendContractPage(startContractPage(first), { items: [item("b"), item("c")], next_cursor: null });
+    const next = appendContractPage(startContractPage(first), {
+      items: [item("b"), item("c")],
+      next_cursor: null,
+      total: 3,
+    });
 
     expect(next.items.map((record) => record.id)).toEqual(["a", "b", "c"]);
     expect(next).toMatchObject({ nextCursor: null, loading: false, failure: null });

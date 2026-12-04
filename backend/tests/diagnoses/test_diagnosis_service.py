@@ -449,7 +449,7 @@ def test_database_failure_on_save_is_503_and_rolls_back(client, caplog):
 
 
 def test_real_login_dependency_marks_response_no_store(client, monkeypatch):
-    setup(None, [])
+    setup(None, [], 0)
     del app.dependency_overrides[get_login_user]
 
     async def find_login(db, token, now):
@@ -484,7 +484,7 @@ def list_row(index: int):
 
 def test_list_returns_next_cursor_only_when_more_rows_exist(client):
     rows = [list_row(i) for i in range(3)]
-    setup(None, rows, rows[2:])
+    setup(None, rows, 3, rows[2:], 3)
 
     first = client.get(f"{LIST}?limit=2", headers=AUTH).json()
     second = client.get(
@@ -495,14 +495,16 @@ def test_list_returns_next_cursor_only_when_more_rows_exist(client):
     assert service.decode_cursor(first["next_cursor"]) == (rows[1].created_at, rows[1].id)
     assert [item["address"] for item in second["items"]] == ["주소 2"]
     assert second["next_cursor"] is None
+    # 전체 개수는 쪽과 관계없이 같은 값이다.
+    assert (first["total"], second["total"]) == (3, 3)
 
 
 def test_empty_list(client):
-    setup(None, [])
+    setup(None, [], 0)
 
     response = client.get(LIST, headers=AUTH)
 
-    assert response.json() == {"items": [], "next_cursor": None}
+    assert response.json() == {"items": [], "next_cursor": None, "total": 0}
 
 
 def encoded(text: str) -> str:

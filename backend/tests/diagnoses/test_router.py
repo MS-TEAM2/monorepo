@@ -262,7 +262,7 @@ def test_request_required_fields():
             {"id", "address", "category_id", "dong_name", "created_at", "expires_at"},
             set(),
         ),
-        ("DiagnosisListResponse", {"items", "next_cursor"}, {"next_cursor"}),
+        ("DiagnosisListResponse", {"items", "next_cursor", "total"}, {"next_cursor"}),
     ],
 )
 def test_response_fields_are_always_present(model, fields, nullable):

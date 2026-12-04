@@ -1144,6 +1144,11 @@ export interface components {
              * @description 마지막 쪽은 null
              */
             next_cursor: string | null;
+            /**
+             * Total
+             * @description canceling·만료를 뺀 내 계약 전체 개수. 쪽과 관계없이 같은 값
+             */
+            total: number;
         };
         /** ContractProfitSnapshot */
         ContractProfitSnapshot: {
@@ -1601,6 +1606,11 @@ export interface components {
              * @description 마지막 쪽은 null
              */
             next_cursor: string | null;
+            /**
+             * Total
+             * @description 만료·삭제 요청을 뺀 내 진단 전체 개수. 쪽과 관계없이 같은 값
+             */
+            total: number;
         };
         /**
          * DongStats
