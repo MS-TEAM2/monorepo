@@ -11,8 +11,10 @@
 - 제외는 첫 사유 하나만 기록한다. Kaplan-Meier에는 좌표·면적·팝업 조건을 적용하지 않는다.
 - 팝업(2026-11-26 결정, 기획서의 100m 규칙 대신): 개업 시점에 알 수 있는 정보로 판정한다.
   확정 ① 상호 `한시적` ② 임시 장소 주소 ③ 팝업 업체(같은 핵심 상호의 직전 1년 인허가 3건 이상,
-  그 과거 건 영업일 중앙값 60일 이하) → 12개월 표본에서 뺀다.
-  의심 ④ 같은 주소 직전 1년 개업 3건 이상 → 표시만 한다. ⑤ 100m 규칙은 피처 작업(SCRUM-118).
+  그 과거 건 영업일 중앙값 60일 이하) ④ 몰 팝업 자리(2026-12-04 결정: 백화점·대형마트·몰 주소,
+  면적 10㎡ 이하, 같은 주소의 직전 1년 과거 건 3건 이상·영업일 중앙값 60일 이하)
+  → 12개월 표본에서 뺀다.
+  의심: 같은 주소 직전 1년 개업 3건 이상 → 표시만 한다. 100m 규칙은 쓰지 않는다(2026-11-30 결정).
 - 다시 개업 의심: 같은 주소·같은 상호로 폐업 후 90일 안에 새 인허가. 앞 인허가에 표시만 하고
   합치지 않는다(상호가 바뀐 재등록은 폐업 + 새 개업). 보고서에서 포함·제외를 비교한다.
 
@@ -42,6 +44,10 @@ POPUP_LOOKBACK_DAYS = 365
 POPUP_OPERATOR_MIN_PRIOR = 3
 POPUP_OPERATOR_MAX_MEDIAN_DAYS = 60
 BUSY_SPOT_MIN_PRIOR = 3
+# ④ 몰 팝업 자리 (2026-12-04 결정, SCRUM-279). 백화점 식품관 단기 입점은 ①~③에 걸리지 않는다
+MALL_SPOT_MAX_AREA_SQM = 10.0
+MALL_SPOT_MIN_PRIOR = 3
+MALL_SPOT_MAX_MEDIAN_DAYS = 60
 
 # ① `한시십일분` 같은 상호가 걸리지 않게 `한시적`과 `(한시)`만 본다.
 _HANSHI = re.compile(r"한시적|[(\[]\s*한시\s*[)\]]")
@@ -49,6 +55,11 @@ _HANSHI = re.compile(r"한시적|[(\[]\s*한시\s*[)\]]")
 _EVENT_PLACE = re.compile(
     r"행사장|행사매장|팝업|부스|특설|\s일대(?![로길동])|\s일원(?![로길동])"
     r"|잔디\s*광장|광장\s*(?:내|앞|옆|일대)"
+)
+# ④ 백화점·대형마트·몰. `스마트` 같은 말이 걸리지 않게 `마트` 단독은 넣지 않는다.
+_MALL_PLACE = re.compile(
+    r"백화점|식품관|이마트|홈플러스|롯데마트|코스트코|트레이더스|스타필드|더현대|아울렛|아웃렛"
+    r"|아이파크몰|타임스퀘어|롯데월드몰|코엑스몰|IFC몰|갤러리아|AK플라자|엔터식스|뉴코아"
 )
 
 LABEL_COLUMNS = [
@@ -192,7 +203,8 @@ def core_name(name: str | None) -> str:
 
 
 def _popup(s: pd.DataFrame, lic: pd.Series, clo: pd.Series, target: pd.Series) -> pd.DataFrame:
-    """확정 팝업 사유(hanshi·event_place·popup_operator, 앞 순서 우선)와 ④ 같은 자리 회전."""
+    """확정 팝업 사유(hanshi·event_place·popup_operator·mall_popup_spot, 앞 순서 우선)와
+    같은 자리 회전."""
     name = s["name"].fillna("").astype(str)
     addr_text = s["road_address"].fillna("") + " " + s["lot_address"].fillna("")
     hanshi = name.str.contains(_HANSHI)
@@ -217,18 +229,34 @@ def _popup(s: pd.DataFrame, lic: pd.Series, clo: pd.Series, target: pd.Series) -
 
     addr = _address(s)
     busy = pd.Series(False, index=s.index)
+    popup_spot = pd.Series(False, index=s.index)  # 같은 주소의 과거 건이 짧게 열고 닫았다
     for _, g in s[ok & (addr != "")].groupby(addr):
-        if len(g) <= BUSY_SPOT_MIN_PRIOR:
+        if len(g) <= min(BUSY_SPOT_MIN_PRIOR, MALL_SPOT_MIN_PRIOR):
             continue
-        g_lic = lic[g.index].to_numpy()
+        g_lic, g_clo = lic[g.index].to_numpy(), clo[g.index].to_numpy()
+        days = (clo[g.index] - lic[g.index]).dt.days.to_numpy()
         for idx, t in zip(g.index, g_lic, strict=True):
-            busy[idx] = ((g_lic < t) & (g_lic >= t - lookback)).sum() >= BUSY_SPOT_MIN_PRIOR
+            recent = (g_lic < t) & (g_lic >= t - lookback)
+            busy[idx] = recent.sum() >= BUSY_SPOT_MIN_PRIOR
+            # 개업 전에 이미 끝난 과거 건만 본다(③과 같은 방식)
+            past = recent & ~pd.isna(g_clo) & (g_clo < t)
+            popup_spot[idx] = past.sum() >= MALL_SPOT_MIN_PRIOR and np.median(days[past]) <= (
+                MALL_SPOT_MAX_MEDIAN_DAYS
+            )
+    area = pd.to_numeric(s["area_sqm"], errors="coerce")
+    mall_spot = (
+        addr_text.str.contains(_MALL_PLACE)
+        & (area > 0)
+        & (area <= MALL_SPOT_MAX_AREA_SQM)
+        & popup_spot
+    )
 
     reason = pd.Series(pd.NA, index=s.index, dtype="object")
     for label, mask in [
         ("hanshi", hanshi),
         ("event_place", event_place & target),
         ("popup_operator", operator),
+        ("mall_popup_spot", mall_spot & target),
     ]:
         reason = reason.mask(reason.isna() & mask, label)
     return pd.DataFrame({"reason": reason, "busy_spot": busy})
@@ -315,8 +343,8 @@ def label_report(labels: pd.DataFrame) -> dict:
             },
         },
         "popup": {
-            "rule": "확정 ① 한시적 ② 임시 장소 ③ 팝업 업체 → 12개월 표본 제외. "
-            "의심 ④ 같은 주소 직전 1년 개업 3건 이상 → 표시만. ⑤ 100m는 SCRUM-118",
+            "rule": "확정 ① 한시적 ② 임시 장소 ③ 팝업 업체 ④ 몰 팝업 자리 → 12개월 표본 제외. "
+            "의심: 같은 주소 직전 1년 개업 3건 이상 → 표시만",
             "confirmed_by_reason_in_period": counts(labels.loc[in_m12, "popup_reason"].dropna()),
             "suspect_in_m12_sample": int(m12["popup_suspect"].sum()),
         },

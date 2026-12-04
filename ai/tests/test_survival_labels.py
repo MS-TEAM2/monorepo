@@ -208,6 +208,53 @@ def test_busy_spot_is_suspect_only():
     )
 
 
+MALL = "서울특별시 가상구 가상로 81, 가상백화점 본점 지하1층"
+
+
+def _mall_rows(area: float, past_days: int = 20, addr: str = MALL) -> list[dict]:
+    # 같은 몰 자리에 직전 1년 3건이 짧게 열고 닫았고, 네 번째가 들어온다
+    past = [
+        store(
+            f"m{i}",
+            f"2023-0{i}-01",
+            str((pd.Timestamp(f"2023-0{i}-01") + pd.Timedelta(days=past_days)).date()),
+            road_address=addr,
+            name=f"가게{i}",
+            area_sqm=6.0,
+        )
+        for i in range(1, 4)
+    ]
+    return [*past, store("x", "2023-06-01", road_address=addr, name="새가게", area_sqm=area)]
+
+
+def test_mall_popup_spot_is_confirmed():
+    out = labels(*_mall_rows(area=6.6))
+    assert out.loc["x", "popup_reason"] == "mall_popup_spot"
+    assert out.loc["x", "m12_exclude_reason"] == "popup_confirmed"
+    assert bool(out.loc["x", "km_sample"])
+    assert not bool(out.loc["m1", "popup_confirmed"])  # 앞 건은 과거 이력이 모자란다
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"area": 30.0},  # 매대보다 큰 정규 입점
+        {"area": 6.6, "past_days": 200},  # 앞 매장들이 오래 영업했다
+        {"area": 6.6, "addr": "서울특별시 가상구 스마트로 7 1층"},  # 몰이 아니다
+    ],
+)
+def test_mall_popup_spot_needs_mall_small_area_and_short_past(case):
+    out = labels(*_mall_rows(**case))
+    assert not bool(out.loc["x", "popup_confirmed"])
+
+
+def test_mall_popup_spot_ignores_past_still_open_at_opening():
+    rows = _mall_rows(area=6.6)
+    rows[2] = rows[2] | {"closed_on": "2023-07-01", "status": "closed"}  # 개업 뒤에 닫음
+    out = labels(*rows)
+    assert not bool(out.loc["x", "popup_confirmed"])
+
+
 def test_reopen_suspect_same_name_only():
     addr = "서울특별시 가상구 가상로 5 101호"
     out = labels(
