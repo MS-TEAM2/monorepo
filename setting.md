@@ -168,7 +168,7 @@ ax-monorepo/
    - 앱 이름·식별자 확정: `mobile/app.json`의 `name`, `ios.bundleIdentifier`, `android.package`(지금은 `com.axteam.service` 임시값). 스토어 등록 뒤에는 바꿀 수 없다.
    - 아이콘·스플래시 이미지 교체 (`mobile/assets/`, 지금은 Expo 기본 이미지).
    - Expo 계정(조직)을 만들고 `mobile/`에서 `pnpm dlx eas-cli@latest init`으로 프로젝트를 연결한다(`app.json`에 projectId 가 추가된다).
-   - EAS 환경 변수: `eas env:create --name EXPO_PUBLIC_WEB_URL --value https://<SWA 주소> --environment preview` (production 도 같은 방식).
+   - EAS 환경 변수: `eas env:create --name EXPO_PUBLIC_WEB_URL --value https://www.jeonji-official.store --environment preview` (production 도 같은 방식). 운영 도메인과 값을 바꾸는 순서는 `infra/README.md` 7-1을 따른다.
    - Expo 액세스 토큰을 GitHub Secret `EXPO_TOKEN`으로 등록하면 `mobile-build` 워크플로를 쓸 수 있다.
    - 스토어 계정: 애플 개발자(연 $99), 구글 플레이(1회 $25).
    - **iOS 심사 대비**: 웹을 감싸기만 한 앱은 애플 심사 기준 4.2(최소 기능)로 거절되기 쉽다. 푸시 알림(`expo-notifications`) 같은 네이티브 기능을 기획에 넣는다. 푸시를 넣으면 Expo Go 로는 테스트할 수 없어 개발 빌드(`expo-dev-client`)가 필요하다.

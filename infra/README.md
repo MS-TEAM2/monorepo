@@ -562,13 +562,53 @@ Settings → Secrets and variables → Actions → **Variables** (비밀이 아�
 | `AZURE_RESOURCE_GROUP` | `rg-ax` |
 | `AZURE_SWA_NAME` | `<PREFIX>-web` |
 | `AZURE_CONTAINER_APP` | `<PREFIX>-api` |
-| `API_BASE_URL` | `https://<Container Apps FQDN>` |
+| `API_BASE_URL` | 운영 도메인 연결 뒤 `https://api.jeonji-official.store`, 그 전에는 `https://<Container Apps FQDN>` (7-1 순서를 지킨다) |
 | `AML_WORKSPACE` | `<PREFIX>-ml` |
 | `AML_MODEL_NAME` | 등록할 모델 이름. 비워 두면 배포 때 샘플 모델을 학습해 넣는다 |
 | `SURVIVAL_AML_MODEL_NAME` / `SURVIVAL_AML_MODEL_VERSION` / `SURVIVAL_MODEL_SHA256` / `AZURE_ACTIVATE_JOB` | 생존 모델 배포(5-3). 비워 두면 생존 모델 없이 배포한다 |
 | `AZURE_MIGRATE_JOB` | 마이그레이션 Job 이름 `job-jjcs-migrate`(5-4). 비워 두면 경고만 남기고 마이그레이션을 건너뛴다 |
 
 `AZURE_CLIENT_ID`를 넣기 전까지 `deploy.yml`은 모든 잡을 건너뛴다.
+
+## 7-1. 운영 도메인 (SCRUM-339)
+
+도메인 `jeonji-official.store`는 가비아 DNS를 쓴다. 대표 주소는 아래와 같다. 코드에는 주소가 박혀 있지 않고 환경 변수·Variables·외부 콘솔 값으로만 들어간다.
+
+| 대상 | 주소 | DNS (가비아) | 비고 |
+| --- | --- | --- | --- |
+| 웹 | `https://www.jeonji-official.store` | `www` CNAME → SWA 기본 호스트 (끝에 `.`) | SWA 사용자 지정 도메인에서 CNAME 검증. 인증서는 자동 발급 |
+| API | `https://api.jeonji-official.store` | `api` CNAME → Container Apps FQDN, `asuid.api` TXT → 도메인 검증 ID | Container Apps에서 호스트명 추가·관리형 인증서 바인딩 |
+| 루트 | `jeonji-official.store` | 가비아 URL 포워딩(301) → `https://www.jeonji-official.store` | 이 SWA 리소스는 루트 A 레코드를 지원하지 않는다. 포워딩은 HTTPS 인증서를 처리하지 않으므로 안내·앱·QR에는 `www`를 쓴다 |
+
+**API 도메인 연결** (AX 담당 승인 후 실행. 이 명령은 실행해 보지 못했다)
+
+```bash
+az containerapp show -n ${PREFIX}-api -g $RG --query properties.customDomainVerificationId -o tsv   # asuid.api TXT 값
+# 가비아에 api CNAME, asuid.api TXT를 넣은 뒤
+az containerapp hostname add  -n ${PREFIX}-api -g $RG --hostname api.jeonji-official.store
+az containerapp hostname bind -n ${PREFIX}-api -g $RG --hostname api.jeonji-official.store \
+  --environment <Container Apps 환경 이름> --validation-method CNAME
+```
+
+포털에서 할 때(한글 화면): 앱 → 네트워킹 → **사용자 지정 도메인**에서 도메인을 추가하면 `바인딩 없음` 상태가 된다. 인증서 선택 창이 비어 있으면 **Container Apps 환경 → 인증서 → 관리되는 인증서**에서 `api.jeonji-official.store`(CNAME 검증)를 먼저 만들고, 상태가 발급됨이 되면 앱의 **바인딩 추가**에서 그 인증서를 고른다. 발급 중에는 앱이 꺼져 있으면(scale-to-zero) 실패하므로 앱 주소를 한 번 열어 깨워 둔다.
+
+테넌트 정책(조건부 액세스, 오류 530035)으로 로컬 `az login`이 막힐 수 있다. 그때는 우회하지 말고 포털의 Cloud Shell이나 포털 화면으로 작업한다.
+
+**값을 바꾸는 순서.** 반대로 하면 배포된 웹이 CORS로 막힌다.
+
+1. 백엔드 환경 변수를 먼저 바꾼다. 옛 주소는 전환이 끝날 때까지 `CORS_ORIGINS`에 남긴다.
+
+   ```bash
+   az containerapp update -n ${PREFIX}-api -g $RG --set-env-vars \
+     'CORS_ORIGINS=["https://www.jeonji-official.store","https://<옛 SWA 호스트>"]' \
+     API_BASE_URL=https://api.jeonji-official.store \
+     WEB_BASE_URL=https://www.jeonji-official.store
+   ```
+
+2. 확인: `https://api.jeonji-official.store`가 인증서 경고 없이 응답하고, `Origin: https://www.jeonji-official.store`의 사전 요청(OPTIONS)에 `access-control-allow-origin`이 돌아온다.
+3. 레포 Variables `API_BASE_URL`을 `https://api.jeonji-official.store`로 바꾸고 `deploy.yml`을 실행(main 머지 또는 `workflow_dispatch`)해 웹을 다시 배포한다.
+4. 앱: `eas env:create --name EXPO_PUBLIC_WEB_URL --value https://www.jeonji-official.store --environment preview` (production도 같은 방식). 이미 있으면 `eas env:set`이 실패하므로 `eas env:update <환경> --variable-name EXPO_PUBLIC_WEB_URL --variable-environment <환경> --value <주소>`를 환경별로 한 번씩 실행한다. 앱은 심사 때문에 늦게 배포되므로 옛 SWA 주소도 당분간 살려 둔다.
+5. 외부 콘솔(사람이 직접): 카카오·구글 콜백(`https://api.jeonji-official.store/api/v1/auth/{google,kakao}/callback`), 카카오 웹 도메인·JS 키, 네이버 지도 Web 서비스 URL에 새 주소를 **추가**한다. 옛 주소는 전환이 끝난 뒤에 지운다.
 
 ## 8. 비용 장치
 
