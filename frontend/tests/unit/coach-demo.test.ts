@@ -103,6 +103,14 @@ describe("데모 단계", () => {
     }
   });
 
+  it("계약서 흐름은 올리기 전에 결과 미리보기 자리를 알려 주되 누르게 하지는 않는다 (SCRUM-372)", () => {
+    const steps = demoSteps("contract", "app");
+    const preview = steps.find((step) => step.target === "contract-preview");
+    expect(preview?.advance).toBeUndefined();
+    const ids = steps.map((step) => step.id);
+    expect(ids.indexOf("preview")).toBeLessThan(ids.indexOf("consent"));
+  });
+
   it("실제 올리기·진단하기·저장 같은 API 동작은 누르게 하지 않는다", () => {
     const forbidden = new Set(["contract-submit", "diagnose-run"]);
     for (const flow of FLOWS) {

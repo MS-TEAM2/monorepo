@@ -277,6 +277,16 @@ const CONTRACT_FLOW: DemoStep[] = [
     waitMs: 4000,
   },
   {
+    // 누르면 결과로 바로 넘어가 뒤의 조건 확인 단계를 보여 줄 수 없으므로, 누르게 하지 않고 자리만 알려 준다 (SCRUM-372)
+    id: "preview",
+    path: "/contract",
+    target: "contract-preview",
+    title: "결과를 먼저 볼 수도 있어요",
+    body: "계약서가 없어도 ‘결과 미리보기’를 누르면 계약서 조건을 손익에 반영한 예시 결과를 바로 볼 수 있어요.",
+    placement: "bottom",
+    waitMs: 4000,
+  },
+  {
     id: "consent",
     path: "/contract",
     target: "contract-consent",
