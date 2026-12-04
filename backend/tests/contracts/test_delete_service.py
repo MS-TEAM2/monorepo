@@ -102,3 +102,88 @@ def test_leaves_the_rest_to_cleanup_when_purge_fails(purge):
 
     assert delete(db) is False
     assert db.events == ["request", "commit", "purge", "rollback"]
+
+
+# A40 선택 삭제
+
+IDS = [uuid.UUID(int=i + 1) for i in range(3)]
+
+
+class BulkDb:
+    def __init__(self, requested, request_error=None):
+        self.requested = requested
+        self.request_error = request_error
+        self.events: list[str] = []
+
+    async def scalars(self, statement):
+        self.events.append("request")
+        if self.request_error:
+            raise self.request_error
+        return type("Scalars", (), {"all": lambda _self: self.requested})()
+
+    async def commit(self):
+        self.events.append("commit")
+
+    async def rollback(self):
+        self.events.append("rollback")
+
+
+def bulk_delete(db, ids):
+    return asyncio.run(service.delete_contracts(db, STORE, USER_ID, ids))
+
+
+def test_bulk_marks_canceling_before_purging_and_splits_not_found(purge):
+    db = BulkDb(requested=[IDS[2], IDS[0]])
+
+    result = bulk_delete(db, IDS)
+
+    assert result.model_dump() == {
+        "deleted_ids": [IDS[0], IDS[2]],
+        "deleting_ids": [],
+        "not_found_ids": [IDS[1]],
+    }
+    assert db.events == ["request", "commit", "purge", "commit"]
+    assert purge["calls"] == [(STORE, 1)]
+
+
+def test_bulk_reports_all_requested_as_deleting_when_something_remains(purge):
+    purge["outcome"] = False
+    db = BulkDb(requested=[IDS[0], IDS[1]])
+
+    result = bulk_delete(db, IDS)
+
+    assert result.model_dump() == {
+        "deleted_ids": [],
+        "deleting_ids": [IDS[0], IDS[1]],
+        "not_found_ids": [IDS[2]],
+    }
+
+
+def test_bulk_is_not_an_error_when_nothing_is_visible(purge):
+    db = BulkDb(requested=[])
+
+    result = bulk_delete(db, IDS)
+
+    assert (result.deleted_ids, result.deleting_ids, result.not_found_ids) == ([], [], IDS)
+    assert purge["calls"] == []
+
+
+def test_bulk_is_503_when_request_cannot_be_recorded(purge):
+    db = BulkDb(requested=[], request_error=SQLAlchemyError("secret-database-detail"))
+
+    with pytest.raises(AppError) as error:
+        bulk_delete(db, IDS)
+
+    assert (error.value.status, error.value.code) == (503, "service_unavailable")
+    assert "secret-database-detail" not in error.value.detail
+    assert purge["calls"] == []
+
+
+def test_bulk_leaves_requested_ones_to_cleanup_when_purge_fails(purge):
+    purge["outcome"] = SQLAlchemyError("secret-database-detail")
+    db = BulkDb(requested=[IDS[0]])
+
+    result = bulk_delete(db, IDS)
+
+    assert (result.deleted_ids, result.deleting_ids) == ([], [IDS[0]])
+    assert db.events == ["request", "commit", "purge", "rollback"]

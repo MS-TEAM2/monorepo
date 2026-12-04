@@ -15,7 +15,7 @@ from app.diagnoses.schemas import (
 )
 from app.errors import error_responses
 from app.responses import deleted_response
-from app.schemas import DELETING_RESPONSE
+from app.schemas import DELETING_RESPONSE, BulkDeleteRequest, BulkDeleteResponse
 
 router = APIRouter(prefix="/diagnoses", tags=["diagnoses"])
 
@@ -79,6 +79,23 @@ async def create_simulation(
     user: ConsentedUser, db: DbSession, diagnosis_id: UUID, body: SimulationCreateRequest
 ) -> SimulationResponse:
     return await service.create_user_simulation(db, user.user_id, diagnosis_id, body)
+
+
+@router.post(
+    "/bulk-delete",
+    response_model=BulkDeleteResponse,
+    responses=error_responses(401, 403, 422, 429, 503),
+    summary="진단 선택 삭제 (A39)",
+    description=(
+        "고른 진단을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A12와 같다. 다른 "
+        "사용자의 진단이나 이미 지웠거나 만료된 진단은 오류가 아니라 `not_found_ids`에 넣는다. "
+        "`deleting_ids`는 정리 작업이 이어서 지울 것이고 이후 조회는 404다."
+    ),
+)
+async def bulk_delete_diagnoses(
+    user: ConsentedUser, db: DbSession, body: BulkDeleteRequest
+) -> BulkDeleteResponse:
+    return await service.delete_diagnoses(db, user.user_id, body.ids)
 
 
 @router.delete(

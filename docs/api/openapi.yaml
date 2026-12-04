@@ -1166,6 +1166,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Service Unavailable
+  /api/v1/diagnoses/bulk-delete:
+    post:
+      tags:
+      - diagnoses
+      summary: 진단 선택 삭제 (A39)
+      description: 고른 진단을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A12와 같다. 다른 사용자의 진단이나
+        이미 지웠거나 만료된 진단은 오류가 아니라 `not_found_ids`에 넣는다. `deleting_ids`는 정리 작업이 이어서 지울
+        것이고 이후 조회는 404다.
+      operationId: bulk_delete_diagnoses_api_v1_diagnoses_bulk_delete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkDeleteRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkDeleteResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/v1/contracts:
     post:
       tags:
@@ -1752,6 +1806,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Service Unavailable
+  /api/v1/contracts/bulk-delete:
+    post:
+      tags:
+      - contracts
+      summary: 계약 선택 삭제 (A40)
+      description: 고른 계약을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A19와 같아 처리 중이면 취소하고 원본·OCR
+        보관분과 기록을 지운다. 연결된 진단은 지우지 않는다. 다른 사용자의 계약이나 이미 지웠거나 만료된 계약은 오류가 아니라 `not_found_ids`에
+        넣는다. `deleting_ids`는 정리 작업이 이어서 지울 것이고 이후 조회는 404다.
+      operationId: bulk_delete_contracts_api_v1_contracts_bulk_delete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkDeleteRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkDeleteResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too Many Requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
   /api/v1/data-status:
     get:
       tags:
@@ -1993,6 +2101,52 @@ components:
       - coordinates
       title: BoundaryGeometry
       description: GeoJSON MultiPolygon. 좌표 순서는 GeoJSON과 같은 `[경도, 위도]`다.
+    BulkDeleteRequest:
+      properties:
+        ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          maxItems: 50
+          minItems: 1
+          title: Ids
+      additionalProperties: false
+      type: object
+      required:
+      - ids
+      title: BulkDeleteRequest
+      description: 선택 삭제(A39·A40) 요청. 중복은 서버가 순서를 지켜 한 번만 처리한다.
+    BulkDeleteResponse:
+      properties:
+        deleted_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Deleted Ids
+          description: 바로 지운 것
+        deleting_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Deleting Ids
+          description: 정리 작업이 이어서 지울 것. 조회는 이미 404다(단건 삭제의 202와 같다)
+        not_found_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Not Found Ids
+          description: 다른 사용자의 것, 이미 지웠거나 삭제 요청·만료된 것
+      type: object
+      required:
+      - deleted_ids
+      - deleting_ids
+      - not_found_ids
+      title: BulkDeleteResponse
+      description: 선택 삭제 결과. 세 배열은 겹치지 않고, 합치면 요청한 id(중복 제거 후)와 같다.
     CategoryCount:
       properties:
         category_id:

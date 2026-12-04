@@ -340,3 +340,115 @@ def test_not_visible_contract_is_404_and_untouched(database_url, tmp_path, case)
         scalar(database_url, "SELECT status FROM contracts WHERE id = :id", id=contract)
         == "confirmed"
     )
+
+
+# A39·A40 선택 삭제
+
+
+def bulk_delete_diagnoses(url: str, user_id: uuid.UUID, ids: list[uuid.UUID]):
+    return run(url, lambda db: diagnoses_service.delete_diagnoses(db, user_id, ids))
+
+
+def bulk_delete_contracts(url: str, store, user_id: uuid.UUID, ids: list[uuid.UUID]):
+    return run(url, lambda db: contracts_service.delete_contracts(db, store, user_id, ids))
+
+
+def test_bulk_deleting_diagnoses_deletes_only_visible_ones_and_unlinks_contracts(database_url):
+    owner, other = add_user(database_url), add_user(database_url)
+    first = add_diagnosis(database_url, owner)
+    second = add_diagnosis(database_url, owner)
+    kept = add_diagnosis(database_url, owner)
+    others = add_diagnosis(database_url, other)
+    requested = add_diagnosis(database_url, owner, deletion_requested_at="now()")
+    expired = add_diagnosis(database_url, owner, expires_at="now() - interval '1 day'")
+    contract = add_contract(database_url, owner, first)
+    missing = uuid.uuid4()
+    ids = [first, others, second, requested, expired, missing, first]
+
+    result = bulk_delete_diagnoses(database_url, owner, ids)
+
+    assert result.deleted_ids == [first, second]
+    assert result.deleting_ids == []
+    # 남의 것, 이미 삭제 요청한 것, 만료, 없는 id는 오류 없이 not_found다. 요청 순서·중복 제거.
+    assert result.not_found_ids == [others, requested, expired, missing]
+    for diagnosis in (first, second):
+        assert count(database_url, "diagnoses", "id", diagnosis) == 0
+        assert count(database_url, "simulations", "diagnosis_id", diagnosis) == 0
+    # 연결된 계약은 남고 연결만 풀린다.
+    assert count(database_url, "contracts", "id", contract) == 1
+    assert (
+        scalar(database_url, "SELECT diagnosis_id FROM contracts WHERE id = :id", id=contract)
+        is None
+    )
+    # 고르지 않은 것과 남의 것은 그대로다.
+    for diagnosis in (kept, others):
+        assert count(database_url, "diagnoses", "id", diagnosis) == 1
+        assert count(database_url, "simulations", "diagnosis_id", diagnosis) == 1
+
+
+def test_bulk_delete_diagnoses_twice_is_not_an_error(database_url):
+    owner = add_user(database_url)
+    ids = [add_diagnosis(database_url, owner), add_diagnosis(database_url, owner)]
+
+    first = bulk_delete_diagnoses(database_url, owner, ids)
+    again = bulk_delete_diagnoses(database_url, owner, ids)
+
+    assert first.deleted_ids == ids
+    assert (again.deleted_ids, again.deleting_ids, again.not_found_ids) == ([], [], ids)
+
+
+def test_bulk_deleting_contracts_removes_records_and_originals_but_keeps_diagnosis(
+    database_url, tmp_path
+):
+    owner, other = add_user(database_url), add_user(database_url)
+    store = LocalTempFileStore(tmp_path)
+    diagnosis = add_diagnosis(database_url, owner)
+    linked = add_contract(database_url, owner, diagnosis)
+    key = asyncio.run(save(store))
+    processing = add_contract(database_url, owner, status="processing", blob_key=key)
+    kept = add_contract(database_url, owner)
+    others = add_contract(database_url, other)
+    expired = add_contract(database_url, owner, expires="now() - interval '1 day'")
+    canceling = add_contract(database_url, owner, status="canceling")
+    missing = uuid.uuid4()
+
+    result = bulk_delete_contracts(
+        database_url, store, owner, [processing, others, linked, expired, canceling, missing]
+    )
+
+    assert result.deleted_ids == [processing, linked]
+    assert result.deleting_ids == []
+    assert result.not_found_ids == [others, expired, canceling, missing]
+    for contract in (linked, processing):
+        assert count(database_url, "contracts", "id", contract) == 0
+        assert count(database_url, "contract_terms", "contract_id", contract) == 0
+        assert count(database_url, "simulations", "contract_id", contract) == 0
+    # 원본(Blob)과 파일 행도 지워진다.
+    assert count(database_url, "contract_files", "contract_id", processing) == 0
+    assert asyncio.run(store.exists(key)) is False
+    # 연결된 진단과 고르지 않은 계약, 남의 계약은 그대로다.
+    assert count(database_url, "diagnoses", "id", diagnosis) == 1
+    assert count(database_url, "simulations", "diagnosis_id", diagnosis) == 1
+    for contract in (kept, others):
+        assert count(database_url, "contracts", "id", contract) == 1
+
+
+def test_bulk_delete_contracts_reports_deleting_when_ocr_copy_remains(database_url, tmp_path):
+    owner = add_user(database_url)
+    store = LocalTempFileStore(tmp_path)
+    key = asyncio.run(save(store))
+    waiting = add_contract(database_url, owner, status="processing", blob_key=key, ocr_started=True)
+    done = add_contract(database_url, owner)
+
+    result = bulk_delete_contracts(database_url, store, owner, [waiting, done])
+
+    # 어느 쪽이 남았는지 알 수 없어 요청이 기록된 계약 모두를 deleting으로 알린다.
+    assert result.deleted_ids == []
+    assert result.deleting_ids == [waiting, done]
+    assert (
+        scalar(database_url, "SELECT status FROM contracts WHERE id = :id", id=waiting)
+        == "canceling"
+    )
+    # 이미 취소 중이라 다시 보내면 not_found다(조회는 막혀 있다).
+    again = bulk_delete_contracts(database_url, store, owner, [waiting])
+    assert again.not_found_ids == [waiting]

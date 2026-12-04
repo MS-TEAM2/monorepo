@@ -68,6 +68,7 @@ from app.diagnoses.calculations import (
 from app.diagnoses.models import Diagnosis, Simulation
 from app.diagnoses.service import decode_cursor, encode_cursor
 from app.errors import AppError
+from app.schemas import BulkDeleteResponse, unique_ids
 from app.storage import TempFileStore
 
 logger = logging.getLogger(__name__)
@@ -414,6 +415,51 @@ async def delete_contract(
         await db.rollback()
         logger.warning("계약 삭제를 끝내지 못해 정리 작업에 넘긴다")
         return False
+
+
+async def delete_contracts(
+    db: AsyncSession, store: TempFileStore, user_id: uuid.UUID, ids: list[uuid.UUID]
+) -> BulkDeleteResponse:
+    """A40. 고른 계약을 한꺼번에 취소 중으로 바꿔 조회를 막고, 원본과 계약 기록을 지운다.
+
+    규칙은 A19와 같다. 보이지 않는 계약(남의 것, 이미 지웠거나 취소 중·만료)은 오류 없이
+    `not_found_ids`에 넣는다. 원본이 남으면 어느 계약이 남았는지 알 수 없어 요청이 기록된 계약
+    모두를 `deleting_ids`로 알리고 정리 작업(SCRUM-158)이 이어서 지운다. 연결된 진단은
+    지우지 않는다.
+    """
+    wanted = unique_ids(ids)
+    now = datetime.now(UTC)
+    try:
+        requested = set(
+            (
+                await db.scalars(
+                    update(models.Contract)
+                    .where(models.Contract.id.in_(wanted), *_visible_to(user_id))
+                    .values(status="canceling", updated_at=now)
+                    .returning(models.Contract.id)
+                )
+            ).all()
+        )
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+    found = [i for i in wanted if i in requested]
+    not_found = [i for i in wanted if i not in requested]
+    if not found:
+        return BulkDeleteResponse(deleted_ids=[], deleting_ids=[], not_found_ids=not_found)
+    try:
+        finished = await purge_canceling_contracts(
+            db, store, models.Contract.id.in_(found), now=now
+        )
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        logger.warning("계약 선택 삭제를 끝내지 못해 정리 작업에 넘긴다")
+        finished = False
+    if finished:
+        return BulkDeleteResponse(deleted_ids=found, deleting_ids=[], not_found_ids=not_found)
+    return BulkDeleteResponse(deleted_ids=[], deleting_ids=found, not_found_ids=not_found)
 
 
 # 결과 ID 없이 OCR 시작만 기록된 파일은 서비스의 24시간 자동 삭제에 맡긴다(테이블 정의서 8장).

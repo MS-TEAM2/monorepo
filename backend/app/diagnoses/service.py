@@ -58,6 +58,7 @@ from app.diagnoses.schemas import (
 from app.errors import AppError
 from app.explore import service as explore_service
 from app.explore.models import Region
+from app.schemas import BulkDeleteResponse, unique_ids
 
 # 진단은 생성 후 30일 보관한다.
 DIAGNOSIS_TTL = timedelta(days=30)
@@ -177,6 +178,43 @@ async def delete_diagnosis(db: AsyncSession, user_id: UUID, diagnosis_id: UUID) 
         await db.rollback()
         logger.warning("진단 삭제를 끝내지 못해 정리 작업에 넘긴다")
         return False
+
+
+async def delete_diagnoses(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> BulkDeleteResponse:
+    """A39. 고른 진단을 한꺼번에 삭제 요청으로 표시하고 지운다. 규칙은 A12와 같다.
+
+    보이지 않는 진단(남의 것, 이미 지웠거나 삭제 요청·만료)은 오류 없이 `not_found_ids`에 넣는다.
+    지우다 실패하면 요청이 기록된 진단 모두를 `deleting_ids`로 알리고 정리 작업에 넘긴다.
+    """
+    wanted = unique_ids(ids)
+    try:
+        requested = set(
+            (
+                await db.scalars(
+                    update(Diagnosis)
+                    .where(Diagnosis.id.in_(wanted), *_visible_to(user_id))
+                    .values(deletion_requested_at=func.now())
+                    .returning(Diagnosis.id)
+                )
+            ).all()
+        )
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+    found = [i for i in wanted if i in requested]
+    not_found = [i for i in wanted if i not in requested]
+    if not found:
+        return BulkDeleteResponse(deleted_ids=[], deleting_ids=[], not_found_ids=not_found)
+    try:
+        await db.execute(delete(Diagnosis).where(Diagnosis.id.in_(found)))
+        await db.commit()
+        return BulkDeleteResponse(deleted_ids=found, deleting_ids=[], not_found_ids=not_found)
+    except SQLAlchemyError:
+        # 요청은 이미 기록돼 조회가 막혔다. 남은 삭제는 정리 작업이 이어서 한다.
+        await db.rollback()
+        logger.warning("진단 선택 삭제를 끝내지 못해 정리 작업에 넘긴다")
+        return BulkDeleteResponse(deleted_ids=[], deleting_ids=found, not_found_ids=not_found)
 
 
 async def purge_diagnoses(db: AsyncSession, now: datetime) -> int:

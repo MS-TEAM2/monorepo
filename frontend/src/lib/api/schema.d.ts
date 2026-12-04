@@ -358,6 +358,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/diagnoses/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 진단 선택 삭제 (A39)
+         * @description 고른 진단을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A12와 같다. 다른 사용자의 진단이나 이미 지웠거나 만료된 진단은 오류가 아니라 `not_found_ids`에 넣는다. `deleting_ids`는 정리 작업이 이어서 지울 것이고 이후 조회는 404다.
+         */
+        post: operations["bulk_delete_diagnoses_api_v1_diagnoses_bulk_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contracts": {
         parameters: {
             query?: never;
@@ -486,6 +506,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contracts/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 계약 선택 삭제 (A40)
+         * @description 고른 계약을 한 번에 지운다(1–50개, 중복은 한 번만). 삭제 방식은 A19와 같아 처리 중이면 취소하고 원본·OCR 보관분과 기록을 지운다. 연결된 진단은 지우지 않는다. 다른 사용자의 계약이나 이미 지웠거나 만료된 계약은 오류가 아니라 `not_found_ids`에 넣는다. `deleting_ids`는 정리 작업이 이어서 지울 것이고 이후 조회는 404다.
+         */
+        post: operations["bulk_delete_contracts_api_v1_contracts_bulk_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-status": {
         parameters: {
             query?: never;
@@ -594,6 +634,35 @@ export interface components {
              * @description 다각형 목록 → 고리 목록(바깥 고리 다음에 구멍 고리) → `[경도, 위도]` 점 목록. 각 고리는 첫 점으로 닫힌다
              */
             coordinates: number[][][][];
+        };
+        /**
+         * BulkDeleteRequest
+         * @description 선택 삭제(A39·A40) 요청. 중복은 서버가 순서를 지켜 한 번만 처리한다.
+         */
+        BulkDeleteRequest: {
+            /** Ids */
+            ids: string[];
+        };
+        /**
+         * BulkDeleteResponse
+         * @description 선택 삭제 결과. 세 배열은 겹치지 않고, 합치면 요청한 id(중복 제거 후)와 같다.
+         */
+        BulkDeleteResponse: {
+            /**
+             * Deleted Ids
+             * @description 바로 지운 것
+             */
+            deleted_ids: string[];
+            /**
+             * Deleting Ids
+             * @description 정리 작업이 이어서 지울 것. 조회는 이미 404다(단건 삭제의 202와 같다)
+             */
+            deleting_ids: string[];
+            /**
+             * Not Found Ids
+             * @description 다른 사용자의 것, 이미 지웠거나 삭제 요청·만료된 것
+             */
+            not_found_ids: string[];
         };
         /** CategoryCount */
         CategoryCount: {
@@ -3497,6 +3566,75 @@ export interface operations {
             };
         };
     };
+    bulk_delete_diagnoses_api_v1_diagnoses_bulk_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_contracts_api_v1_contracts_get: {
         parameters: {
             query?: {
@@ -4151,6 +4289,75 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bulk_delete_contracts_api_v1_contracts_bulk_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
