@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { SAMPLE_PLACES } from "@/lib/address/sample-places";
 import { ApiError } from "@/lib/api/errors";
 import type { NearestStation } from "@/lib/api/stations";
+import { NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import { sampleNearestStation } from "@/lib/mock/stations";
 import type { Store } from "@/lib/mock/startup/types";
 import { loadNearestStationLine, nearestStationLine, stationLabel, stationQueryPoint } from "@/lib/nearest-station";
@@ -98,6 +100,13 @@ describe("A42 예시 응답", () => {
     expect(station).not.toBeNull();
     expect(station!.walk_minutes).toBe(Math.max(1, Math.ceil(station!.distance_m / 67)));
     expect(station!.distance_m).toBeLessThanOrEqual(1000);
+  });
+
+  it("예시 상권마다 1km 안에 예시역이 있어 예시 모드에서도 줄이 보인다", () => {
+    for (const place of [...SAMPLE_PLACES.filter((p) => p.region !== null), ...NEIGHBORHOODS]) {
+      const { station } = sampleNearestStation(place.lat, place.lng);
+      expect(station, `${place.lat},${place.lng}`).not.toBeNull();
+    }
   });
 
   it("1,000m 밖이면 null 이다", () => {
