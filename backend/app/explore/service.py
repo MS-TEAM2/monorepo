@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Integer, Numeric, cast, extract, func, select
+from sqlalchemy import Integer, Numeric, cast, extract, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -256,8 +256,13 @@ async def all_licenses_base_date(db: AsyncSession, sources: list[str]) -> date |
 async def licenses_near(
     db: AsyncSession, lat: float, lng: float, radius: float, licensed_before: date
 ) -> list[dict]:
-    """반경 안에서 `licensed_before`보다 앞서 인허가된 매장. 상태·업종으로 거르지 않는다."""
+    """반경 안에서 `licensed_before`보다 앞서 인허가된 매장. 상태·업종으로 거르지 않는다.
+
+    생존모델은 원천 좌표로 학습했으므로 같은 지번 등으로 채운 좌표는 뺀다. 출처를 적지 않는
+    이전 수집이 넣은 행(NULL)은 원천 좌표다.
+    """
     in_radius, _ = _within_radius(lat, lng, radius)
+    source_only = or_(Store.location_source.is_(None), Store.location_source == "source")
     rows = await db.execute(
         select(
             Store.source,
@@ -270,7 +275,7 @@ async def licenses_near(
             Store.lot_address,
             func.ST_Y(Store.location).label("lat"),
             func.ST_X(Store.location).label("lon"),
-        ).where(*in_radius, Store.licensed_on < licensed_before)
+        ).where(*in_radius, source_only, Store.licensed_on < licensed_before)
     )
     return [dict(row) for row in rows.mappings().all()]
 
