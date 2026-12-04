@@ -370,8 +370,8 @@ function PeriodField({
         })}
       </div>
 
-      {/* 375px 안에 7칸이 들어가도록 칸 크기를 카드 너비에서 나눈다. 같은 날을 다시 눌러도 선택이 풀리지 않는다 */}
-      <div className="mx-auto mt-2 w-full max-w-sm @container">
+      {/* 375px 안에 7칸이 들어가도록 칸 크기를 카드 너비에서 나눈다. 카드 안쪽 여백(16px)을 8px씩 파고들어 날짜 칸을 41px 쪽으로 키운다. 같은 날을 다시 눌러도 선택이 풀리지 않는다 */}
+      <div className="-mx-2 mt-2 w-[calc(100%+1rem)] @container sm:mx-auto sm:w-full sm:max-w-sm">
         <Calendar
           key={`${active.key}-${resetKey}`}
           mode="single"
