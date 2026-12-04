@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AreaSummary, DongStats } from "@/lib/api/areas";
 import type { StoreItem, StoreList } from "@/lib/api/stores";
+import { categoryLabel } from "@/lib/categories";
 import { loadMapStores, storeQueryFor, toDongView, toMapStats, toMapStore, toMapStores } from "@/lib/map-area-data";
 import { latLngToMapPoint } from "@/lib/mock/startup/geo";
 
@@ -64,15 +65,20 @@ describe("A05 매장 → 지도 매장 (SCRUM-294)", () => {
     expect(toMapStore(item({ licensed_year: 2026 }), ORIGIN, null)).toMatchObject({ openedWithin1y: false });
   });
 
-  it("폐업 매장은 상호·업종 없이 위치와 폐업일만 가져간다", () => {
+  it("폐업 매장은 서버가 가린 상호와 업종, 폐업일을 그대로 가져간다", () => {
     const store = toMapStore(
-      item({ status: "closed", closed_on: "2026-08-20", name: "비공개 상호" }),
+      item({ status: "closed", closed_on: "2026-08-20", name: "김*천국", category_id: "cafe" }),
       ORIGIN,
       "2026-11-22",
     );
-    expect(store).toMatchObject({ id: "general:a-1", status: "closed_1y", closedOn: "2026-08-20" });
-    expect(store).not.toHaveProperty("name");
-    expect(store).not.toHaveProperty("categoryLabel");
+    expect(store).toMatchObject({
+      id: "general:a-1",
+      status: "closed_1y",
+      name: "김*천국",
+      categoryLabel: categoryLabel("cafe"),
+      categoryId: "cafe",
+      closedOn: "2026-08-20",
+    });
   });
 
   it("영업 중과 폐업을 한 목록에서 둘 다 바꾼다", () => {
