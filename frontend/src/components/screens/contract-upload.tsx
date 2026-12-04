@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, FileText, PencilLine, ScanLine, Upload, X } from "lucide-react";
+import { Camera, ChevronRight, FileText, PencilLine, ScanLine, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -80,6 +80,7 @@ export function ContractUpload({
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const accepted = acceptedId !== null;
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -295,6 +296,7 @@ export function ContractUpload({
         <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
       </div>
 
+      {/* 접수하면 다음 할 일은 `분석 상태 확인하기` 하나다. 찍기·고르기는 테두리 버튼으로 낮춰 채운 버튼이 하나만 보이게 한다 (SCRUM-372) */}
       <div ref={pickerRef} className="space-y-2 rounded-2xl">
         <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
           {canScan ? (
@@ -304,8 +306,12 @@ export function ContractUpload({
               disabled={busy || scanning}
               aria-disabled={!allConsented || guest || undefined}
               className={cn(
-                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                allConsented && !guest ? "bg-primary hover:bg-primary-hover" : "bg-primary/55",
+                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                accepted
+                  ? "border border-input bg-card text-foreground hover:border-brand-light"
+                  : allConsented && !guest
+                    ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                    : "bg-primary/55 text-primary-foreground",
               )}
             >
               {scanning ? <MascotSpinner className="size-6" /> : <ScanLine className="size-6" aria-hidden="true" />}
@@ -318,7 +324,7 @@ export function ContractUpload({
             </button>
           ) : showCamera ? (
             <FilePicker
-              primary
+              primary={!accepted}
               icon={<Camera className="size-6" aria-hidden="true" />}
               label="카메라로 찍기"
               hint="종이 계약서"
@@ -331,7 +337,7 @@ export function ContractUpload({
             />
           ) : null}
           <FilePicker
-            primary={!showCamera}
+            primary={!showCamera && !accepted}
             compact={!showCamera}
             icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
             label="파일 고르기"
@@ -393,15 +399,20 @@ export function ContractUpload({
       {failure?.kind === "processing" && <ProcessingContractNotice />}
       {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
       {acceptedId && (
-        <div role="status" className="space-y-2 rounded-2xl border border-success-line bg-success-soft p-4">
+        <div
+          role="status"
+          className="space-y-3 rounded-2xl border border-success-line bg-success-soft p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+        >
           <p className="text-sm font-semibold text-success-700">
             계약서를 접수했어요. 분석이 끝나면 조건을 확인할 수 있어요.
           </p>
+          {/* 접수 뒤의 다음 단계라 이 화면에서 가장 강한(채운 주황) 버튼으로 둔다 */}
           <Link
             href={contractReviewHref(acceptedId)}
-            className="flex min-h-11 items-center justify-center rounded-xl border border-input bg-card text-sm font-bold text-ink-700"
+            className="flex min-h-12 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-colors hover:bg-primary-hover"
           >
             분석 상태 확인하기
+            <ChevronRight className="size-5" aria-hidden="true" />
           </Link>
         </div>
       )}
