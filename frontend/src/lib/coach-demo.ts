@@ -58,9 +58,15 @@ export function usesChecklist(flow: DemoFlowId): boolean {
   return flow === "guide";
 }
 
-/** 끝난 뒤 화면을 새로 불러와 화면 안에만 있는 상태(동의 체크·고른 단계 등)를 비워야 하는 데모 */
-export function reloadsAfter(flow: DemoFlowId): boolean {
-  return flow === "contract" || flow === "guide";
+/**
+ * 끝난 뒤 화면을 새로 불러와 화면 안에만 있는 상태(동의 체크·고른 단계 등)를 비워야 하는 데모.
+ * 계약서는 마치는 곳이 반영 결과라 업로드 칸(동의 체크)이 화면에 없다. 상태만 처음으로 돌리면 업로드 칸이 새로 그려지므로
+ * 마칠 때는 새로 불러오지 않는다. 새로 불러오면 결과 → 로딩 → 올리기로 화면이 두 번 뜨고,
+ * 로그인 확인 전이라 로그인 버튼이 잠깐 보인다 (SCRUM-372). 중간에 그만두면 동의 체크가 남을 수 있어 새로 불러온다
+ */
+export function reloadsAfter(flow: DemoFlowId, kind: "finish" | "skip"): boolean {
+  if (flow === "contract") return kind === "skip";
+  return flow === "guide";
 }
 
 /* ───────────── 단계 ───────────── */
