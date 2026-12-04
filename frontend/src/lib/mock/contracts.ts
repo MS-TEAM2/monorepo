@@ -334,7 +334,7 @@ defineMock("GET", "/api/v1/contracts", ({ authenticated, query }): ContractList 
     };
   });
   const end = start + limit;
-  return { items, next_cursor: end < records.length ? String(end) : null };
+  return { items, next_cursor: end < records.length ? String(end) : null, total: records.length };
 });
 
 // A19: 바로 끝난 것(204)으로 답한다. 204 는 본문이 없어 null 로 흉내 낸다. 이후 조회·목록에서 빠진다

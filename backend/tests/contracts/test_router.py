@@ -189,6 +189,7 @@ LIST_EXAMPLE = {
         }
     ],
     "next_cursor": None,
+    "total": 1,
 }
 
 # API 명세서 A33 요청 예시
@@ -444,7 +445,7 @@ def test_upload_is_documented_as_multipart():
         ("RestorationValue", set(RESTORATION), set(RESTORATION)),
         ("ContractTermUpdate", {"term_key", "confirmed_value"}, {"confirmed_value"}),
         ("ContractTermsUpdateRequest", {"terms", "complete"}, set()),
-        ("ContractListResponse", {"items", "next_cursor"}, {"next_cursor"}),
+        ("ContractListResponse", {"items", "next_cursor", "total"}, {"next_cursor"}),
         (
             "ContractListItem",
             {"id", "status", "source", "diagnosis", "created_at", "expires_at"},

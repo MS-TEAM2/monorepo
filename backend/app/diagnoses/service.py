@@ -527,8 +527,16 @@ async def list_diagnoses(
     )
     if cursor is not None:
         query = query.where(tuple_(Diagnosis.created_at, Diagnosis.id) < decode_cursor(cursor))
+    # 전체 개수는 쪽과 관계없이 같은 값이어야 하므로 커서 조건을 걸지 않는다.
+    total_query = (
+        select(func.count())
+        .select_from(Diagnosis)
+        .join(Region, Region.dong_code == Diagnosis.dong_code)
+        .where(*_visible_to(user_id))
+    )
     try:
         rows = (await db.execute(query)).all()
+        total = await db.scalar(total_query)
     except SQLAlchemyError:
         raise _database_error() from None
 
@@ -546,6 +554,7 @@ async def list_diagnoses(
             for row in page
         ],
         next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None,
+        total=total,
     )
 
 

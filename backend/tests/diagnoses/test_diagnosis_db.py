@@ -212,6 +212,7 @@ def test_deleting_or_expired_diagnosis_is_hidden(database_url, change):
 
     assert status_of(lambda: get(database_url, created.id)) == 404
     assert listing(database_url).items == []
+    assert listing(database_url).total == 0
 
 
 def test_other_users_diagnosis_is_hidden(database_url):
@@ -219,6 +220,8 @@ def test_other_users_diagnosis_is_hidden(database_url):
 
     assert status_of(lambda: get(database_url, created.id, user_id=OTHER)) == 404
     assert listing(database_url, user_id=OTHER).items == []
+    assert listing(database_url, user_id=OTHER).total == 0
+    assert listing(database_url).total == 1
     assert status_of(lambda: get(database_url, uuid.uuid4())) == 404
 
 
@@ -230,6 +233,8 @@ def test_list_pages_are_ordered_without_gaps_or_duplicates(database_url):
     seen, cursor = [], None
     for _ in range(3):
         page = listing(database_url, limit=2, cursor=cursor)
+        # 쪽과 관계없이 전체 개수가 같다.
+        assert page.total == 5
         seen += [item.id for item in page.items]
         cursor = page.next_cursor
 

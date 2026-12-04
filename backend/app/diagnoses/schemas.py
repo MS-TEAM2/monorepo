@@ -213,3 +213,6 @@ class DiagnosisListItem(BaseModel):
 class DiagnosisListResponse(BaseModel):
     items: list[DiagnosisListItem]
     next_cursor: str | None = Field(description="마지막 쪽은 null")
+    total: int = Field(
+        ge=0, description="만료·삭제 요청을 뺀 내 진단 전체 개수. 쪽과 관계없이 같은 값"
+    )
