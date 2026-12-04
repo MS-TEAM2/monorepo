@@ -98,13 +98,13 @@ export function ContractManualEntry({
                   }}
                   className={`${CONTRACT_ACTION_CLASS} mt-3`}
                 >
-                  연결 없이 저장하기
+                  연결 없이 검토하기
                 </button>
               )}
             </>
           ) : null
         }
-        submitLabel={linkId ? "저장하고 반영 결과 보기" : "저장하고 조건 보기"}
+        submitLabel={linkId ? "반영 결과 검토하기" : "계약 조건 검토하기"}
         submitting={saving}
         onSubmit={(confirmed) => void save(confirmed)}
         confirmSave={{ resaving: false }}
