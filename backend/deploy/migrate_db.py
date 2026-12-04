@@ -7,6 +7,8 @@ GitHub 러너의 python3 로 바로 실행하므로 표준 라이브러리만 �
 """
 
 import argparse
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -21,8 +23,59 @@ from survival_model import (  # noqa: E402
     say,
 )
 
+# 이 경로가 바뀌지 않았다면 DB 스키마를 바꾸는 마이그레이션이 없다 (SCRUM-357).
+MIGRATION_PATHS = ("backend/migrations", "backend/alembic.ini")
+# 이미지 태그는 배포한 커밋 SHA다 (deploy.yml 의 "이미지 이름 정하기").
+DEPLOYED_SHA = re.compile(r":([0-9a-f]{40})$")
+GIT_TIMEOUT_SECONDS = 60
+
 # 제한 시간은 측정한 값이 아니라 시작값이다. 길어지면 Job의 replicaTimeout과 함께 늘린다.
 MIGRATE_TIMEOUT_SECONDS = 900
+
+
+def run_git(*args: str) -> str:
+    # 인자는 이 파일이 정한 값이고 셸을 거치지 않는다.
+    return subprocess.run(  # noqa: S603
+        ["git", *args],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=GIT_TIMEOUT_SECONDS,
+    ).stdout
+
+
+def skip_reason(*, app: str, resource_group: str, az=run_az, git=run_git) -> str | None:
+    """마이그레이션을 건너뛰어도 되면 그 이유를, 실행해야 하면 None을 돌려준다.
+
+    기준은 `push.before`가 아니라 지금 운영 중인 이미지의 커밋이다. 취소·실패한 배포에 들어 있던
+    마이그레이션도 다음 배포에서 다시 잡히기 때문이다. 확인할 수 없는 경우는 모두 실행한다.
+    """
+    try:
+        image = az(
+            "containerapp",
+            "show",
+            "--name",
+            app,
+            "--resource-group",
+            resource_group,
+            "--query",
+            "properties.template.containers[0].image",
+            "-o",
+            "tsv",
+        )
+    except DeployError:
+        return None
+    match = DEPLOYED_SHA.search(image or "")
+    if not match:
+        return None
+    deployed = match.group(1)
+    try:
+        changed = git("diff", "--name-only", deployed, "HEAD", "--", *MIGRATION_PATHS)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    if changed.strip():
+        return None
+    return f"운영 중인 {deployed[:7]} 이후 마이그레이션 변경이 없습니다"
 
 
 def run_migration(
@@ -85,7 +138,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--resource-group", required=True)
+    parser.add_argument(
+        "--app",
+        help="지정하면 운영 중인 이미지 이후 마이그레이션 변경이 없을 때 Job을 실행하지 않는다",
+    )
     args = parser.parse_args(argv)
+    if args.app:
+        reason = skip_reason(app=args.app, resource_group=args.resource_group)
+        if reason:
+            say(f"DB 마이그레이션을 건너뜁니다: {reason}")
+            return 0
+        say("마이그레이션 변경을 확인하지 못했거나 변경이 있어 Job을 실행합니다")
     try:
         run_migration(job=args.job, resource_group=args.resource_group, image=args.image)
     except DeployError as error:
