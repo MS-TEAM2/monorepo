@@ -54,6 +54,17 @@ export function failRecordPage<T>(state: RecordPage<T>, error: unknown): RecordP
   return { ...state, loading: false, error: toErrorKind(error) };
 }
 
+/**
+ * 지운 항목을 빼고 전체 개수를 그만큼 줄인다 (SCRUM-344). 커서는 그대로 둬 받아 둔 쪽 다음부터 이어 받는다
+ * (A10·A32 커서는 마지막 항목 기준이라 앞 항목이 빠져도 같은 자리를 가리킨다)
+ */
+export function removeRecords<T extends { id: string }>(state: RecordPage<T>, ids: readonly string[]): RecordPage<T> {
+  const removing = new Set(ids);
+  const items = state.items.filter((item) => !removing.has(item.id));
+  const removed = state.items.length - items.length;
+  return { ...state, items, total: state.total === null ? null : Math.max(0, state.total - removed) };
+}
+
 /** 건수 표시. 받은 수가 아니라 전체 개수(`total`)다. 아직 받지 못했으면(처음 불러오는 중·첫 쪽 실패) null */
 export function recordCountLabel(page: Pick<RecordPage<unknown>, "total">): string | null {
   return page.total === null ? null : `${page.total}건`;

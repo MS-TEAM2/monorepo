@@ -2,7 +2,7 @@
 
 import { Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FileText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { ErrorNotice } from "@/components/feedback/error-notice";
 import { SampleDataBadge } from "@/components/feedback/sample-data";
@@ -14,12 +14,19 @@ import { PageShell } from "@/components/screens/page-shell";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useStartup } from "@/components/screens/startup-provider";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
+import {
+  BulkDeleteBar,
+  SelectToggle,
+  useBulkDelete,
+  type BulkDeleteState,
+} from "@/components/screens/record-bulk-delete";
 import { useRecordPages } from "@/components/screens/use-my-records";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { MascotSpinner } from "@/components/mascot";
-import { listContracts, type ContractListItem } from "@/lib/api/contracts";
-import { listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
+import { bulkDeleteContracts, listContracts, type ContractListItem } from "@/lib/api/contracts";
+import { bulkDeleteDiagnoses, listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
 import { usesMock } from "@/lib/api/mock";
 import { contractRecordHref } from "@/lib/contract-records";
@@ -36,6 +43,7 @@ import {
   recordCountLabel,
   type RecordPage,
 } from "@/lib/record-pages";
+import { isSelectionFull } from "@/lib/record-selection";
 import { reportHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +65,7 @@ function ReportSection({
   count,
   moreHref,
   sample = false,
+  action,
   children,
 }: {
   id: string;
@@ -68,6 +77,8 @@ function ReportSection({
   moreHref?: string;
   /** 이 목록이 예시 응답이면 제목 옆에 표시를 붙인다 */
   sample?: boolean;
+  /** 제목 줄 오른쪽 동작(전체 보기의 `선택`). moreHref 와 함께 쓰지 않는다 */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -92,6 +103,7 @@ function ReportSection({
             <ChevronRight className="size-4" aria-hidden="true" />
           </Link>
         )}
+        {action}
       </div>
       {children}
     </section>
@@ -113,8 +125,56 @@ function EmptyState({ message, action, onAction }: { message: string; action: st
   );
 }
 
-/** 누르면 그 기록의 결과를 다시 여는 카드 (SCRUM-208) */
-function RecordButton({ label, onOpen, children }: { label: string; onOpen: () => void; children: ReactNode }) {
+/** 선택 모드에서 카드에 넘기는 값. 카드를 누르면 열지 않고 고르거나 푼다 (SCRUM-344) */
+type RecordSelect = { checked: boolean; disabled: boolean; onToggle: () => void };
+
+/** 선택 모드에서 목록이 받는 값 */
+type ListSelect = Pick<BulkDeleteState, "selected" | "toggle">;
+
+function recordSelect(select: ListSelect | undefined, id: string): RecordSelect | undefined {
+  if (!select) return undefined;
+  const checked = select.selected.has(id);
+  return { checked, disabled: !checked && isSelectionFull(select.selected), onToggle: () => select.toggle(id) };
+}
+
+/**
+ * 누르면 그 기록의 결과를 다시 여는 카드 (SCRUM-208).
+ * 선택 모드(select)면 카드 전체가 체크박스의 이름표라 어디를 눌러도 고르거나 푼다 (SCRUM-344)
+ */
+function RecordButton({
+  label,
+  onOpen,
+  select,
+  children,
+}: {
+  label: string;
+  onOpen: () => void;
+  select?: RecordSelect;
+  children: ReactNode;
+}) {
+  const checkboxId = useId();
+  if (select) {
+    return (
+      <label
+        htmlFor={checkboxId}
+        className={cn(
+          "flex w-full cursor-pointer items-start gap-3 rounded-2xl border bg-secondary p-4 text-left transition-colors",
+          select.checked ? "border-primary bg-primary-soft" : "border-border",
+          select.disabled && "cursor-not-allowed opacity-60",
+        )}
+      >
+        <Checkbox
+          id={checkboxId}
+          checked={select.checked}
+          disabled={select.disabled}
+          onCheckedChange={select.onToggle}
+          aria-label={label.replace(/ 보기$/, " 선택")}
+          className="mt-0.5"
+        />
+        <div className="min-w-0 flex-1">{children}</div>
+      </label>
+    );
+  }
   return (
     <button
       type="button"
@@ -142,10 +202,12 @@ function DiagnosisList({
   items,
   now,
   onOpen,
+  select,
 }: {
   items: readonly DiagnosisItem[];
   now: Date;
   onOpen: (item: DiagnosisItem) => void;
+  select?: ListSelect;
 }) {
   return (
     <ul className="space-y-2">
@@ -154,12 +216,15 @@ function DiagnosisList({
           <RecordButton
             label={`${item.dong_name} ${categoryLabel(item.category_id)} 진단 결과 보기`}
             onOpen={() => onOpen(item)}
+            select={recordSelect(select, item.id)}
           >
             <div className="flex items-start justify-between gap-2">
               <p className="font-bold text-foreground">
                 {item.dong_name} · {categoryLabel(item.category_id)}
               </p>
-              <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+              {!select && (
+                <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+              )}
             </div>
             <p className="mt-0.5 truncate text-sm text-ink-500">{item.address}</p>
             <RecordMeta createdAt={item.created_at} expiresAt={item.expires_at} now={now} />
@@ -174,10 +239,12 @@ function ContractList({
   items,
   now,
   onOpen,
+  select,
 }: {
   items: readonly ContractItem[];
   now: Date;
   onOpen: (item: ContractItem) => void;
+  select?: ListSelect;
 }) {
   return (
     <ul className="space-y-2">
@@ -185,14 +252,20 @@ function ContractList({
         const status = CONTRACT_STATUS[item.status];
         return (
           <li key={item.id}>
-            <RecordButton label="계약서 검토 결과 보기" onOpen={() => onOpen(item)}>
+            <RecordButton
+              label="계약서 검토 결과 보기"
+              onOpen={() => onOpen(item)}
+              select={recordSelect(select, item.id)}
+            >
               {/* 진단 항목과 같은 글자 크기: 제목(굵게) → 보조(작게) → 날짜(더 작게) */}
               <div className="flex items-start justify-between gap-2">
                 <p className="font-bold text-foreground">
                   임대차 계약서
                   {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
                 </p>
-                <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+                {!select && (
+                  <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
+                )}
               </div>
               <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-ink-500">
                 <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-bold", status.tone)}>
@@ -291,11 +364,12 @@ const CONTRACT_LIST_SAMPLE = usesMock("/api/v1/contracts");
 /** 마이페이지와 전체 보기 페이지가 함께 쓰는 동작. 기록을 누르면 서버 기록을 다시 연다 (SCRUM-249) */
 function useRecordActions() {
   const { navigate, openLogin } = useRequireLogin();
-  const { resetAll, startNewDiagnosis, startNewContract } = useStartup();
+  const { resetAll, startNewDiagnosis, startNewContract, forgetDiagnoses } = useStartup();
   const [now] = useState(() => new Date());
   return {
     now,
     resetAll,
+    forgetDiagnoses,
     openLogin: () => openLogin(),
     // 새로 진단·검토는 이전 입력 없이 각 기능의 첫 단계부터 시작한다 (SCRUM-208)
     newDiagnosis: () => {
@@ -522,16 +596,27 @@ export function MyReportAllScreen({ kind }: { kind: "diagnoses" | "contracts" })
   return kind === "diagnoses" ? <AllDiagnoses /> : <AllContracts />;
 }
 
-/** 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 `더 불러오기` 로 끝까지 본다 */
+/**
+ * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 `더 불러오기` 로 끝까지 본다.
+ * `선택`으로 여러 개를 골라 한 번에 지운다(A39, SCRUM-344). 지워도 받아 둔 쪽과 `더 불러오기`는 이어진다
+ */
 function AllDiagnoses() {
-  const { now, openLogin, newDiagnosis, openDiagnosisItem } = useRecordActions();
+  const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
   const records = useRecordPages(listDiagnoses, ALL_PAGE_SIZE);
+  // 지운 진단을 화면 상태가 들고 있으면 비운다. 남기면 다시 진단·계약서 올리기가 지운 진단을 가리킨다
+  const bulk = useBulkDelete({
+    noun: "진단",
+    bulkDelete: bulkDeleteDiagnoses,
+    remove: records.remove,
+    onDeleted: forgetDiagnoses,
+  });
   return (
     <AllRecordsShell
       icon={<Calculator className="size-5" aria-hidden="true" />}
       title="창업 진단 전체"
       sample={DIAGNOSIS_LIST_SAMPLE}
       count={recordCountLabel(records)}
+      action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
       <RecordsState
         records={records}
@@ -540,23 +625,31 @@ function AllDiagnoses() {
         onRetry={records.retry}
         onLogin={openLogin}
       >
-        <DiagnosisList items={records.items} now={now} onOpen={openDiagnosisItem} />
+        <DiagnosisList
+          items={records.items}
+          now={now}
+          onOpen={openDiagnosisItem}
+          select={bulk.selecting ? bulk : undefined}
+        />
       </RecordsState>
       <LoadMoreButton records={records} onLoadMore={records.loadMore} />
+      <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
 }
 
-/** 계약서 검토 전체 (A32) */
+/** 계약서 검토 전체 (A32). 선택 삭제는 A40 이다 */
 function AllContracts() {
   const { now, openLogin, newContract, openContractItem } = useRecordActions();
   const records = useRecordPages(listContracts, ALL_PAGE_SIZE);
+  const bulk = useBulkDelete({ noun: "계약서", bulkDelete: bulkDeleteContracts, remove: records.remove });
   return (
     <AllRecordsShell
       icon={<FileText className="size-5" aria-hidden="true" />}
       title="계약서 검토 전체"
       sample={CONTRACT_LIST_SAMPLE}
       count={recordCountLabel(records)}
+      action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
       <RecordsState
         records={records}
@@ -567,9 +660,15 @@ function AllContracts() {
         onRetry={records.retry}
         onLogin={openLogin}
       >
-        <ContractList items={records.items} now={now} onOpen={openContractItem} />
+        <ContractList
+          items={records.items}
+          now={now}
+          onOpen={openContractItem}
+          select={bulk.selecting ? bulk : undefined}
+        />
       </RecordsState>
       <LoadMoreButton records={records} onLoadMore={records.loadMore} />
+      <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
 }
@@ -579,12 +678,14 @@ function AllRecordsShell({
   title,
   count,
   sample,
+  action,
   children,
 }: {
   icon: ReactNode;
   title: string;
   count: string | null;
   sample: boolean;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -597,7 +698,7 @@ function AllRecordsShell({
           <ChevronLeft className="size-4" aria-hidden="true" />
           마이페이지
         </Link>
-        <ReportSection id="my-all" icon={icon} title={title} count={count} sample={sample}>
+        <ReportSection id="my-all" icon={icon} title={title} count={count} sample={sample} action={action}>
           {children}
         </ReportSection>
       </div>

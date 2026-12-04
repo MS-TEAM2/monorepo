@@ -1,4 +1,5 @@
 import { apiRequest } from "./client";
+import type { BulkDeleteResponse } from "./diagnoses";
 import type { components } from "./schema";
 import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./users";
 
@@ -31,6 +32,13 @@ export const listContracts = (options: { limit?: number; cursor?: string } = {},
     query: { limit: options.limit, cursor: options.cursor },
     signal,
   });
+
+/**
+ * A40 POST /api/v1/contracts/bulk-delete. 로그인 필요. 한 번에 1–50개, 삭제 방식은 A19 와 같다(처리 중이면 취소).
+ * 연결된 진단은 지우지 않는다. 응답 타입은 A39 와 같다
+ */
+export const bulkDeleteContracts = (ids: string[]) =>
+  apiRequest<BulkDeleteResponse>("/api/v1/contracts/bulk-delete", { method: "POST", body: { ids } });
 
 /** A16 GET /api/v1/contracts/{contract_id}. 로그인 필요. 없거나 만료·다른 사용자의 계약은 404 */
 export type ContractDetail = components["schemas"]["ContractDetailResponse"];

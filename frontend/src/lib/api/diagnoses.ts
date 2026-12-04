@@ -11,6 +11,13 @@ export const listDiagnoses = (options: { limit?: number; cursor?: string } = {},
     signal,
   });
 
+/** A39·A40 선택 삭제의 요청·응답. 응답은 바로 지운 것·이어서 지울 것·이미 없던 것으로 나뉜다 */
+export type BulkDeleteResponse = components["schemas"]["BulkDeleteResponse"];
+
+/** A39 POST /api/v1/diagnoses/bulk-delete. 로그인 필요. 한 번에 1–50개, 삭제 방식은 A12 와 같다 */
+export const bulkDeleteDiagnoses = (ids: string[]) =>
+  apiRequest<BulkDeleteResponse>("/api/v1/diagnoses/bulk-delete", { method: "POST", body: { ids } });
+
 /** A11 GET /api/v1/diagnoses/{diagnosis_id}. 로그인 필요. 없거나 만료·다른 사용자의 진단은 404 */
 export type DiagnosisDetail = components["schemas"]["DiagnosisDetailResponse"];
 
