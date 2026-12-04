@@ -365,62 +365,6 @@ defineMock("DELETE", "/api/v1/contracts/{id}", ({ authenticated, path }) => {
   return null;
 });
 
-const MANUAL_REQUIRED = ["monthly_rent", "start_date", "end_date"] as const;
-
-/**
- * A41: 파일 없이 입력한 조건으로 확인을 마친 계약을 만든다. 동의는 받지 않고 분석하지 않아 findings 는 비어 있다.
- * 검사와 오류 코드는 서버와 같다(조건 중복·필수 누락·월세·기간). 만든 계약은 A16 으로 다시 불러올 수 있게 메모리에만 둔다.
- * 진단이 예시 모드이면 예시 진단만 연결할 수 있고 나머지는 404 다
- */
-defineMock("POST", "/api/v1/contracts/manual", ({ authenticated, body }): ContractDetail => {
-  if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");
-  const { terms, diagnosis_id } = body as components["schemas"]["ContractManualCreateRequest"];
-  const values = new Map<string, ConfirmedValue>();
-  for (const term of terms) {
-    if (values.has(term.term_key)) throw new ApiError("validation", 422, "invalid_term");
-    values.set(term.term_key, term.confirmed_value);
-  }
-  if (MANUAL_REQUIRED.some((key) => (values.get(key) ?? null) === null)) {
-    throw new ApiError("validation", 422, "terms_incomplete");
-  }
-  const rent = values.get("monthly_rent");
-  const start = values.get("start_date");
-  const end = values.get("end_date");
-  if (typeof rent !== "number" || rent < 1 || typeof start !== "string" || typeof end !== "string" || start >= end) {
-    throw new ApiError("validation", 422, "invalid_term");
-  }
-  if (diagnosis_id && isDiagnosisMockMode() && !findSampleDiagnosis(diagnosis_id)) {
-    throw new ApiError("not_found", 404, "not_found");
-  }
-  const now = new Date();
-  const created: ContractDetail = {
-    id: crypto.randomUUID(),
-    diagnosis_id: diagnosis_id ?? null,
-    status: "confirmed",
-    source: "manual",
-    step: null,
-    original_deleted: true,
-    terms: sampleContractDetail().terms.map(({ term_key }) => ({
-      term_key,
-      extracted_value: null,
-      confirmed_value: values.get(term_key) ?? null,
-      evidence_text: null,
-      page_no: null,
-      confidence: null,
-    })),
-    findings: [],
-    law_check: null,
-    judgments: null,
-    application: null,
-    error_code: null,
-    created_at: now.toISOString(),
-    expires_at: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    notice: "법률 자문이 아닌 검토 보조입니다",
-  };
-  saved.set(created.id, created);
-  return created;
-});
-
 // A40: 고른 예시 계약을 바로 지운다. 없거나 이미 지운 것은 not_found_ids 다 (SCRUM-344)
 defineMock("POST", "/api/v1/contracts/bulk-delete", ({ authenticated, body }): BulkDeleteResponse => {
   if (!authenticated) throw new ApiError("unauthorized", 401, "unauthorized");

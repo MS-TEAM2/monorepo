@@ -29,7 +29,7 @@ const COSTS: CostParams = {
 };
 
 /** 예시 계약서를 모두 확인해 반영한 결과 화면 */
-function renderResult(draft: ContractDraft | null, endDate = "2028-12-31") {
+function renderResult(draft: ContractDraft | null, endDate = "2028-12-31", stage: "upload" | "result" = "result") {
   const [neighborhood] = NEIGHBORHOODS;
   const [category] = CATEGORIES;
   if (!neighborhood || !category) throw new Error("예시 동·업종이 없다");
@@ -44,7 +44,7 @@ function renderResult(draft: ContractDraft | null, endDate = "2028-12-31") {
       category,
       formState: INITIAL_FORM,
       buildCostParams: () => COSTS,
-      contractStage: "result",
+      contractStage: stage,
       setContractStage: vi.fn(),
       contractFields: fields,
       setContractFields: vi.fn(),
@@ -72,6 +72,22 @@ const periodRow = (html: string) => html.slice(html.indexOf(">계약 기간<"), 
 const NO_LINK: ContractDraft = { files: [], diagnosisId: null, contractId: null };
 const LINKED: ContractDraft = { ...NO_LINK, diagnosisId: SAMPLE_DIAGNOSIS_ID };
 const COMPARISON_TEXTS = ["내 입력과 계약서 조건 비교", "손익 전후 변화", "손익분기 매출", "계산 가정"];
+
+describe("계약서 결과 미리보기 (SCRUM-372)", () => {
+  it("올리기 단계 제목 옆에 결과 미리보기를 두고, 아래의 예시 계약서 둘러보기 링크는 없다", () => {
+    const html = renderResult(NO_LINK, undefined, "upload");
+    expect(html).toContain("결과 미리보기");
+    expect(html).not.toContain("예시 계약서로 둘러보기");
+  });
+
+  it("결과는 미리보기라고 알리고, 조건을 고치러 가지 않고 올리기로 돌아간다", () => {
+    const html = renderResult(LINKED);
+    expect(html).toContain("미리보기 · 예시 결과예요.");
+    expect(html).toContain("계약서 올리기로 돌아가기");
+    expect(html).not.toContain("조건 다시 고치기");
+    expect(html).not.toContain("올린 파일은 분석되지 않았어요");
+  });
+});
 
 describe("계약 불러오는 중", () => {
   it("스켈레톤을 보이되 동작 줄이기에서는 멈추고 낭독기에는 한 번만 읽힌다", () => {

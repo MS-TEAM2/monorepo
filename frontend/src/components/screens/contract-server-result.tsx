@@ -3,7 +3,7 @@
 import { Unlink } from "lucide-react";
 
 import Link from "next/link";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Celebration } from "@/components/feedback/celebration";
 import { alertAt, notify } from "@/components/feedback/toast";
@@ -58,6 +58,7 @@ import { ANALYSIS_DELETED_FRAME, isUnanalyzed, type ContractDeleted } from "@/li
 import { applyFailure, linkFailure, type FailureMessage } from "@/lib/contract-failure";
 import { usesSampleCostsForLiveDiagnosis } from "@/lib/contract-link";
 import type { PollState } from "@/lib/contract-progress";
+import { clearContractCelebration, hasContractCelebration } from "@/lib/contract-celebration";
 import { diagnosisHeadline } from "@/lib/contract-terms";
 import { contractReviewHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -216,12 +217,14 @@ export function ContractResultContent({
   const [submitting, setSubmitting] = useState(false);
   const [calculated, setCalculated] = useState(false);
   /**
-   * 계약서 검토를 끝냈다는 축하(체크리스트 완료와 같은 화면). 처음 손익에 반영할 때 한 번만 띄운다.
-   * 이미 반영한 계약을 열었거나 이 화면에서 한 번 축하했으면 다시 계산해도 띄우지 않는다
+   * 계약서 검토를 끝냈다는 축하(체크리스트 완료와 같은 화면). 조건 확인(S07)에서 처음 저장하고 넘어왔을 때 한 번만 띄운다.
+   * 진단 연결 여부와 상관없이 모두가 거치는 마지막 단계라서다 (SCRUM-372)
    */
-  const [celebrated, setCelebrated] = useState(detail.application !== null);
-  const [celebrating, setCelebrating] = useState(false);
+  const [celebrating, setCelebrating] = useState(() => hasContractCelebration(detail.id));
   const closeCelebration = useCallback(() => setCelebrating(false), []);
+  useEffect(() => {
+    if (celebrating) clearContractCelebration();
+  }, [celebrating]);
   const [diagnosisId, setDiagnosisId] = useState(detail.diagnosis_id);
   const [unlinkedReason, setUnlinkedReason] = useState<UnlinkedReason>("never");
   /** 연결이 바뀌어 지난 비교를 지웠다. 다시 계산해야 한다 */
@@ -312,12 +315,7 @@ export function ContractResultContent({
     try {
       setApplication(await applyContract(detail.id, body));
       setCalculated(true);
-      if (celebrated) {
-        notify.success("계약 조건을 손익에 반영했어요");
-      } else {
-        setCelebrated(true);
-        setCelebrating(true);
-      }
+      notify.success("계약 조건을 손익에 반영했어요");
       setLinkNotice(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (reason) {
@@ -510,7 +508,11 @@ export function ContractResultContent({
       <Celebration
         open={celebrating}
         title="계약서 검토를 마쳤어요!"
-        description="확인한 계약 조건을 내 진단 손익에 반영했어요. 아래에서 계약 전후 손익을 비교해 보세요."
+        description={
+          diagnosisId === null
+            ? "계약 조건을 정리했어요. 아래에서 꼭 확인할 특약을 살펴보세요."
+            : "계약 조건을 정리했어요. 꼭 확인할 특약을 살펴보고, 종료 조건을 넣으면 손익 전후도 비교해 드려요."
+        }
         onClose={closeCelebration}
       />
     </ContractFrame>

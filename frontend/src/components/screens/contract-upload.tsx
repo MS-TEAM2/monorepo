@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ChevronRight, FileText, PencilLine, ScanLine, Upload, X } from "lucide-react";
+import { Camera, ChevronRight, FileText, ScanLine, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -62,7 +62,6 @@ export function ContractUpload({
   onShowExample,
   onAccepted,
   onLinkChange,
-  onManualEntry,
 }: {
   /** 진단 결과에서 왔으면 `?diagnosis=` 값. 없으면 연결 없이 올린다 */
   diagnosisId: string | null;
@@ -72,8 +71,6 @@ export function ContractUpload({
   onAccepted?: (draft: ContractDraft) => void;
   /** 연결하려는 진단이 바뀔 때. 진단을 찾을 수 없거나 연결을 해제하면 null */
   onLinkChange?: (diagnosisId: string | null) => void;
-  /** `계약서 없이 직접 입력하기`. 연결할 수 있는 진단 ID 를 넘긴다. 없으면 이 버튼을 보이지 않는다 */
-  onManualEntry?: (diagnosisId: string | null) => void;
 }) {
   const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
   const [files, setFiles] = useState<File[]>([]);
@@ -155,19 +152,6 @@ export function ContractUpload({
   };
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
-
-  /** 직접 입력도 계약을 만드는 일이라 로그인이 필요하다. 연결할 진단을 확인하기 전에는 넘어가지 않는다 */
-  const startManual = () => {
-    if (promptLogin()) return;
-    if (link === "loading")
-      return notify.info("연결할 진단을 불러오는 중이에요", { description: "잠시 후 다시 눌러 주세요." });
-    if (link === "error") {
-      return notify.error("연결할 진단을 확인해 주세요", {
-        description: "위에서 다시 불러오거나 연결 없이 입력해 주세요.",
-      });
-    }
-    onManualEntry?.(linkableId);
-  };
 
   const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
@@ -251,7 +235,7 @@ export function ContractUpload({
     <div className="space-y-5">
       {guest && (
         <GuestPreviewNote title="로그인하면 내 계약서를 올려 검토할 수 있어요" feature={UPLOAD_FEATURE}>
-          지금은 아래 ‘예시 계약서로 둘러보기’로 조건 확인과 반영 결과를 미리 볼 수 있어요.
+          지금은 위의 ‘결과 미리보기’로 계약서 반영 결과를 미리 볼 수 있어요.
         </GuestPreviewNote>
       )}
 
@@ -280,16 +264,6 @@ export function ContractUpload({
           ))}
         </ol>
       </div>
-
-      {/* 계약서가 없는 사람이 스크롤 없이 바로 둘러볼 수 있게 동의 위에 둔다 (SCRUM-352) */}
-      <button
-        type="button"
-        disabled={submitting}
-        onClick={showExample}
-        className="min-h-11 w-full text-sm font-bold text-ink-500 underline underline-offset-4 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-ink-300"
-      >
-        계약서가 없어요 · 예시 계약서로 둘러보기
-      </button>
 
       {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
       <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
@@ -446,26 +420,6 @@ export function ContractUpload({
           )}
         </button>
       </StickyActions>
-      {/* 계약서가 없으면 직접 입력한다. 올리는 흐름(동의 → 촬영·선택 → 올리기)을 다 본 뒤 `또는` 아래에 둔다.
-          올리기 버튼은 스크롤하는 동안 아래에 붙어 있다가 끝까지 내리면 이 버튼 위에 놓인다 (SCRUM-372) */}
-      {onManualEntry && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3 text-xs font-bold text-ink-400" aria-hidden="true">
-            <span className="h-px flex-1 bg-border" />
-            또는
-            <span className="h-px flex-1 bg-border" />
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={startManual}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-brand-light bg-primary-soft px-4 font-extrabold text-primary transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <PencilLine className="size-4" aria-hidden="true" />
-            계약서 없이 직접 입력하기
-          </button>
-        </div>
-      )}
     </div>
   );
 }

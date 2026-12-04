@@ -74,7 +74,6 @@ describe("계약 기록 목록의 불러오는 중", () => {
         sample: false,
         loadMore: vi.fn(),
         retry: vi.fn(),
-        onUploadNew: vi.fn(),
       }),
     );
 

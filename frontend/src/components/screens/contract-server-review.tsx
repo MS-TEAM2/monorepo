@@ -21,6 +21,7 @@ import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { useContractDiagnosis } from "@/components/screens/use-contract-diagnosis";
 import { updateContractTerms, type ContractDetail } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
+import { markContractCelebration } from "@/lib/contract-celebration";
 import { ANALYSIS_DELETED_FRAME, type ContractDeleted } from "@/lib/contract-delete";
 import { saveFailure, type FailureMessage, type LoadFailure } from "@/lib/contract-failure";
 import { buildTermsRequest, diagnosisHeadline, fieldsFromTerms } from "@/lib/contract-terms";
@@ -155,7 +156,9 @@ export function ContractServerTerms({
     try {
       // 화면의 칸은 그대로 둔다. 응답으로 다시 그리면 비워 둔 칸의 추출값이 되살아나 저장한 것처럼 보인다
       await updateContractTerms(detail.id, body);
-      notify.success("조건 확인을 저장했어요");
+      // 처음 확인을 마치면 결과 화면에서 검토 완료를 축하한다. 고쳐 다시 저장할 때는 토스트만 (SCRUM-372)
+      if (resaving) notify.success("조건 확인을 저장했어요");
+      else markContractCelebration(detail.id);
       // 저장은 이 화면의 마지막 단계다. 따로 누르지 않아도 바로 다음 화면(위험 특약·반영 결과)으로 간다
       navigate(contractResultHref(detail.id));
     } catch (reason) {

@@ -3,6 +3,7 @@
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
+import { appliedFromFields } from "@/lib/contract-terms";
 import { createContractFields } from "@/lib/mock/startup/data";
 import { contractHref } from "@/lib/routes";
 
@@ -12,12 +13,14 @@ export function useContractFallbacks() {
   const { navigate } = useRequireLogin();
   const s = useStartup();
   return {
-    /** 예시 계약서의 조건 확인으로 간다. 어느 진단의 계약인지 알 수 없어 연결 없이 시작한다 */
+    /** 예시 계약서의 결과 미리보기로 간다(SCRUM-372). 어느 진단의 계약인지 알 수 없어 연결 없이 시작한다 */
     onShowExample: () => {
       s.startNewContract();
-      s.setContractFields(createContractFields());
+      const fields = createContractFields();
+      s.setContractFields(fields);
       s.setContractDraft({ files: [], diagnosisId: null, contractId: null });
-      s.setContractStage("review");
+      s.setAppliedContract(appliedFromFields(fields));
+      s.setContractStage("result");
       go("contract");
     },
     onUploadNew: () => {
