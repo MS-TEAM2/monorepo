@@ -91,6 +91,7 @@ async def get_region_boundary(
         "가까운 순(같으면 ID 순)으로 준다. 폐업은 5건 이상일 때만 items에 넣고 "
         "`closed_1y`는 5건 미만이면 `5건 미만`으로 표시한다. `opened_1y`는 같은 범위의 최근 1년 "
         "개업 수(인허가일 기준, 지금 폐업했어도 센다)이며 5건 미만 표시는 같다. "
+        "폐업 매장(`status`가 `closed`)의 `name`은 두 번째 글자만 `O`로 가려서 준다. "
         "`dong_code`가 있으면 `radius`를 "
         "무시하고 그 행정동 경계 안을 조회한다. 중심이 서울 밖이면 400 `out_of_service_area`, "
         "없거나 현재 경계가 아닌 `dong_code`는 404 `not_found`, 결과가 없으면 200과 빈 배열이다."
