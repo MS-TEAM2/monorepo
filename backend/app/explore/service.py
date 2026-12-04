@@ -290,10 +290,17 @@ def _store_columns(distance):
     )
 
 
+def _mask_closed_name(name: str | None) -> str | None:
+    """폐업 매장 상호는 두 번째 글자만 O로 가리고 나머지는 그대로 준다 (SCRUM-368)."""
+    if not name or len(name) < 2:
+        return name
+    return name[0] + "O" + name[2:]
+
+
 def _store_item(row, status: str) -> StoreItem:
     return StoreItem(
         id=f"{row.source}:{row.management_no}",
-        name=row.name,
+        name=_mask_closed_name(row.name) if status == "closed" else row.name,
         category_id=row.category_id,
         licensed_year=row.licensed_year,
         lat=row.lat,

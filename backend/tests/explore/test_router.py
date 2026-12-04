@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -623,6 +624,35 @@ def test_stores_response_has_closed_fields(db_client, monkeypatch):
     assert data["closed_1y"] == {"status": "exact", "count": 6, "display": "6"}
     assert data["items"][0]["status"] == "closed"
     assert data["items"][0]["closed_on"] == "2026-08-20"
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "expected"),
+    [
+        ("맛있는집", "closed", "맛O는집"),
+        ("맛있는집", "open", "맛있는집"),
+        ("카페 모카", "closed", "카O 모카"),
+        ("가", "closed", "가"),
+        ("가나", "closed", "가O"),
+        ("", "closed", ""),
+        (None, "closed", None),
+        (None, "open", None),
+    ],
+)
+def test_store_item_masks_closed_name(name, status, expected):
+    row = SimpleNamespace(
+        source="general",
+        management_no="X",
+        name=name,
+        category_id="cafe",
+        licensed_year=2019,
+        lat=37.5,
+        lng=126.9,
+        distance_m=10,
+        closed_on=date(2026, 8, 20),
+    )
+
+    assert service._store_item(row, status).name == expected
 
 
 # A38 행정동 경계 (명세: SCRUM-302, 구현: SCRUM-303)
