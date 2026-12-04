@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
+  Info,
   List,
   LocateFixed,
   Lock,
@@ -1073,19 +1074,55 @@ export function ExploreMapView({
       </div>
     );
   };
-  /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 곁에 한 줄 알린다 */
+  /** 둘 다 끄면 지도가 빈 것처럼 보이므로 범례 곁에 한 줄 알린다. 상자 없이 아이콘과 글씨만 둔다(지도 위에서 읽히게 흰 테두리 그림자) */
   const noKindsNote = (web: boolean) => (
     <div aria-live="polite">
       {noStoreKindShown(storeKinds) && (
         <p
           className={cn(
-            "pointer-events-auto rounded-full bg-ink-700/90 font-semibold text-white shadow-sm",
-            web ? "px-3.5 py-1.5 text-xs" : "px-3 py-1 text-[11px]",
+            // 상자가 없어 범례보다 넓으면 튀어 보이므로 글씨를 줄여 범례 폭 안에 들어오게 한다
+            "flex items-center gap-1 font-semibold text-ink-700 [text-shadow:0_0_3px_white,0_0_3px_white]",
+            web ? "pl-2.5 text-xs" : "text-[11px]",
           )}
         >
+          <Info className={cn("shrink-0 fill-ink-700 text-white", web ? "size-4" : "size-3.5")} aria-hidden="true" />
           표시할 매장 종류를 켜 주세요
         </p>
       )}
+    </div>
+  );
+  // 넓은 화면 웹의 길게 누르기 안내. 위쪽 버튼 줄(초기화·매장 목록·범례)과 같은 높이·모양으로, 보이는 지도(사이드 패널 오른쪽)의 가운데에 둔다.
+  // 지도 폭 전체인 줄을 패널 폭의 절반(clamp(340px,28%,400px) / 2)만큼 오른쪽으로 옮기고, 패널을 접으면 되돌린다.
+  // translate 의 %는 이 줄(=지도) 폭 기준이라 패널 폭 식과 같아진다. 움직임은 패널과 똑같이 둔다.
+  // 범례·버튼이 있는데 화면이 좁으면(1360px 미만) 겹치지 않게 한 줄 아래로 내린다
+  const showWebHint = Boolean(onLongPress) && !hintSeen && !picking;
+  const webHint = (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 top-3 z-10 hidden md:block app:hidden",
+        "side:translate-x-[clamp(170px,14%,200px)] side:transition-transform side:duration-300 side:ease-out motion-reduce:transition-none",
+        "side:group-has-[[data-side-collapsed]]/explore:translate-x-0",
+        layers.stores && "max-[1359px]:top-[68px]",
+      )}
+    >
+      <div
+        role="note"
+        className="pointer-events-auto mx-auto flex h-11 w-max max-w-[min(520px,calc(100%-32rem))] items-center gap-2 rounded-full border border-input bg-white/95 pr-1.5 pl-4 text-sm text-ink-700 shadow-md side:max-w-none"
+      >
+        <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
+        <span className="side:whitespace-nowrap">
+          지도에서 마우스 <b className="font-extrabold text-foreground">왼쪽 버튼을 꾹 누르면</b> 그 자리로 반경이
+          옮겨져요
+        </span>
+        <button
+          type="button"
+          onClick={dismissHint}
+          aria-label="안내 닫기"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 
@@ -1112,30 +1149,7 @@ export function ExploreMapView({
         data-coach="explore-map"
         className="pointer-events-none absolute top-[36%] left-1/2 size-28 -translate-x-1/2 -translate-y-1/2 rounded-full"
       />
-      {onLongPress && !hintSeen && !picking && (
-        <div
-          role="note"
-          className={cn(
-            "pointer-events-auto absolute top-4 left-1/2 z-10 hidden max-w-[min(520px,calc(100%-32rem))] -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-4 text-sm text-ink-700 shadow-float md:flex app:hidden",
-            // 넓은 화면 웹에서 범례가 왼쪽 위에 뜨면 겹치지 않게 한 줄 아래로 내린다
-            layers.stores && "side:top-[68px]",
-          )}
-        >
-          <MousePointer2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
-          <span>
-            지도에서 마우스 <b className="font-extrabold text-foreground">왼쪽 버튼을 꾹 누르면</b> 그 자리로 반경이
-            옮겨져요
-          </span>
-          <button
-            type="button"
-            onClick={dismissHint}
-            aria-label="안내 닫기"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-500 transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {showWebHint && webHint}
       {/* 앱 전용 길게 누르기 안내 (SCRUM-321). 웹 안내(위)는 마우스 기준이라 앱에서는 손가락 기준으로 따로 둔다.
           상단 바 아래에 두고, 닫기 버튼은 44px 터치 영역을 지킨다. 웹에서는 `app:` 변형이 없어 보이지 않는다 */}
       {onLongPress && !hintSeen && !picking && (
@@ -1560,7 +1574,8 @@ export function ExploreMapView({
             "side:group-has-[[data-side-collapsed]]/explore:-translate-x-full",
           )}
         >
-          <div className="absolute top-3 left-full ml-3 flex w-max flex-col items-start gap-1.5">
+          {/* 범례는 위쪽 버튼 줄(초기화·매장 목록)에 맞춘다 */}
+          <div className="absolute top-3 left-full ml-3 flex w-max flex-col items-start gap-2">
             {storeLegend(true)}
             {noKindsNote(true)}
           </div>
