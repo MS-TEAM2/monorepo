@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type MouseEvent, type PointerEvent, useCallback, useRef, useState } from "react";
 
 import { useRequireLogin } from "@/components/auth/login-required";
+import { useTabNav } from "@/components/layout/use-tab-nav";
 import { getSessionStatus } from "@/lib/session";
 import { isNavActive, shouldNavigateOnPress } from "@/lib/navigation";
 import { needsLoginPrompt } from "@/lib/return-to";
@@ -17,6 +18,7 @@ export function useInstantTab() {
   const router = useRouter();
   const pathname = usePathname() ?? "/";
   const { prompt } = useRequireLogin();
+  const { hrefFor, markNavigation } = useTabNav();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [seenPath, setSeenPath] = useState(pathname);
   // 주소가 바뀌면(이동이 끝나면) 실제 주소로 강조한다. 렌더 중에 맞추는 React 권장 방식
@@ -43,7 +45,9 @@ export function useInstantTab() {
         if (!go) return;
         pressed.current = href;
         setPendingHref(href);
-        router.push(href);
+        // 다른 탭에서 오면 그 탭의 마지막 화면으로, 이 이동에서 사라지는 화면은 작업 상태를 남긴다 (SCRUM-379)
+        markNavigation(href);
+        router.push(hrefFor(href));
       },
       onClick: (event: MouseEvent<HTMLAnchorElement>) => {
         if (pressed.current === href) {
@@ -53,10 +57,11 @@ export function useInstantTab() {
         }
         // 로그아웃 상태로 보호 화면을 누르면 이동 대신 로그인 필요 안내 창을 띄운다
         if (prompt(href)) event.preventDefault();
+        else markNavigation(href);
       },
     }),
-    [pathname, prompt, router],
+    [pathname, prompt, router, hrefFor, markNavigation],
   );
 
-  return { isActive, handlers };
+  return { isActive, handlers, hrefFor };
 }

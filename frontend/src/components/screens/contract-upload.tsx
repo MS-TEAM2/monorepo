@@ -42,6 +42,7 @@ import {
 } from "@/lib/contract-upload";
 import { formatMan } from "@/lib/mock/startup/calc";
 import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
+import { useTabState } from "@/lib/tab-state";
 import { contractReviewHref } from "@/lib/routes";
 import { getSessionStatus } from "@/lib/session";
 import { useSessionStatus } from "@/lib/use-session";
@@ -72,8 +73,8 @@ export function ContractUpload({
   /** 연결하려는 진단이 바뀔 때. 진단을 찾을 수 없거나 연결을 해제하면 null */
   onLinkChange?: (diagnosisId: string | null) => void;
 }) {
-  const [consents, setConsents] = useState<boolean[]>(() => CONTRACT_CONSENTS.map(() => false));
-  const [files, setFiles] = useState<File[]>([]);
+  const [consents, setConsents] = useTabState<boolean[]>("contract.consents", () => CONTRACT_CONSENTS.map(() => false));
+  const [files, setFiles] = useTabState<File[]>("contract.files", []);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);

@@ -54,7 +54,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
           return (
             <li key={item.href}>
               <Link
-                href={item.href}
+                href={tab.hrefFor(item.href)}
                 aria-current={active ? "page" : undefined}
                 {...tab.handlers(item.href)}
                 className={cn(TAB, active ? TAB_ACTIVE : TAB_IDLE)}
@@ -76,7 +76,7 @@ export function BottomTabBar({ items = WEB_TAB_ITEMS }: { items?: readonly NavIt
         })}
         <li>
           <Link
-            href={MY_REPORT_PATHS.home}
+            href={tab.hrefFor(MY_REPORT_PATHS.home)}
             aria-current={myActive ? "page" : undefined}
             aria-label="MY: 마이페이지"
             {...tab.handlers(MY_REPORT_PATHS.home)}
@@ -137,7 +137,7 @@ function AppTabs({ pathname, tab }: { pathname: string; tab: ReturnType<typeof u
     return (
       <li key={href}>
         <Link
-          href={href}
+          href={tab.hrefFor(href)}
           aria-current={active ? "page" : undefined}
           aria-label={ariaLabel}
           {...tab.handlers(href)}

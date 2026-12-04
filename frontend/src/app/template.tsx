@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 
 import { markHistoryNavigation, scrollPageTop, shouldScrollOnEnter, takeHistoryNavigation } from "@/lib/page-scroll";
+import { restoreScroll } from "@/lib/page-scroll";
+import { tabRootOf } from "@/lib/tab-memory";
+import { takeSavedScroll } from "@/lib/tab-state";
 
 /** 첫 화면을 그린 뒤로는 true. 화면을 옮겨 새로 그려지는 틀만 나타나는 효과를 준다 */
 let appMounted = false;
@@ -20,7 +23,13 @@ export default function Template({ children }: { children: React.ReactNode }) {
   const [enter] = useState(() => appMounted);
   useEffect(() => {
     // Next.js 는 바뀐 내용 영역을 화면에 맞출 뿐 문서 맨 위로 올리지는 않는다. 새 화면은 늘 맨 위에서 보여 준다
-    if (shouldScrollOnEnter({ firstPaint: !enter, fromHistory: takeHistoryNavigation() })) scrollPageTop();
+    if (shouldScrollOnEnter({ firstPaint: !enter, fromHistory: takeHistoryNavigation() })) {
+      // 글로벌 네비게이션으로 돌아온 탭은 보던 위치로, 그 밖에는 맨 위로 간다 (SCRUM-379)
+      const root = tabRootOf(window.location.pathname);
+      const saved = root === null ? null : takeSavedScroll(root);
+      if (saved === null) scrollPageTop();
+      else restoreScroll(saved);
+    }
     appMounted = true;
     window.addEventListener("popstate", markHistoryNavigation);
     return () => window.removeEventListener("popstate", markHistoryNavigation);

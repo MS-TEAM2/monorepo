@@ -3,8 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getContract, type ContractDetail } from "@/lib/api/contracts";
+import { ApiError } from "@/lib/api/errors";
 import { loadFailure, type LoadFailure } from "@/lib/contract-failure";
 import { IDLE_POLL, startContractPolling, type ContractPoller, type PollState } from "@/lib/contract-progress";
+import { forgetTabPath } from "@/lib/tab-memory";
+
+/** 불러오지 못한 이유. 계약이 만료·삭제돼 없으면(404) 탭이 그 주소로 다시 오지 않도록 기억을 지운다 (SCRUM-379) */
+function failureOf(error: unknown): LoadFailure {
+  // 404 는 계약이 없거나 만료·삭제됐고, 422 는 주소의 계약 ID 형식이 틀린 경우다(loadFailure 와 같은 기준)
+  if (error instanceof ApiError && (error.status === 404 || error.status === 422)) forgetTabPath("/contract");
+  return loadFailure(error);
+}
 
 type Loaded = { id: string; attempt: number } & (
   { detail: ContractDetail; failure: null } | { detail: null; failure: LoadFailure }
@@ -30,7 +39,7 @@ export function useContractDetail(contractId: string | null) {
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
-          setLoaded({ id: contractId, attempt, detail: null, failure: loadFailure(error) });
+          setLoaded({ id: contractId, attempt, detail: null, failure: failureOf(error) });
         }
       },
     );
@@ -46,7 +55,7 @@ export function useContractDetail(contractId: string | null) {
       load: (signal) => getContract(contractId, signal),
       onDetail: (detail) => setLoaded({ id: contractId, attempt, detail, failure: null }),
       onState: (state) => setPolled({ id: contractId, attempt, state }),
-      onFailure: (error) => setLoaded({ id: contractId, attempt, detail: null, failure: loadFailure(error) }),
+      onFailure: (error) => setLoaded({ id: contractId, attempt, detail: null, failure: failureOf(error) }),
       page: document,
     });
     poller.current = started;

@@ -18,6 +18,7 @@ import {
   type DongBoundary,
   type LatLngPoint,
 } from "@/lib/dong-boundary";
+import { recallTabValue, stashTabValue } from "@/lib/tab-state";
 import { cn } from "@/lib/utils";
 import { latLngToMapPoint, mapPointToLatLng, type LatLng } from "@/lib/mock/startup/geo";
 import type { Point, RadiusM, Store } from "@/lib/mock/startup/types";
@@ -44,6 +45,11 @@ import {
   storeLabelHtml,
   zoomAfterClusterClick,
 } from "@/lib/store-markers";
+
+/** 다른 탭에 다녀와도 지도의 보던 위치·배율을 남긴다(SCRUM-379). 핀·반경이 그대로일 때만 쓴다 */
+const CAMERA_KEY = "explore.camera";
+type SavedCamera = { pin: string; lat: number; lng: number; zoom: number; fitKey: string };
+const cameraPin = (pin: LatLng, radiusM: number) => `${pin.lat.toFixed(6)},${pin.lng.toFixed(6)},${radiusM}`;
 
 export type MapLayerStore = Store & { inside: boolean };
 
@@ -521,9 +527,13 @@ export function NaverMapLayer({
           const { origin: o, pinCenter: p, radiusM: r } = latest.current;
           const pinAt = mapPointToLatLng(p, o);
           const position = new maps.LatLng(pinAt.lat, pinAt.lng);
+          // 글로벌 네비게이션으로 돌아왔고 핀·반경이 그대로면 보던 위치·배율에서 이어 본다 (SCRUM-379)
+          const camera = recallTabValue<SavedCamera>(CAMERA_KEY);
+          const resume = camera && camera.pin === cameraPin(pinAt, r) ? camera : null;
+          if (resume) fittedArea.current = resume.fitKey;
           const map = new maps.Map(element.current, {
-            center: position,
-            zoom: ZOOM_FOR_RADIUS[r],
+            center: resume ? new maps.LatLng(resume.lat, resume.lng) : position,
+            zoom: resume ? resume.zoom : ZOOM_FOR_RADIUS[r],
             zoomControl: false,
             scaleControl: false,
             mapDataControl: false,
@@ -654,6 +664,16 @@ export function NaverMapLayer({
       const ctx = naver.current;
       if (ctx) {
         try {
+          // 글로벌 네비게이션으로 떠나면 보던 위치·배율을 남긴다. 그 밖에는 남기지 않는다
+          const { origin: o, pinCenter: p, radiusM: r } = latest.current;
+          const center = ctx.map.getCenter();
+          stashTabValue(CAMERA_KEY, {
+            pin: cameraPin(mapPointToLatLng(p, o), r),
+            lat: center.lat(),
+            lng: center.lng(),
+            zoom: ctx.map.getZoom(),
+            fitKey: fittedArea.current,
+          } satisfies SavedCamera);
           listeners.forEach((listener) => ctx.maps.Event.removeListener(listener));
           ctx.map.destroy();
         } catch {

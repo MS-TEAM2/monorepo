@@ -24,6 +24,7 @@ import { contractStageAfterNavigation } from "@/lib/contract-records";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
 import { locateInSample } from "@/lib/sample-location";
+import { isGlobalNavigation } from "@/lib/tab-state";
 import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
   clearSelection as clearSavedSelection,
@@ -354,12 +355,15 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [sliderRentMan, setSliderRentMan] = useState(250);
   const [initialRentMan, setInitialRentMan] = useState(250);
   const [contractStage, setContractStage] = useState<ContractStage>("upload");
-  // 계약서 화면을 떠나면 조건 확인·결과 단계를 올리기로 되돌린다. 하단 탭으로 다시 오면 검토 기록 목록이 보여야 한다
+  // 계약서 화면을 떠나면 조건 확인·결과 단계를 올리기로 되돌린다. 단, 글로벌 네비게이션(하단 탭·메뉴)으로 떠날 때는
+  // 보던 단계를 그대로 둔다. 탭을 다녀와도 하던 검토가 이어져야 한다 (SCRUM-379)
   const pathname = usePathname();
   const [stagePath, setStagePath] = useState(pathname);
   if (pathname !== stagePath) {
     setStagePath(pathname);
-    setContractStage((stage) => contractStageAfterNavigation(stage, stagePath, pathname));
+    if (!isGlobalNavigation()) {
+      setContractStage((stage) => contractStageAfterNavigation(stage, stagePath, pathname));
+    }
   }
   const [contractFields, setContractFields] = useState<ContractField[]>([]);
   const [appliedContract, setAppliedContract] = useState<AppliedContract | null>(null);
