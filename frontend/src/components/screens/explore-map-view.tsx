@@ -1585,11 +1585,11 @@ export function ExploreMapView({
           <div className="flex items-end gap-2">
             {layers.stores && (
               // 범례: 지도 마커와 같은 모양(영업 동그라미·폐업 네모)으로 그린다. 앱은 GPS 버튼 옆에 작게 둔다
-              <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-input bg-white/95 px-3 py-2 text-[13px] font-semibold text-ink-600 shadow-sm app:gap-2.5 app:border-border app:px-2.5 app:py-1.5 app:text-xs app:shadow-float">
+              <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-input bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-ink-600 shadow-sm app:gap-2 app:border-border app:px-2 app:py-1 app:text-[11px] app:shadow-float">
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="flex size-[22px] items-center justify-center rounded-full border-2 border-white bg-brand text-white shadow-soft"
+                    className="flex size-[18px] items-center justify-center rounded-full border-[1.5px] border-white bg-brand text-white shadow-soft [&>svg]:size-2.5"
                     dangerouslySetInnerHTML={{ __html: STORE_ICON_SM }}
                   />
                   영업
@@ -1597,13 +1597,16 @@ export function ExploreMapView({
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="flex size-5 items-center justify-center rounded-[7px] border-[1.5px] border-white bg-map-closed-stroke text-white shadow-soft"
+                    className="flex size-4 items-center justify-center rounded-[6px] border border-white bg-map-closed-stroke text-white shadow-soft [&>svg]:size-2.5"
                     dangerouslySetInnerHTML={{ __html: CLOSED_ICON }}
                   />
                   1년 내 폐업
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="size-3 rounded-full border-2 border-white bg-map-me shadow-sm" />
+                  <span
+                    aria-hidden="true"
+                    className="size-2.5 rounded-full border-2 border-white bg-map-me shadow-sm"
+                  />
                   내 위치
                 </span>
               </div>
