@@ -16,7 +16,7 @@ import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
 import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
-import { sliderAffordableMan } from "@/lib/rent-slider";
+import { breakEvenRentButtonMan, rentSliderMax, sliderAffordableMan } from "@/lib/rent-slider";
 import { salesKrwFrom, salesSplit, type SalesSplit, type SalesSplitKey } from "@/lib/sales-split";
 
 type DiagnosisReportViewProps = {
@@ -246,7 +246,7 @@ function buildConclusion({ areaProvided, report }: { areaProvided: boolean; repo
       : survival.status === "available" && !areaProvided
         ? "면적을 넣으면 위치 조건을 반영한 1년 생존확률을 볼 수 있어요."
         : !profit.hasExpectedSales
-          ? "예상 월매출을 넣으면 월손익과 감당 가능한 월세도 볼 수 있어요."
+          ? "예상 월매출을 넣으면 월손익과 손익분기 월세도 볼 수 있어요."
           : "계약서 조건까지 넣어 손익을 다시 확인해 보세요.";
   return { summary: `${survivalSummary(survival, areaProvided)} ${profitText}`, next };
 }
@@ -262,7 +262,7 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
               <MascotSpinner motion="lights" className="size-5" />
             </span>
           ) : (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-ink-600">
+            <span className="inline-flex items-center justify-center rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-ink-600">
               {SURVIVAL_STATUS_LABEL[survival.status]}
             </span>
           )}
@@ -362,7 +362,7 @@ function FactorItem({ kind, text }: { kind: "risk" | "positive"; text: string })
     >
       <span
         className={cn(
-          "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white",
+          "inline-flex items-center justify-center shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white",
           risk ? "bg-destructive" : "bg-success-500",
         )}
       >
@@ -394,9 +394,12 @@ function ProfitPanel({
   onChangeForm: (update: (previous: FormState) => FormState) => void;
 }) {
   const { profit } = report;
-  const sliderMax = Math.max(1000, 50 * Math.ceil((2 * initialRentMan) / 50));
   // 슬라이더는 입력한 기준(부가세 포함·별도)의 월세라 한도도 같은 기준으로 바꾼다. 위 카드는 늘 부가세 제외다
   const affordableMan = sliderAffordableMan(profit.affordableRentKrw, formState.rentVatSeparate);
+  // 손익분기 월세도 최대값에 넣어 손익분기 표시가 늘 슬라이더 안에 보이게 한다
+  const sliderMax = rentSliderMax(initialRentMan, affordableMan);
+  // 버튼은 10만원 단위로 내려 맞춘다. 반올림하면 손익분기를 넘어 적자가 난다
+  const breakEvenButtonMan = breakEvenRentButtonMan(profit.affordableRentKrw, formState.rentVatSeparate);
   const affordableVatNote = formState.rentVatSeparate ? "" : " · 부가세 포함";
   const hasAffordable = affordableMan !== null && affordableMan >= 0;
   const affordableInRange = hasAffordable && affordableMan <= sliderMax;
@@ -428,9 +431,9 @@ function ProfitPanel({
             tone={monthly === null ? "muted" : monthly >= 0 ? "good" : "bad"}
           />
           <ProfitStat
-            label="감당 가능한 월세"
+            label="손익분기 월세"
             value={profit.hasExpectedSales ? <AnimatedMan krw={profit.affordableRentKrw} /> : "매출 미입력"}
-            // 월손익이 적자면 옆 카드와 같은 빨강으로 둔다. 지금 월세가 감당 가능한 월세를 넘었다는 뜻이다
+            // 월손익이 적자면 옆 카드와 같은 빨강으로 둔다. 지금 월세가 손익분기 월세를 넘었다는 뜻이다
             tone={
               !profit.hasExpectedSales
                 ? "muted"
@@ -463,12 +466,10 @@ function ProfitPanel({
             <button
               type="button"
               disabled={!hasAffordable}
-              onClick={() =>
-                affordableMan !== null && setRent(Math.min(sliderMax, Math.max(0, 10 * Math.round(affordableMan / 10))))
-              }
+              onClick={() => breakEvenButtonMan !== null && setRent(Math.min(sliderMax, breakEvenButtonMan))}
               className="min-h-11 rounded-xl bg-success-500 px-3 text-sm font-bold text-white disabled:bg-line disabled:text-ink-400"
             >
-              감당 가능한 월세로 맞추기
+              손익분기 월세로 맞추기
             </button>
             {sliderRentMan !== initialRentMan && (
               <button
@@ -483,7 +484,8 @@ function ProfitPanel({
           <p className="text-xs text-ink-400">월세를 바꿔도 생존확률은 그대로예요. 바뀌는 건 손익뿐이에요.</p>
           {profit.hasExpectedSales && (
             <p className="text-xs text-ink-400">
-              감당 가능한 월세는 입력한 매출·비용으로 계산한 값(부가세 제외)이고, 주변 월세 시세가 아니에요.
+              손익분기 월세는 월손익이 0원이 되는 월세로, 입력한 매출·비용으로 계산한 값(부가세 제외)이에요. 주변 월세
+              시세가 아니에요.
             </p>
           )}
         </div>

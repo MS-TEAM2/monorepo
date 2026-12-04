@@ -86,7 +86,7 @@ function ReportSection({
           {title}
         </h2>
         {count !== null && (
-          <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-ink-600 tabular-nums">
+          <span className="inline-flex items-center justify-center rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-ink-600 tabular-nums">
             {count}
           </span>
         )}
@@ -270,7 +270,12 @@ function ContractList({
                 )}
               </div>
               <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-ink-500">
-                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-bold", status.tone)}>
+                <span
+                  className={cn(
+                    "inline-flex items-center justify-center shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
+                    status.tone,
+                  )}
+                >
                   {status.label}
                 </span>
                 <span className="truncate">
