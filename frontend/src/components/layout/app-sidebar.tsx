@@ -18,7 +18,6 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listContracts } from "@/lib/api/contracts";
 import { listDiagnoses } from "@/lib/api/diagnoses";
-import { usesMock } from "@/lib/api/mock";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { contractRecordHref } from "@/lib/contract-records";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
@@ -26,6 +25,7 @@ import { isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
 import { isFirstLoad } from "@/lib/record-pages";
 import { recentRecords, type RecordEntry } from "@/lib/record-search";
 import { reportHref } from "@/lib/routes";
+import { isSampleRecord } from "@/lib/sample-records";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
@@ -40,8 +40,6 @@ const ICON_BUTTON =
 
 /** 사이드바 최근 기록 수. 진단·계약을 이만큼씩 받아 합친 뒤 최신 것부터 보여 준다 */
 const SIDEBAR_RECENT = 3;
-/** 예시 모드에서는 A10·A32 예시 응답이 보여서 표시를 붙인다 */
-const RECORDS_SAMPLE = usesMock("/api/v1/diagnoses") || usesMock("/api/v1/contracts");
 
 /** 기록을 누르면 마이페이지와 같이 연다: 진단은 결과 화면(A11), 계약은 계약서 화면의 기록 흐름 */
 export function recordHref(entry: RecordEntry): string {
@@ -98,14 +96,17 @@ export function SidebarRecordsFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+const isSampleEntry = (entry: RecordEntry): boolean => isSampleRecord(entry.kind, entry.id);
+
 export function SidebarRecordList({
   entries,
   onOpen,
-  sample = RECORDS_SAMPLE,
+  isSample = isSampleEntry,
 }: {
   entries: RecordEntry[];
   onOpen: (entry: RecordEntry) => void;
-  sample?: boolean;
+  /** `예시 데이터` 를 붙일 항목. 예시 응답에 처음부터 들어 있는 예시 기록만이다 (SCRUM-353) */
+  isSample?: (entry: RecordEntry) => boolean;
 }) {
   if (entries.length === 0) {
     return <p className="px-3 py-2 text-sm text-ink-500">아직 분석기록이 없어요. 상권을 골라 진단해 보세요.</p>;
@@ -120,7 +121,7 @@ export function SidebarRecordList({
             className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm text-foreground transition-colors hover:bg-secondary"
           >
             <span className="min-w-0 truncate">{entry.title}</span>
-            {sample && <SampleDataBadge className="shrink-0" />}
+            {isSample(entry) && <SampleDataBadge className="shrink-0" />}
           </button>
         </li>
       ))}
