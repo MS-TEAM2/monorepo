@@ -3,8 +3,9 @@
 import { Unlink } from "lucide-react";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
+import { Celebration } from "@/components/feedback/celebration";
 import { alertAt, notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
@@ -214,6 +215,13 @@ export function ContractResultContent({
   const [failure, setFailure] = useState<FailureMessage | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [calculated, setCalculated] = useState(false);
+  /**
+   * 계약서 검토를 끝냈다는 축하(체크리스트 완료와 같은 화면). 처음 손익에 반영할 때 한 번만 띄운다.
+   * 이미 반영한 계약을 열었거나 이 화면에서 한 번 축하했으면 다시 계산해도 띄우지 않는다
+   */
+  const [celebrated, setCelebrated] = useState(detail.application !== null);
+  const [celebrating, setCelebrating] = useState(false);
+  const closeCelebration = useCallback(() => setCelebrating(false), []);
   const [diagnosisId, setDiagnosisId] = useState(detail.diagnosis_id);
   const [unlinkedReason, setUnlinkedReason] = useState<UnlinkedReason>("never");
   /** 연결이 바뀌어 지난 비교를 지웠다. 다시 계산해야 한다 */
@@ -304,7 +312,12 @@ export function ContractResultContent({
     try {
       setApplication(await applyContract(detail.id, body));
       setCalculated(true);
-      notify.success("계약 조건을 손익에 반영했어요");
+      if (celebrated) {
+        notify.success("계약 조건을 손익에 반영했어요");
+      } else {
+        setCelebrated(true);
+        setCelebrating(true);
+      }
       setLinkNotice(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (reason) {
@@ -494,6 +507,12 @@ export function ContractResultContent({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <Celebration
+        open={celebrating}
+        title="계약서 검토를 마쳤어요!"
+        description="확인한 계약 조건을 내 진단 손익에 반영했어요. 아래에서 계약 전후 손익을 비교해 보세요."
+        onClose={closeCelebration}
+      />
     </ContractFrame>
   );
 }

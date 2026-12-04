@@ -103,11 +103,13 @@ describe("데모 단계", () => {
     }
   });
 
-  it("직접 누르는 단계는 누를 버튼의 이름을 알려 준다", () => {
+  it("직접 누르는 단계는 누를 버튼의 이름을 알려 준다. 이름이 바뀌는 분석 버튼만 이름 없이 안내한다 (SCRUM-372)", () => {
+    // 분석 버튼은 결과가 있으면 `결과로 이동`·`결과 보기`로 바뀌어 이름을 적으면 실제 버튼과 어긋난다
+    const renamed = new Set(["analyze"]);
     for (const flow of FLOWS) {
       for (const step of demoSteps(flow, "app")) {
-        if (step.advance === "click") expect(step.tap, `${flow}:${step.id}`).toBeTruthy();
-        else expect(step.tap).toBeUndefined();
+        if (step.advance === "click" && !renamed.has(step.id)) expect(step.tap, `${flow}:${step.id}`).toBeTruthy();
+        else expect(step.tap, `${flow}:${step.id}`).toBeUndefined();
       }
     }
   });

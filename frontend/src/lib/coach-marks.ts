@@ -27,7 +27,7 @@ export type CoachStep = {
   waitMs?: number;
   /** 이 단계의 주 버튼 글자. 기본은 `다음`(마지막은 `시작하기`) */
   cta?: string;
-  /** advance:"click" 단계에서 누를 버튼의 이름. 안내 카드에 `‘이름’ 누르기`로 적어 어떤 버튼인지 알려 준다 */
+  /** advance:"click" 단계에서 누를 버튼의 이름. 안내 카드에 `‘이름’ 버튼을 눌러 보세요`로 적어 어떤 버튼인지 알려 준다 */
   tap?: string;
 };
 
