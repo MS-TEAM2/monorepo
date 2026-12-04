@@ -1331,3 +1331,28 @@ def test_summary_sends_fewer_statements_than_checking_categories_twice(database_
         )
 
     assert count_statements(database_url, after) < count_statements(database_url, before)
+
+
+# --- 채운 좌표 (SCRUM-362) ---
+
+
+def test_filled_coordinates_are_used_for_stores_and_radius(database_url):
+    """같은 지번·상가정보로 채운 좌표도 A05 지도와 A07 반경 집계에 그대로 쓴다."""
+    before_stores = [item.id for item in stores(database_url).items]
+    before_radius = radius(database_url, 300).model_dump()
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE stores SET location_source = CASE WHEN management_no IN "
+                    "('A', 'I1', 'O1') THEN 'lot_match' ELSE 'sbiz' END "
+                    "WHERE management_no IN ('A', 'C', 'I1', 'O1', 'O3')"
+                )
+            )
+        assert [item.id for item in stores(database_url).items] == before_stores
+        assert radius(database_url, 300).model_dump() == before_radius
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE stores SET location_source = NULL"))
+        engine.dispose()

@@ -122,6 +122,11 @@ def table_names(engine) -> set[str]:
 
 def test_upgrade_downgrade_upgrade(database_url, engine):
     assert table_names(engine) == TABLES
+    # 0013은 stores에 좌표 출처 하나를 더한다.
+    alembic(database_url, "downgrade", "0012")
+    assert "location_source" not in columns_of(engine, "stores")
+    alembic(database_url, "upgrade", "head")
+    assert columns_of(engine, "stores")["location_source"]["nullable"]
     # 0012는 지하철역 테이블 하나를 더한다.
     alembic(database_url, "downgrade", "0011")
     assert table_names(engine) == TABLES_0011
@@ -168,6 +173,79 @@ def test_upgrade_downgrade_upgrade(database_url, engine):
 
 def columns_of(engine, table: str) -> dict:
     return {c["name"]: c for c in inspect(engine).get_columns(table)}
+
+
+def insert_located_store(engine, management_no: str, location_source: str | None) -> None:
+    """좌표가 있는 매장 하나. 출처를 NULL로 넣으면 0013 이전 행처럼 보인다."""
+    execute_committed(
+        engine,
+        "INSERT INTO stores (source, management_no, status, location, dong_code, ingest_run_id) "
+        f"SELECT 'general', '{management_no}', 'open', "
+        "ST_SetSRID(ST_MakePoint(126.9, 37.5), 4326), NULL, id FROM ingest_runs LIMIT 1",
+    )
+    if location_source is not None:
+        execute_committed(
+            engine,
+            f"UPDATE stores SET location_source = '{location_source}' "
+            f"WHERE management_no = '{management_no}'",
+        )
+
+
+def located(engine, management_no: str) -> list:
+    return execute_committed(
+        engine,
+        "SELECT location IS NOT NULL FROM stores "
+        f"WHERE source = 'general' AND management_no = '{management_no}'",
+    )
+
+
+def test_location_source_backfills_existing_coordinates(database_url, engine):
+    execute_committed(
+        engine,
+        "INSERT INTO ingest_runs (id, dataset, status, started_at) "
+        "VALUES (gen_random_uuid(), 'stores_general', 'succeeded', now())",
+    )
+    try:
+        alembic(database_url, "downgrade", "0012")
+        execute_committed(
+            engine,
+            "INSERT INTO stores (source, management_no, status, location, ingest_run_id) "
+            "SELECT 'general', m, 'open', CASE WHEN m = 'LS-XY' THEN "
+            "ST_SetSRID(ST_MakePoint(126.9, 37.5), 4326) END, id "
+            "FROM ingest_runs, unnest(ARRAY['LS-XY', 'LS-NONE']) AS m LIMIT 2",
+        )
+        alembic(database_url, "upgrade", "head")
+        assert execute_committed(
+            engine,
+            "SELECT location_source FROM stores WHERE management_no IN ('LS-XY', 'LS-NONE') "
+            "ORDER BY management_no DESC",
+        ) == ["source", None]
+    finally:
+        alembic(database_url, "upgrade", "head")
+        execute_committed(engine, "DELETE FROM stores")
+        execute_committed(engine, "DELETE FROM ingest_runs")
+
+
+def test_downgrade_location_source_clears_only_filled_coordinates(database_url, engine):
+    execute_committed(
+        engine,
+        "INSERT INTO ingest_runs (id, dataset, status, started_at) "
+        "VALUES (gen_random_uuid(), 'stores_general', 'succeeded', now())",
+    )
+    try:
+        insert_located_store(engine, "LS-SOURCE", "source")
+        insert_located_store(engine, "LS-NULL", None)
+        insert_located_store(engine, "LS-LOT", "lot_match")
+        insert_located_store(engine, "LS-SBIZ", "sbiz")
+        alembic(database_url, "downgrade", "0012")
+        assert located(engine, "LS-SOURCE") == [True]
+        assert located(engine, "LS-NULL") == [True]
+        assert located(engine, "LS-LOT") == [False]
+        assert located(engine, "LS-SBIZ") == [False]
+    finally:
+        alembic(database_url, "upgrade", "head")
+        execute_committed(engine, "DELETE FROM stores")
+        execute_committed(engine, "DELETE FROM ingest_runs")
 
 
 def test_downgrade_contract_source_deletes_only_manual_contracts(database_url, engine):
@@ -327,6 +405,20 @@ def add_store(db, status="open", run_id=None) -> None:
         ),
         {"status": status, "run_id": run_id},
     )
+
+
+@pytest.mark.parametrize(
+    ("location_source", "allowed"),
+    [("source", True), ("lot_match", True), ("sbiz", True), (None, True), ("kakao", False)],
+)
+def test_store_location_source_check(db, location_source, allowed):
+    add_store(db)
+    statement = text("UPDATE stores SET location_source = :value WHERE management_no = 'TEST-1'")
+    if allowed:
+        db.execute(statement, {"value": location_source})
+    else:
+        with pytest.raises(IntegrityError):
+            db.execute(statement, {"value": location_source})
 
 
 def test_store_is_unique_per_source_and_management_no(db):

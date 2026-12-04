@@ -437,6 +437,34 @@ def test_location_history_matches_training_features(database_url, licenses):
     assert created.data_basis.stores == date(2026, 11, 6)
 
 
+def test_location_history_counts_only_source_coordinates(database_url, licenses):
+    """같은 지번 등으로 채운 좌표는 자리 이력에 세지 않는다. NULL과 source는 원천이다."""
+    stores = licenses()
+    filled = ["near", "year-in"]
+    expected = build_features(
+        stores[~stores["management_no"].isin(filled)],
+        stores.loc[stores["management_no"] == "T", ["source", "management_no"]],
+    )
+    execute(
+        database_url,
+        "UPDATE stores SET location_source = 'source' WHERE management_no IN ('old-early', 'long')",
+    )
+    execute(
+        database_url, "UPDATE stores SET location_source = 'lot_match' WHERE management_no = 'near'"
+    )
+    execute(
+        database_url, "UPDATE stores SET location_source = 'sbiz' WHERE management_no = 'year-in'"
+    )
+
+    _, query = diagnose_at_target(database_url, stores)
+
+    history = query.location_history
+    assert [history.spot_open_total, history.spot_open_1y, history.spot_early_close] == (
+        expected[SPOT_COLUMNS].iloc[0].tolist()
+    )
+    assert history.spot_open_total == 9
+
+
 def test_location_history_ignores_data_on_or_after_as_of(database_url, licenses):
     stores = licenses()
     _, before = diagnose_at_target(database_url, stores)

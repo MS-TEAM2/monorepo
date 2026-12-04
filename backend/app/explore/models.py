@@ -115,6 +115,9 @@ class Store(Base):
     __tablename__ = "stores"
     __table_args__ = (
         CheckConstraint("status IN ('open', 'closed', 'other')", name="status"),
+        CheckConstraint(
+            "location_source IN ('source', 'lot_match', 'sbiz')", name="location_source"
+        ),
         Index("ix_stores_location", "location", postgresql_using="gist"),
         Index(
             "ix_stores_location_geography",
@@ -138,6 +141,9 @@ class Store(Base):
     road_address: Mapped[str | None] = mapped_column(Text)
     lot_address: Mapped[str | None] = mapped_column(Text)
     location: Mapped[Any | None] = mapped_column(Geometry("Point"))
+    # 좌표 출처. source(원천), lot_match(같은 지번 기록으로 채움), sbiz(상가정보, 예정).
+    # 채운 좌표는 지도·반경 집계에만 쓰고 자리 이력에는 쓰지 않는다. NULL은 원천으로 본다.
+    location_source: Mapped[str | None] = mapped_column(Text)
     dong_code: Mapped[str | None] = mapped_column(CHAR(8), ForeignKey("regions.dong_code"))
     source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ingest_run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ingest_runs.id"))
