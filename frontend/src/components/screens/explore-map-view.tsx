@@ -31,6 +31,7 @@ import { useDongBoundary, type DongBoundaryState } from "@/lib/use-dong-boundary
 import { NO_DATA } from "@/lib/area-summary";
 import { toDongView } from "@/lib/map-area-data";
 import { useMapAreaData } from "@/lib/use-map-area-data";
+import { prefetchMapAreaAt } from "@/lib/map-area-prefetch";
 import { useCategorySummaries } from "@/lib/use-category-summaries";
 import {
   dongIndicatorRowsFrom,
@@ -363,6 +364,8 @@ export function ExploreMapView({
   );
   // 매장(A05)·요약(A07)은 API 에서 받는다 (SCRUM-294). 목업 모드에서는 API 클라이언트가 예시 응답을 준다
   const pinLatLng = useMemo(() => mapPointToLatLng(pinCenter, origin), [pinCenter, origin]);
+  // 길게 누르는 동안 A04 로 미리 알아낸 동이 있으면 행정동 매장(A05)도 A07 을 기다리지 않고 그 동으로 바로 조회한다
+  const earlyDongCode = peekDongCodeAt(pinLatLng.lat, pinLatLng.lng);
   const mapData = useMapAreaData({
     origin,
     pin: pinLatLng,
@@ -371,6 +374,7 @@ export function ExploreMapView({
     allCategoryIds: CATEGORIES.map((c) => c.id),
     area,
     fallbackDongCode: neighborhood.dongCode,
+    earlyDongCode,
     enabled: layers.stores,
     // 개업 수는 A07 에서 온다. 분석하기를 누른 뒤에야 부르면 폐업(A05)보다 늦게 뜨므로 조건이 반영되면 미리 받는다.
     // 행정동 기준도 분석하기 전에 고를 수 있고, 매장(A05)을 그 동으로 조회하려면 A07 로 동을 먼저 알아야 한다
@@ -383,9 +387,7 @@ export function ExploreMapView({
   // 길게 누르는 동안 A04 로 미리 알아낸 동이 있으면 A07 을 기다리지 않고 그 동을 쓴다
   const [, setPrefetchedAt] = useState(0);
   const regionDongCode =
-    mapData.summary?.region.dong_code ??
-    peekDongCodeAt(pinLatLng.lat, pinLatLng.lng) ??
-    (mapData.summaryLoading ? null : neighborhood.dongCode);
+    mapData.summary?.region.dong_code ?? earlyDongCode ?? (mapData.summaryLoading ? null : neighborhood.dongCode);
   // 경계는 A38 로 받는다(SCRUM-305). 받는 동안·받지 못했을 때는 경계 없이 반경 원과 집계를 그대로 보여 준다
   // 지도를 비운 동안(지도에서 선택)에는 직전 경계를 잊어, 새로 고른 뒤 이전 동 경계가 잠깐 뜨지 않게 한다
   const boundaryState = useDongBoundary(regionDongCode, { keepPrevious: layers.radius });
@@ -407,11 +409,6 @@ export function ExploreMapView({
   // 행정동 기준인데 그릴 경계가 아직 없으면(처음 그리거나 지도에서 새로 고른 직후) 핀·반경 원을 그리지 않고 기다린다.
   // 경계가 오면 핀과 경계가 함께 나타난다. 경계를 받지 못하면 반경 원으로 보여 준다
   const waitingForBoundary = inDongView && boundaryState.loading && shownBoundary === null;
-  // 행정동 탭에서 길게 누르기 시작: 지금 경계 밖이면 그 지점의 동과 경계를 미리 받는다
-  const prefetchOnPress = (point: { lat: number; lng: number }) => {
-    if (shownBoundary && isInsideBoundary(point, shownBoundary)) return;
-    void prefetchDongBoundaryAt(point.lat, point.lng).then(() => setPrefetchedAt((n) => n + 1));
-  };
   if (!holdPin && (displayPin.x !== pinCenter.x || displayPin.y !== pinCenter.y)) setDisplayPin(pinCenter);
   // 동을 아직 모르는 동안은 직전에 보던 동 이름을 둔다(처음에는 고른 동네 이름)
   const dongLabel =
@@ -472,6 +469,24 @@ export function ExploreMapView({
     enabled: layers.summary,
     authenticated: !dongLocked,
   });
+  // 길게 누르기 시작: 손을 떼기 전에 그 지점의 매장(A05)·요약(A07)을 미리 받는다. 핀이 꽂히면 그 요청을 이어 받는다.
+  // 행정동 탭에서는 지금 경계 밖이면 그 지점의 동과 경계(A04·A38)도 미리 받는다
+  const prefetchOnPress = (point: { lat: number; lng: number }) => {
+    // 핀은 누른 위경도를 지도 좌표로 바꿨다가 다시 위경도로 바꿔 꽂으므로 같은 계산을 거친 좌표로 받는다
+    const pin = mapPointToLatLng(latLngToMapPoint(point, origin), origin);
+    prefetchMapAreaAt(
+      {
+        pin,
+        radiusM,
+        categoryIds: categories.map((c) => c.id),
+        allCategoryIds: CATEGORIES.map((c) => c.id),
+        authenticated: !dongLocked,
+      },
+      { area, categoryRows: layers.summary && !singleCategory ? summaryChoices.map((c) => c.id) : [] },
+    );
+    if (!inDongView || (shownBoundary && isInsideBoundary(point, shownBoundary))) return;
+    void prefetchDongBoundaryAt(point.lat, point.lng).then(() => setPrefetchedAt((n) => n + 1));
+  };
   const radiusRows = useMemo(
     () => (singleCategory ? null : radiusRowsFrom(summaryChoices, categorySummaries.summaries)),
     [singleCategory, summaryChoices, categorySummaries.summaries],
@@ -1032,7 +1047,7 @@ export function ExploreMapView({
             onMovePin(point);
           }}
           longPressMs={longPressMs}
-          onLongPressStart={inDongView ? prefetchOnPress : undefined}
+          onLongPressStart={prefetchOnPress}
           onLongPressMap={
             onLongPress
               ? (point) => {
