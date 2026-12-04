@@ -36,6 +36,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # 빌드 캐시. 소스가 바뀌면 키가 달라져 이전 캐시에서 이어 받는다(restore-keys) (SCRUM-354).
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .turbo
+            frontend/.next/cache
+          key: build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm turbo run build --filter frontend
         env:
           # 모든 API를 실제 서버로 부른다. 예시 응답(AUTH_MODE·DIAGNOSIS_MODE 개별 전환)은 쓰지 않는다 (SCRUM-225)
@@ -131,6 +140,7 @@ jobs:
       - name: 이미지 이름 정하기 (GHCR, 소문자)
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/backend:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -142,6 +152,9 @@ jobs:
           file: backend/Dockerfile
           push: true
           tags: ${{ steps.image.outputs.name }}
+          # 의존성 레이어를 실행 간에 재사용한다 (SCRUM-354)
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       # 새 코드가 쓰는 마이그레이션을 새 리비전보다 먼저 적용한다 (SCRUM-266). 실패하면 아래 배포가 돌지 않는다.
       # 마이그레이션 중에는 이전 리비전이 계속 응답하므로 이전 코드와 호환되는 변경만 한다 (infra/README.md 5-4).
