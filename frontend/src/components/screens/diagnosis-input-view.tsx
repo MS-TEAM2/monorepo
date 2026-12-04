@@ -345,7 +345,7 @@ export function DiagnosisInputView({
                     onChange={(value) => updateField("expectedSalesMan", value)}
                     name="expectedSalesMan"
                     error={fieldError("expectedSalesMan")}
-                    description="비워 두면 손익분기 매출만 계산하고, 월손익·감당 가능한 월세·예상 손실은 보여 주지 않아요."
+                    description="비워 두면 손익분기 매출만 계산하고, 월손익·손익분기 월세·예상 손실은 보여 주지 않아요."
                   />
                 </>
               )}

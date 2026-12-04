@@ -15,7 +15,7 @@ export const FORMULAS: readonly Formula[] = [
       { label: "손익분기 매출", expression: ["월 고정비", "÷ (1 − 변동비율)"] },
       { label: "예상 월손익", expression: ["예상 월매출 × (1 − 변동비율)", "− 월 고정비"] },
       {
-        label: "감당 가능한 월세",
+        label: "손익분기 월세",
         expression: ["예상 월매출 × (1 − 변동비율)", "− (관리비 + 인건비 + 기타 고정비)"],
       },
     ],

@@ -9,7 +9,7 @@ vi.mock("@/lib/session", () => ({
   },
 }));
 
-import { apiRequest, onUnauthorized } from "@/lib/api/client";
+import { apiRequest, onUnauthorized, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock, resetMocks } from "@/lib/api/mock";
 
@@ -236,5 +236,70 @@ describe("예시 응답", () => {
     });
     expect(await kindOf(apiRequest("/api/v1/users/me"))).toBe("unauthorized");
     expect(session.cleared).toBe(1);
+  });
+});
+
+/** 서버가 응답하지 않는 상황: 받은 signal 이 중단되면(이미 중단된 채 받아도) fetch 처럼 그 이유로 거부한다 */
+function hangUntilAborted() {
+  fetchMock.mockImplementationOnce(
+    (_input, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) return reject(signal.reason);
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+}
+
+describe("응답 시간 제한 (SCRUM-361)", () => {
+  it("기본 15초, 업로드는 60초를 넘기지 않는다", () => {
+    expect(REQUEST_TIMEOUT_MS).toBe(15_000);
+    expect(UPLOAD_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it("시간 제한을 정하지 않으면 15초로 건다", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    respond(200, {});
+    await apiRequest("/x");
+    expect(spy).toHaveBeenCalledWith(15_000);
+    spy.mockRestore();
+  });
+
+  it("timeoutMs 로 호출마다 바꿀 수 있다", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    respond(202, {});
+    await apiRequest("/x", { method: "POST", timeoutMs: UPLOAD_TIMEOUT_MS });
+    expect(spy).toHaveBeenCalledWith(60_000);
+    spy.mockRestore();
+  });
+
+  it("시간 안에 응답이 없으면 network 오류로 바꾼다", async () => {
+    hangUntilAborted();
+    expect(await kindOf(apiRequest("/x", { timeoutMs: 20 }))).toBe("network");
+  });
+
+  it("본문을 받는 중에 시간 제한이 지나도 network 오류다", async () => {
+    // 헤더는 왔지만 본문을 읽는 도중 시간 제한으로 중단된 상황
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.reject(new DOMException("signal timed out", "TimeoutError")),
+    } as unknown as Response);
+    expect(await kindOf(apiRequest("/x"))).toBe("network");
+  });
+
+  it("부른 쪽이 취소한 요청은 오류 안내가 되지 않고 AbortError 로 남는다", async () => {
+    hangUntilAborted();
+    const controller = new AbortController();
+    const pending = apiRequest("/x", { signal: controller.signal }).catch((e: unknown) => e);
+    controller.abort();
+    const error = await pending;
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect((error as DOMException).name).toBe("AbortError");
+  });
+
+  it("제때 온 응답은 그대로 돌려준다", async () => {
+    respond(200, { ok: true });
+    await expect(apiRequest("/x", { timeoutMs: 1_000 })).resolves.toEqual({ ok: true });
   });
 });

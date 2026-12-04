@@ -89,7 +89,7 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         </span>
         <span
           className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 font-bold whitespace-nowrap",
+            "inline-flex items-center justify-center shrink-0 rounded-full px-2 py-0.5 font-bold whitespace-nowrap",
             row.usesBaseline ? "bg-muted text-ink-600" : "bg-primary-soft text-primary",
           )}
         >

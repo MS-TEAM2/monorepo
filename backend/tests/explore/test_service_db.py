@@ -1291,3 +1291,43 @@ def test_boundary_source_and_date_follow_the_stored_version(database_url, add_re
     assert (result.dong_name, result.gu_name) == ("새동", "시험구")
     assert result.boundary_version == date(2027, 4, 1)
     assert "ver20270401" in result.source
+
+
+def count_statements(url, call):
+    """서비스 함수가 실제로 DB에 보낸 문장 수(SCRUM-358)."""
+    from sqlalchemy import event
+
+    async def main():
+        engine = create_async_engine(url)
+        statements = []
+        event.listen(
+            engine.sync_engine,
+            "before_cursor_execute",
+            lambda conn, cursor, statement, *rest: statements.append(statement),
+        )
+        try:
+            async with create_session_factory(engine)() as db:
+                await call(db)
+        finally:
+            await engine.dispose()
+        return len(statements)
+
+    return asyncio.run(main())
+
+
+def test_summary_sends_fewer_statements_than_checking_categories_twice(database_url):
+    lat, lng = CENTER
+
+    async def before(db):
+        # 요약이 업종을 두 번 확인하고 반경 집계와 행정동 통계를 차례로 부르던 방식
+        region = await service.find_region(db, lat, lng)
+        categories = await service.requested_categories(db, ["korean"])
+        await service.radius_stats(db, lat, lng, 500, categories)
+        await service.dong_stats(db, region.dong_code, categories, population_suspended=False)
+
+    async def after(db):
+        await service.get_area_summary(
+            db, lat, lng, 500, ["korean"], logged_in=True, population_suspended=False
+        )
+
+    assert count_statements(database_url, after) < count_statements(database_url, before)

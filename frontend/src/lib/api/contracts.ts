@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, UPLOAD_TIMEOUT_MS } from "./client";
 import type { BulkDeleteResponse } from "./diagnoses";
 import type { components } from "./schema";
 import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./users";
@@ -10,7 +10,7 @@ import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./
 export type ContractAccepted = components["schemas"]["ContractAcceptedResponse"];
 
 export const createContract = (form: FormData) =>
-  apiRequest<ContractAccepted>("/api/v1/contracts", { method: "POST", body: form });
+  apiRequest<ContractAccepted>("/api/v1/contracts", { method: "POST", body: form, timeoutMs: UPLOAD_TIMEOUT_MS });
 
 /**
  * A41 POST /api/v1/contracts/manual. 파일 없이 입력한 조건으로 확인을 마친(confirmed) 계약을 만든다. JSON 이고 동의는 받지 않는다.

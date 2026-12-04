@@ -15,7 +15,7 @@ export type StoreInfo = StoreItem & { distM: number; inside: boolean };
  * 지도에서 매장 마커를 누르면 화면 가운데에 뜨는 매장 정보 창. 웹·앱 모두 같은 창을 쓴다.
  * - 영업 매장: 업종·상호·인허가 연도·핀에서 거리. 1년 안에 연 가게는 표시한다.
  * - 영업 매장은 가까운 지하철역(A42)을 한 줄로 더한다. 불러오는 중·역 없음·실패면 줄을 숨긴다(SCRUM-364).
- * - 1년 내 폐업 매장: 상호·업종은 공개하지 않고(공공 인허가 허용 범위) 위치와 거리만 알려 준다.
+ * - 1년 내 폐업 매장: 업종·상호(서버가 한 글자를 가려서 준다)·폐업일·핀에서 거리.
  * `이 자리 중심으로 보기`를 누르면 관심 상권 핀을 그 매장 자리로 옮긴다(지도를 눌러 핀을 옮기는 것과 같다).
  */
 export function StoreInfoDialog({
@@ -95,14 +95,17 @@ function StoreInfoBody({
               />
               {closed ? "1년 안에 폐업" : "영업 중"}
             </span>
-            {!closed && (
-              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
-                {store.categoryLabel}
-              </span>
-            )}
+            <span
+              className={cn(
+                "inline-flex items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold",
+                closed ? "bg-map-closed-light text-ink-700" : "bg-primary-soft text-primary",
+              )}
+            >
+              {store.categoryLabel}
+            </span>
           </div>
           <DialogTitle className="mt-1.5 text-xl leading-tight font-extrabold break-keep text-foreground">
-            {closed ? "문 닫은 가게 자리" : store.name}
+            {store.name}
           </DialogTitle>
         </div>
       </div>
@@ -110,7 +113,7 @@ function StoreInfoBody({
       <div className="space-y-4 px-5 pt-2 pb-5">
         <DialogDescription className="text-sm leading-relaxed text-ink-600">
           {closed
-            ? "최근 1년 안에 이 자리의 가게가 문을 닫았어요. 상호와 업종은 공개하지 않아요."
+            ? "최근 1년 안에 이 자리의 가게가 문을 닫았어요."
             : store.openedWithin1y
               ? "최근 1년 안에 문을 연 가게예요."
               : store.licenseYear === null
@@ -161,7 +164,7 @@ function StoreInfoBody({
 
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-ink-400">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-          서울시 인허가 공개 정보만 보여 줘요. 폐업 가게는 상호를 공개하지 않아요.
+          서울시 인허가 공개 정보만 보여 줘요. 폐업 가게는 상호의 한 글자를 가려서 보여 줘요.
         </p>
 
         <div className="flex flex-col gap-2">

@@ -1,9 +1,28 @@
+import time
+from collections.abc import Callable
+
+from sqlalchemy import event, exc
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+
+# 이 시간(초)보다 오래 놀았던 연결만 꺼낼 때 `SELECT 1`로 확인한다. 바로 전에 쓴 연결은 확인하지
+# 않아 요청마다 DB 왕복이 하나 늘던 `pool_pre_ping`을 대신한다(SCRUM-358).
+IDLE_PING_SECONDS = 60
+# 연결이 풀에 있는 동안에도 중간 장비가 조용히 끊지 않게 TCP keepalive를 보낸다(libpq 매개변수).
+# 놀기 시작해 `IDLE_PING_SECONDS` 안에 첫 신호를 보내도록 그보다 짧게 둔다.
+KEEPALIVES = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
+# 오래된 연결을 주기적으로 새로 만든다. 서버가 재시작된 뒤에도 연결이 오래 남지 않게 한다.
+POOL_RECYCLE_SECONDS = 1800
+_CHECKED_IN_AT = "checked_in_at"
 
 
 def normalize_database_url(url: str) -> str:
@@ -18,15 +37,67 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+class IdlePing:
+    """풀에서 꺼낼 때 오래 놀았던 연결만 확인한다. 끊겼으면 풀이 새 연결로 바꿔 다시 꺼낸다.
+
+    확인이 실패하면 `DisconnectionError`를 올린다. 풀은 그 연결을 버리고 새로 만들어 같은
+    요청에서 다시 시도하므로, 끊긴 연결 때문에 첫 요청이 실패(503)하지 않는다.
+    """
+
+    def __init__(
+        self,
+        dialect,
+        idle_seconds: float = IDLE_PING_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.dialect = dialect
+        self.idle_seconds = idle_seconds
+        self.clock = clock
+
+    def on_checkin(self, dbapi_connection, connection_record) -> None:
+        connection_record.info[_CHECKED_IN_AT] = self.clock()
+
+    def on_checkout(self, dbapi_connection, connection_record, connection_proxy) -> None:
+        checked_in_at = connection_record.info.get(_CHECKED_IN_AT)
+        if checked_in_at is None or self.clock() - checked_in_at < self.idle_seconds:
+            return
+        try:
+            alive = self.dialect.do_ping(dbapi_connection)
+        except Exception as error:
+            if self.dialect.is_disconnect(error, dbapi_connection, None):
+                raise exc.DisconnectionError("놀던 연결이 끊겨 있습니다") from error
+            raise
+        if not alive:
+            raise exc.DisconnectionError("놀던 연결이 응답하지 않습니다")
+
+
+def install_idle_ping(
+    engine,
+    *,
+    idle_seconds: float = IDLE_PING_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """비동기 엔진이면 안쪽 동기 엔진의 풀에 건다."""
+    sync_engine = getattr(engine, "sync_engine", engine)
+    ping = IdlePing(sync_engine.dialect, idle_seconds, clock)
+    event.listen(sync_engine, "checkin", ping.on_checkin)
+    event.listen(sync_engine, "checkout", ping.on_checkout)
+
+
 def create_engine(url: str) -> AsyncEngine:
     """앱이 시작될 때 한 번 만든다. 만들 때는 접속하지 않고 처음 쿼리할 때 접속한다.
 
     연결은 이벤트 루프에 묶이므로 전역에 두지 않고 lifespan이 만들고 닫는다.
     """
     normalized = normalize_database_url(url)
+    postgres = normalized.startswith("postgresql")
     # 제한 시간이 없으면 DB에 닿지 않을 때 요청이 끝없이 기다린다. 5초 안에 못 붙으면 503.
-    connect_args = {"connect_timeout": 5} if normalized.startswith("postgresql") else {}
-    return create_async_engine(normalized, pool_pre_ping=True, connect_args=connect_args)
+    connect_args = {"connect_timeout": 5, **KEEPALIVES} if postgres else {}
+    engine = create_async_engine(
+        normalized, pool_recycle=POOL_RECYCLE_SECONDS, connect_args=connect_args
+    )
+    install_idle_ping(engine)
+    return engine
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

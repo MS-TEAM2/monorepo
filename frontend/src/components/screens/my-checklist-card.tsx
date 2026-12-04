@@ -127,7 +127,7 @@ export function ChecklistCardView({
         ) : (
           summary.next && (
             <span className="flex items-center gap-2 rounded-2xl bg-secondary px-3.5 py-2.5 text-sm group-hover:bg-card">
-              <span className="shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary">
+              <span className="inline-flex items-center justify-center shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary">
                 다음 할 일
               </span>
               <span className="min-w-0 truncate font-bold text-foreground">{summary.next.title}</span>
