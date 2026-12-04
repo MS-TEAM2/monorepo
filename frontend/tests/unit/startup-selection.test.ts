@@ -151,8 +151,8 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     expect(markup).toContain("이 동네 집계를 불러오는 중이에요");
     // 집계 이름은 `행정동 집계`가 아니라 그 동 이름으로 적는다
     expect(markup).not.toContain("행정동 집계");
-    // 행정동 기준이면 반경 매장 수는 접어 둔다
-    expect(markup).toContain("반경 500m 매장 수도 보기");
+    // 행정동 기준이면 반경 매장 수는 펼쳐 볼 수도 없다
+    expect(markup).not.toContain("반경 500m 매장 수도 보기");
   });
 
   it("업종을 고르지 않았으면(전체) 9종 합계를 보이고, 업종별 표는 5줄만 보인 뒤 더보기로 펼친다", () => {
@@ -219,18 +219,18 @@ describe("S03 상권 요약 잠금 (Notion 기획서 S03)", () => {
     expect(render(false, undefined, [picked[0]!], "radius")).not.toContain("업종별 매장 수");
   });
 
-  it("반경 기준이면 반경 매장 수를 위에 보이고, 행정동 지표는 접어 둔다", () => {
+  it("반경 기준이면 반경 매장 수만 보이고, 행정동 지표는 펼쳐 볼 수도 없다", () => {
     const markup = render(false, undefined, undefined, "radius");
     expect(markup).toContain('aria-label="반경 500m 매장 수"');
-    expect(markup).toMatch(/\S+동 상권 지표도 보기/);
+    expect(markup).not.toMatch(/\S+동 상권 지표도 보기/);
     expect(markup).not.toContain("이 동네 집계를 불러오는 중이에요");
   });
 
-  it("행정동 기준이면 동 안 매장 수와 상권 지표를 위에 보이고, 반경 매장 수는 접어 둔다", () => {
+  it("행정동 기준이면 동 안 매장 수와 상권 지표만 보이고, 반경 매장 수는 펼쳐 볼 수도 없다", () => {
     const markup = render(false);
     expect(markup).toMatch(/aria-label="\S+동 안 매장 수"/);
     expect(markup).toContain("이 동네 집계를 불러오는 중이에요");
-    expect(markup).toContain("반경 500m 매장 수도 보기");
+    expect(markup).not.toContain("반경 500m 매장 수도 보기");
     expect(markup).not.toContain('aria-label="반경 500m 매장 수"');
   });
 

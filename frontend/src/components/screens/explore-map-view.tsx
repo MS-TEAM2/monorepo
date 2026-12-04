@@ -39,7 +39,6 @@ import { useCategorySummaries } from "@/lib/use-category-summaries";
 import {
   dongIndicatorRowsFrom,
   dongStoreRowsFrom,
-  radiusCountsFrom,
   radiusRowsFrom,
   type CategoryCountsRow,
   type StoreCounts,
@@ -93,9 +92,6 @@ const ALL_LAYERS: MapLayers = { pin: true, radius: true, stores: true, summary: 
 const NO_STORES: PlacedStore[] = [];
 /** 업종별 표에서 처음에 보여 줄 줄 수 */
 const TABLE_PREVIEW_ROWS = 5;
-/** 펼친 다른 기준 결과. 펼칠 때 위에서 살짝 내려오며 나타난다 */
-const OTHER_PANEL =
-  "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200";
 
 /** 스켈레톤 반짝임. 요약 카드 바탕(secondary)에서도 보이게 선 색으로 칠하고, 동작 줄이기를 켜면 멈춘다 */
 const PULSE = "animate-pulse bg-line-strong motion-reduce:animate-none";
@@ -534,10 +530,6 @@ export function ExploreMapView({
     opened: stats?.opened1y ?? null,
     closed: stats?.closed1y ?? null,
   };
-  // 행정동 기준에서 펼쳐 보는 반경 합계는 반경 A07 에서 온다
-  const radiusCounts = radiusCountsFrom(mapData.summary);
-  // 고르지 않은 기준의 결과를 펼쳐 봤는지. 기준을 바꾸면 다시 접힌다
-  const [otherOpenFor, setOtherOpenFor] = useState<MapArea | null>(null);
   // 업종별 표는 5줄까지만 보이고 나머지는 `더보기`로 펼친다(전체 9종이면 패널이 길어진다). 조건이 바뀌면 다시 접힌다
   const [moreOpen, setMoreOpen] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const isMore = (id: string) => moreOpen.key === selectionKey && moreOpen.ids.includes(id);
@@ -564,7 +556,6 @@ export function ExploreMapView({
         />
       </button>
     );
-  const otherOpen = otherOpenFor === area;
   // 지도에는 선택한 반경(행정동 탭이면 경계) 안의 매장만 그린다
   const storesInside = useMemo(() => storesWithDistance.filter((e) => e.inside), [storesWithDistance]);
   /** 반경 안 영업 매장 목록. 누르면 그 매장을 고르고 지도를 매장 위치로 옮긴다 */
@@ -853,54 +844,23 @@ export function ExploreMapView({
       )}
     </section>
   );
-  /** 고르지 않은 기준의 결과를 펼치고 접는 줄 */
-  const otherToggle = (label: string, locked: boolean) => (
-    <button
-      type="button"
-      aria-expanded={otherOpen}
-      onClick={() => setOtherOpenFor(otherOpen ? null : area)}
-      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl border border-dashed border-line-strong px-4 text-sm font-bold text-ink-600 transition-colors hover:border-brand-300 hover:text-primary"
-    >
-      <span className="inline-flex items-center gap-1.5">
-        {label}
-        {locked && <Lock className="size-3.5 text-ink-400" aria-label="로그인 필요" />}
-      </span>
-      <ChevronDown
-        className={cn("size-4 shrink-0 transition-transform duration-200", otherOpen && "rotate-180")}
-        aria-hidden="true"
-      />
-    </button>
-  );
   const summaryBody = (
     <div
       data-coach="explore-summary"
       className="max-h-[min(460px,55dvh)] space-y-4 overflow-y-auto p-5 md:max-h-none md:overflow-visible sheet:max-h-none sheet:space-y-3 sheet:overflow-visible sheet:p-4"
     >
-      {/* 고른 기준의 결과를 위에 크게, 다른 기준의 결과는 아래에 접어 둔다. 반경은 매장 수, 행정동은 상권 지표라 둘 다 필요하다 */}
+      {/* 고른 기준의 결과만 보여 준다. 지도에 그린 범위(반경 원·행정동 경계)와 요약의 범위가 어긋나지 않게 다른 기준은 펼쳐 보지 않는다 */}
       {area === "dong" ? (
         <>
           {storeCounts(`${dongLabel} 안`, areaCounts, dongStoreRows, { loading: mapData.loading, rowsLoading: false })}
           {dongIndicators}
           <BoundaryNote state={boundaryState} />
-          {otherToggle(`반경 ${radiusLabel} 매장 수도 보기`, false)}
-          {otherOpen && (
-            <div className={OTHER_PANEL}>
-              {storeCounts(`반경 ${radiusLabel}`, radiusCounts, radiusRows, {
-                loading: mapData.summaryLoading,
-                rowsLoading: categorySummaries.loading,
-              })}
-            </div>
-          )}
         </>
       ) : (
-        <>
-          {storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
-            loading: mapData.loading || mapData.summaryLoading,
-            rowsLoading: categorySummaries.loading,
-          })}
-          {otherToggle(`${dongLabel} 상권 지표도 보기`, dongLocked)}
-          {otherOpen && <div className={OTHER_PANEL}>{dongIndicators}</div>}
-        </>
+        storeCounts(`반경 ${radiusLabel}`, areaCounts, radiusRows, {
+          loading: mapData.loading || mapData.summaryLoading,
+          rowsLoading: categorySummaries.loading,
+        })
       )}
       {/* 다음 행동 버튼은 요약을 스크롤해도 창 아래에 붙어 있다 (웹 요약 창·앱 분석창 모두 이 창 안에서 스크롤된다) */}
       <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid grid-cols-2 gap-2 border-t border-border bg-card/95 px-5 pt-3 pb-5 sheet:-mx-4 sheet:-mb-4 sheet:px-4 sheet:pt-2.5 sheet:pb-4">
