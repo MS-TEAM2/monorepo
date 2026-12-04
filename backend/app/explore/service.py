@@ -1,6 +1,9 @@
 """상권 탐색 업무 규칙. A03·A04는 SCRUM-100, A05는 SCRUM-102, A07 반경 지표는 SCRUM-111,
 A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 제한은 SCRUM-183."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -419,7 +422,21 @@ def _in_last_year(column, base_date: date):
 async def radius_stats(
     db: AsyncSession, lat: float, lng: float, radius: int, categories: list[str]
 ) -> RadiusStats:
+    """업종을 확인한 뒤 `_radius_stats`로 계산한다. 이미 확인했으면 `_radius_stats`를 쓴다."""
+    try:
+        requested = await requested_categories(db, categories)
+    except SQLAlchemyError:
+        raise _database_error() from None
+    return await _radius_stats(db, lat, lng, radius, requested)
+
+
+async def _radius_stats(
+    db: AsyncSession, lat: float, lng: float, radius: int, requested: list[str]
+) -> RadiusStats:
     """A07 `radius_stats`. 선택한 업종의 반경 안 영업 중 매장 수와 최근 1년 개업·폐업 수.
+
+    `requested`는 `requested_categories`로 이미 확인한 업종이다. 요약은 같은 확인을 두 번 하지
+    않으려고 이 함수를 바로 부른다(SCRUM-358).
 
     업종이 여러 개면 업종 전체의 합계다. 5건 미만 마스킹도 합계에 적용하고, 기준일은 선택한
     업종의 자료 기준일 중 가장 이른 날이다.
@@ -428,7 +445,6 @@ async def radius_stats(
     지금 폐업했어도 세고, 폐업 수는 폐업일로 센다. 서울 밖 판정은 요약 API(SCRUM-113)가 한다.
     """
     try:
-        requested = await requested_categories(db, categories)
         in_radius, _ = _within_radius(lat, lng, radius)
         same_category = (Store.category_id.in_(requested), *in_radius)
         base_date = await _stores_base_date(db, requested)
@@ -715,6 +731,37 @@ async def dong_stats(
     )
 
 
+@asynccontextmanager
+async def _side_session(db: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """같은 엔진에 붙는 세션을 하나 더 연다. 세션 하나를 동시에 쓸 수 없어서 나눠 쓴다."""
+    async with AsyncSession(bind=db.bind, expire_on_commit=False) as session:
+        yield session
+
+
+async def _radius_and_dong_stats(
+    db: AsyncSession,
+    lat: float,
+    lng: float,
+    radius: int,
+    categories: list[str],
+    dong_code: str,
+    population_suspended: bool,
+) -> tuple[RadiusStats, DongStats | None]:
+    """반경 집계와 행정동 통계는 서로 독립이라 세션을 나눠 동시에 실행한다(SCRUM-358).
+
+    한쪽이 실패하면 다른 쪽을 취소하고 그 오류를 그대로 올린다(오류 묶음으로 감싸지 않는다).
+    """
+    try:
+        async with _side_session(db) as side, asyncio.TaskGroup() as group:
+            radius_task = group.create_task(_radius_stats(db, lat, lng, radius, categories))
+            dong_task = group.create_task(
+                dong_stats(side, dong_code, categories, population_suspended=population_suspended)
+            )
+    except BaseExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return radius_task.result(), dong_task.result()
+
+
 async def get_area_summary(
     db: AsyncSession,
     lat: float,
@@ -739,14 +786,13 @@ async def get_area_summary(
         categories = await requested_categories(db, categories)
     except SQLAlchemyError:
         raise _database_error() from None
-    radius_result = await radius_stats(db, lat, lng, radius, categories)
     area_region = AreaRegion(
         dong_code=region.dong_code, dong_name=region.dong_name, gu_name=region.gu_name
     )
     if not logged_in:
         return AreaSummaryResponse(
             region=area_region,
-            radius_stats=radius_result,
+            radius_stats=await _radius_stats(db, lat, lng, radius, categories),
             dong_stats=None,
             missing=[],
             locked=["dong_stats"],
@@ -754,8 +800,8 @@ async def get_area_summary(
 
     if population_suspended is None:
         population_suspended = settings.population_suspended
-    stats = await dong_stats(
-        db, region.dong_code, categories, population_suspended=population_suspended
+    radius_result, stats = await _radius_and_dong_stats(
+        db, lat, lng, radius, categories, region.dong_code, population_suspended
     )
     return AreaSummaryResponse(
         region=area_region,
