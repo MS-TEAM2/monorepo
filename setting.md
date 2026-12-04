@@ -192,7 +192,7 @@ gh auth login
 
 1. 휴대폰에 Expo Go 설치, PC와 같은 Wi-Fi 에 연결.
 2. 터미널 셋: `uv run uvicorn app.main:app --reload --app-dir backend --host 0.0.0.0` / `pnpm dev` / `pnpm dev:mobile`.
-3. 백엔드 `.env`에 `CORS_ORIGIN_REGEX` 줄의 주석을 푼다(`.env.example` 참고).
+3. 백엔드 `.env`에 `CORS_ORIGIN_REGEX` 줄의 주석을 푼다(`backend/.env.example` 참고).
 4. `pnpm dev:mobile` 화면의 QR 코드를 휴대폰으로 스캔하면 앱이 PC의 웹 개발 서버를 띄운다.
 
 **WSL2 사용자 주의**: WSL2 는 기본 설정에서 휴대폰이 PC 안의 개발 서버에 접속하지 못한다. Windows 의 `%UserProfile%\.wslconfig`에 `[wsl2]` 아래 `networkingMode=mirrored`를 넣고 WSL 을 재시작한 뒤, Windows 방화벽에서 3000·8000·8081 포트를 허용한다. 안 되면 웹을 배포된 미리보기 주소로 띄우도록 `mobile/.env`에 `EXPO_PUBLIC_WEB_URL`을 넣는다.
