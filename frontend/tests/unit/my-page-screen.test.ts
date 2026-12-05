@@ -33,4 +33,15 @@ describe("마이페이지 화면", () => {
     expect(html).not.toContain("예시 데이터");
     expect(html).not.toContain("데이터 출처");
   });
+
+  it("설정 메뉴는 앱(웹뷰)에서만 보이도록 app: 변형으로 숨긴다 (SCRUM-386)", () => {
+    const html = markup();
+    const item = html.match(/<li class="([^"]*)"><a [^>]*href="\/saved\/settings"/);
+    expect(item).not.toBeNull();
+    // 기본은 숨기고(hidden) 앱일 때만(app:block) 보인다
+    expect(item?.[1]).toContain("hidden");
+    expect(item?.[1]).toContain("app:block");
+    // 지원정책·데이터·한계 같은 다른 더 보기 메뉴는 웹에서도 보인다
+    expect(html).toContain('href="/policy"');
+  });
 });
