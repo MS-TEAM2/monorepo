@@ -1,5 +1,5 @@
 /**
- * S08 위험 특약(A16 `findings`)을 화면에 그리기 위한 순수 로직 (SCRUM-148).
+ * S08 위험 조항(A16 `findings`)을 화면에 그리기 위한 순수 로직 (SCRUM-148).
  * 이유·확인할 내용·질문·법령·수정 제안은 서버가 준 값만 보여 주고 화면에서 만들지 않는다.
  */
 
@@ -36,7 +36,7 @@ export const SEVERITY_LABELS: Record<FindingSeverity, string> = {
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = { high: 0, medium: 1, low: 2 };
 
-/** 특약 카드 한 장의 내용. 올린 계약서와 예시 계약서가 같은 카드를 쓴다 */
+/** 조항 카드 한 장의 내용. 올린 계약서와 예시 계약서가 같은 카드를 쓴다 */
 export type FindingCard = {
   id: string;
   title: string;
@@ -68,7 +68,7 @@ export function findingCards(findings: readonly ContractFinding[]): FindingCard[
     }));
 }
 
-/** 예시 계약서의 특약. 법령 문구는 원문을 대조한 조문이 아니라서 넘기지 않는다 */
+/** 예시 계약서의 조항. 법령 문구는 원문을 대조한 조문이 아니라서 넘기지 않는다 */
 export function exampleFindingCard(clause: RiskClause): FindingCard {
   return {
     id: clause.id,

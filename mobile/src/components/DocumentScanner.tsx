@@ -172,7 +172,7 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
     return (
       <View style={[styles.black, styles.center, { padding: 32 }]}>
         <Text style={styles.permissionTitle}>카메라를 쓸 수 있게 해 주세요</Text>
-        <Text style={styles.permissionBody}>계약서를 찍어 조건과 특약을 정리하는 데만 카메라를 써요.</Text>
+        <Text style={styles.permissionBody}>계약서를 찍어 조건과 조항을 정리하는 데만 카메라를 써요.</Text>
         <Pressable
           style={styles.permissionButton}
           onPress={() => (permission.canAskAgain ? void requestPermission() : void Linking.openSettings())}

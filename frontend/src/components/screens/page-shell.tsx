@@ -38,7 +38,7 @@ export function PageShell({
       >
         <p>
           서울시 인허가({META.licenseDate})와 서울시 상권분석({META.commercialQuarter}) 자료를 참고해 계산해요. 진단과
-          계약서 특약 분석은 투자 권유나 법률 자문이 아니에요.
+          계약서 조항 분석은 투자 권유나 법률 자문이 아니에요.
         </p>
         <p>
           <Link href="/about-data" className="font-semibold text-ink-500 underline underline-offset-2">

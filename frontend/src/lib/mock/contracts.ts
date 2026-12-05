@@ -70,7 +70,7 @@ type SampleFinding = Pick<
 >;
 
 /**
- * 예시 계약서의 위험 특약. 이유·확인할 내용·질문은 서버의 고정 문구(ai_core/contract/risk.py)와 같다.
+ * 예시 계약서의 위험 조항. 이유·확인할 내용·질문은 서버의 고정 문구(ai_core/contract/risk.py)와 같다.
  * 서버처럼 쪽 → 규칙 순서이고, 법령(`law`)과 수정 제안(`suggestion`)은 확인 전이라 비운다.
  */
 const SAMPLE_FINDINGS: readonly SampleFinding[] = [
@@ -218,8 +218,8 @@ function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
         rule_id: null,
         severity: null,
         reason: "상가건물 임대차보호법 제10조보다 임차인에게 불리할 수 있어 확인이 필요합니다.",
-        check_points: ["함께 표시한 조문과 이 특약의 차이", "임차인에게 불리하게 바뀌는 부분"],
-        question: "이 특약은 법에서 정한 것보다 임차인에게 불리한 부분이 있나요?",
+        check_points: ["함께 표시한 조문과 이 조항의 차이", "임차인에게 불리하게 바뀌는 부분"],
+        question: "이 조항은 법에서 정한 것보다 임차인에게 불리한 부분이 있나요?",
         laws: [
           {
             ...SANGIM,
@@ -405,7 +405,7 @@ defineMock("PATCH", "/api/v1/contracts/{id}/terms", ({ authenticated, path, body
   return updated;
 });
 
-// A47·A48: 읽지 못한 특약을 직접 더하고 지운다. 서버처럼 자동 분석은 하지 않고 확인 필요로 맨 뒤에 붙인다
+// A47·A48: 읽지 못한 조항을 직접 더하고 지운다. 서버처럼 자동 분석은 하지 않고 확인 필요로 맨 뒤에 붙인다
 defineMock("POST", "/api/v1/contracts/{id}/clauses", ({ authenticated, path, body }): ContractDetail => {
   const detail = findContract(authenticated, path);
   if (detail.status === "processing") throw new ApiError("conflict", 409, "contract_processing");
@@ -425,9 +425,9 @@ defineMock("POST", "/api/v1/contracts/{id}/clauses", ({ authenticated, path, bod
     phrase: null,
     rule_id: null,
     severity: null,
-    reason: "직접 추가한 특약이에요. 자동 분석을 하지 않아 위험한지는 판단하지 않았어요.",
+    reason: "직접 추가한 조항이에요. 자동 분석을 하지 않아 위험한지는 판단하지 않았어요.",
     check_points: ["계약서 원문과 같은 내용인지", "금액·기간·조건이 분명하게 적혀 있는지"],
-    question: "이 특약이 어떤 뜻이고 어떤 경우에 적용되는지 설명해 주실 수 있나요?",
+    question: "이 조항이 어떤 뜻이고 어떤 경우에 적용되는지 설명해 주실 수 있나요?",
     laws: [],
     source: "user" as const,
   };

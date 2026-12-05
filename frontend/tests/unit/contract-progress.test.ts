@@ -514,7 +514,7 @@ describe("진행·실패 예시 응답", () => {
     expect(after(id, 4)).toMatchObject({ status: "failed", error_code: code, original_deleted: true });
   });
 
-  it("처리 중과 실패에는 조건과 특약이 비어 있다", () => {
+  it("처리 중과 실패에는 조건과 조항이 비어 있다", () => {
     for (const steps of [0, 4]) {
       expect(after(SAMPLE_PROGRESS_IDS.unreadable, steps)).toMatchObject({ terms: [], findings: [] });
     }

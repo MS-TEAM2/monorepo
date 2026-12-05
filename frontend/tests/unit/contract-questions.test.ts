@@ -21,31 +21,31 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** 실제 특약이 아닌 시험용 값 */
+/** 실제 조항이 아닌 시험용 값 */
 const card = (title: string, question: string) => ({ title, question });
 
 describe("중개사 확인 질문 글", () => {
-  it("머리글 아래에 특약 이름과 질문을 화면 순서로 번호를 매긴다", () => {
-    expect(brokerQuestions([card("특약 가", "질문 가"), card("특약 나", "질문 나")])).toEqual({
-      text: "[계약 전 중개사 확인 질문]\n1. (특약 가) 질문 가\n2. (특약 나) 질문 나",
+  it("머리글 아래에 조항 이름과 질문을 화면 순서로 번호를 매긴다", () => {
+    expect(brokerQuestions([card("조항 가", "질문 가"), card("조항 나", "질문 나")])).toEqual({
+      text: "[계약 전 중개사 확인 질문]\n1. (조항 가) 질문 가\n2. (조항 나) 질문 나",
       count: 2,
     });
   });
 
   it("같은 질문은 한 번만 넣고 개수도 한 번으로 센다", () => {
     const result = brokerQuestions([
-      card("특약 가", "질문 가"),
-      card("특약 가", "질문 가"),
-      card("특약 나", "질문 나"),
+      card("조항 가", "질문 가"),
+      card("조항 가", "질문 가"),
+      card("조항 나", "질문 나"),
     ]);
 
     expect(result.count).toBe(2);
     expect(result.text.match(/질문 가/g)).toHaveLength(1);
-    expect(result.text).toContain("2. (특약 나) 질문 나");
+    expect(result.text).toContain("2. (조항 나) 질문 나");
   });
 
   it("예시 응답과 대상은 머리글에 표시한다", () => {
-    const { text } = brokerQuestions([card("특약 가", "질문 가")], { sample: true, target: ["시험 주소", "카페"] });
+    const { text } = brokerQuestions([card("조항 가", "질문 가")], { sample: true, target: ["시험 주소", "카페"] });
 
     expect(text.split("\n")[0]).toBe("[예시 데이터 · 계약 전 중개사 확인 질문 · 시험 주소 · 카페]");
   });
@@ -212,7 +212,7 @@ describe("올린 계약서의 질문 버튼", () => {
   const render = (findings: ReturnType<typeof sampleContractDetail>["findings"]) =>
     renderToStaticMarkup(createElement(ContractFindings, { findings }));
 
-  it("특약이 있으면 질문 전체 복사와 공유 버튼을 특약 카드보다 먼저 보여 준다", () => {
+  it("조항이 있으면 질문 전체 복사와 공유 버튼을 조항 카드보다 먼저 보여 준다", () => {
     const html = render(sampleContractDetail().findings);
     const positions = ["법률 자문이 아닌 검토 보조", "질문 전체 복사", ">공유</button>", "중개사에게 물어볼 질문"].map(
       (text) => html.indexOf(text),
@@ -222,7 +222,7 @@ describe("올린 계약서의 질문 버튼", () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
-  it("특약이 없으면 버튼을 만들지 않는다", () => {
+  it("조항이 없으면 버튼을 만들지 않는다", () => {
     expect(render([])).not.toContain("<button");
   });
 });

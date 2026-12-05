@@ -12,7 +12,7 @@ import { useSessionStatus } from "@/lib/use-session";
 /** 지우는 자료 (스펙 specs/session-privacy R3). 확인 문구와 화면에 같은 목록을 쓴다 */
 export const DELETION_TARGETS = [
   "진단과 손익 계산",
-  "계약서 분석 결과(조건·근거·위험 특약)",
+  "계약서 분석 결과(조건·근거·위험 조항)",
   "남아 있는 계약서 원본과 글자 인식 보관분",
   "저장한 자리",
 ] as const;

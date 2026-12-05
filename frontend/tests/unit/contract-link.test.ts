@@ -351,10 +351,10 @@ describe("S08 연결 상태별 화면", () => {
       }),
     );
 
-  it("연결 전에는 비교하기·확인한 조건·특약만 보여 준다", () => {
+  it("연결 전에는 비교하기·확인한 조건·조항만 보여 준다", () => {
     const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    for (const text of ["내 진단과 연결하고 비교 보기", "확인한 조건", "월세", "특약 검토 결과"]) {
+    for (const text of ["내 진단과 연결하고 비교 보기", "확인한 조건", "월세", "조항 검토 결과"]) {
       expect(html).toContain(text);
     }
     for (const hidden of ["손익 전후 변화", "전후 비교 보기", "진단 바꾸기", "연결 해제"]) {

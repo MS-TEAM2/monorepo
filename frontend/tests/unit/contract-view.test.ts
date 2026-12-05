@@ -127,7 +127,7 @@ describe("S08 예시 결과 화면", () => {
       ...COMPARISON_TEXTS,
       "보증금을 돌려받지 못하면 손실이 더 커질 수 있어요",
       "생존확률은 바뀌지 않아요",
-      "꼭 확인할 특약",
+      "꼭 확인할 조항",
     ].map((text) => html.indexOf(text));
 
     expect(positions).not.toContain(-1);
@@ -137,11 +137,11 @@ describe("S08 예시 결과 화면", () => {
   it.each([
     ["진단에 연결되지 않은 계약", NO_LINK, "진단에 연결되지 않은 계약이에요"],
     ["마이페이지에서 다시 연 결과", null, "진단 연결을 확인할 수 없어요"],
-  ])("%s은 전후 비교를 숨기고 특약은 보여 준다", (_name, draft, reason) => {
+  ])("%s은 전후 비교를 숨기고 조항은 보여 준다", (_name, draft, reason) => {
     const html = renderResult(draft);
 
     expect(html).toContain(reason);
-    expect(html).toContain("꼭 확인할 특약");
+    expect(html).toContain("꼭 확인할 조항");
     for (const hidden of COMPARISON_TEXTS) expect(html).not.toContain(hidden);
   });
 

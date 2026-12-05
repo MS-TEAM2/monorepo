@@ -136,7 +136,7 @@ export function ContractServerTerms({
     fieldsFromTerms(detail.terms).map((field) => (manual ? { ...field, needsInput: false } : field)),
   );
   const [saving, setSaving] = useState(false);
-  // 읽지 못한 특약을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
+  // 읽지 못한 조항을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
   const [judgments, setJudgments] = useState(detail.judgments);
   const { navigate } = useRequireLogin();
   const resaving = detail.status === "confirmed";
@@ -156,7 +156,7 @@ export function ContractServerTerms({
       // 처음 확인을 마치면 결과 화면에서 검토 완료를 축하한다. 고쳐 다시 저장할 때는 토스트만 (SCRUM-372)
       if (resaving) notify.success("조건 확인을 저장했어요");
       else markContractCelebration(detail.id);
-      // 저장은 이 화면의 마지막 단계다. 따로 누르지 않아도 바로 다음 화면(위험 특약·반영 결과)으로 간다
+      // 저장은 이 화면의 마지막 단계다. 따로 누르지 않아도 바로 다음 화면(위험 조항·반영 결과)으로 간다
       navigate(contractResultHref(detail.id));
     } catch (reason) {
       const failure = saveFailure(reason);
@@ -173,7 +173,7 @@ export function ContractServerTerms({
       {!manual && <ContractPreview source="server" files={files} />}
       {!manual && judgments && (
         <section className="space-y-2 rounded-3xl border border-border bg-card p-4 shadow-sm">
-          <p className="text-sm text-ink-600">계약서의 특약을 빠짐없이 읽었는지 확인해 보세요.</p>
+          <p className="text-sm text-ink-600">계약서의 조항을 빠짐없이 읽었는지 확인해 보세요.</p>
           <ContractClauseButton
             contractId={detail.id}
             judgments={judgments}

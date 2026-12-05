@@ -36,9 +36,9 @@ const VERDICT_STYLES: Record<JudgmentVerdict, { icon: LucideIcon; card: string; 
 };
 
 /**
- * S08 올린 계약서의 특약별 판정 (A16 `judgments`, SCRUM-268).
- * 맨 위 요약으로 위험도를 한눈에 알리고, 확인이 필요한 특약만 카드로 보여 준다.
- * 괜찮음으로 본 특약은 목록으로 보여 주지 않고 건수만 알린다(SCRUM-317). 법령은 카드 안에서 접어 둔다.
+ * S08 올린 계약서의 조항별 판정 (A16 `judgments`, SCRUM-268).
+ * 맨 위 요약으로 위험도를 한눈에 알리고, 확인이 필요한 조항만 카드로 보여 준다.
+ * 괜찮음으로 본 조항은 목록으로 보여 주지 않고 건수만 알린다(SCRUM-317). 법령은 카드 안에서 접어 둔다.
  */
 export function ContractJudgmentsSection({
   contractId,
@@ -47,13 +47,13 @@ export function ContractJudgmentsSection({
 }: {
   contractId: string;
   judgments: ContractJudgments;
-  /** 읽어 낸 특약을 모두 보는 창에서 특약을 더하거나 지우면 응답으로 화면을 바꾼다 (SCRUM-381) */
+  /** 읽어 낸 조항을 모두 보는 창에서 조항을 더하거나 지우면 응답으로 화면을 바꾼다 (SCRUM-381) */
   onChange: (detail: ContractDetail) => void;
 }) {
   const { cards, counts } = judgmentView(judgments);
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
-      <h2 className="font-extrabold text-foreground">특약 검토 결과</h2>
+      <h2 className="font-extrabold text-foreground">조항 검토 결과</h2>
       <JudgmentSummary counts={counts} />
       <ContractClauseButton contractId={contractId} judgments={judgments} onChange={onChange} />
       {judgments.status === "failed" && (
@@ -72,7 +72,7 @@ export function ContractJudgmentsSection({
         </>
       ) : (
         <p className="text-sm text-ink-600">
-          확인한 범위에서 짚을 만한 특약이 없어요. 이 검토는 계약서 전체의 안전을 보장하지 않으니 계약서 전체를 직접
+          확인한 범위에서 짚을 만한 조항이 없어요. 이 검토는 계약서 전체의 안전을 보장하지 않으니 계약서 전체를 직접
           확인해 주세요.
         </p>
       )}
@@ -81,13 +81,13 @@ export function ContractJudgmentsSection({
   );
 }
 
-/** "확인한 특약 N건" 아래에 "주의 N · 확인 필요 N". 건수가 0이어도 모두 보여 줘서 위치가 바뀌지 않게 한다 */
+/** "확인한 조항 N건" 아래에 "주의 N · 확인 필요 N". 건수가 0이어도 모두 보여 줘서 위치가 바뀌지 않게 한다 */
 function JudgmentSummary({ counts }: { counts: Record<JudgmentVerdict, number> }) {
   const order: JudgmentVerdict[] = ["caution", "check"];
   const total = counts.caution + counts.check + counts.ok;
   return (
     <div className="space-y-2">
-      <p className="text-sm text-ink-600">확인한 특약 {total}건 중</p>
+      <p className="text-sm text-ink-600">확인한 조항 {total}건 중</p>
       <ul className="flex flex-wrap gap-2" aria-label="판정 요약">
         {order.map((verdict) => {
           const { icon: Icon, chip } = VERDICT_STYLES[verdict];
@@ -230,7 +230,7 @@ function MoreDetails({ checkPoints, laws }: { checkPoints: readonly string[]; la
                 <LawItem key={`${law.law_name}-${law.article_no}`} law={law} />
               ))}
             </ul>
-            <p className="mt-1 text-xs text-ink-500">검색된 조문이며 이 특약에 적용되거나 위법이라는 뜻은 아니에요.</p>
+            <p className="mt-1 text-xs text-ink-500">검색된 조문이며 이 조항에 적용되거나 위법이라는 뜻은 아니에요.</p>
           </div>
         )}
       </div>

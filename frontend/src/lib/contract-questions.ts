@@ -1,6 +1,6 @@
 /**
  * S08 중개사 확인 질문의 복사·공유 (SCRUM-154).
- * 공유 글에는 특약 이름과 질문만 넣고 계약서 원문은 넣지 않는다.
+ * 공유 글에는 조항 이름과 질문만 넣고 계약서 원문은 넣지 않는다.
  * 앱·브라우저 기능은 인자(ShareDeps)로 받아 화면 없이 시험한다.
  */
 
@@ -14,7 +14,7 @@ export const QUESTIONS_TITLE = "계약 전 중개사 확인 질문";
 /** iOS 는 공유 시트를 닫아야 앱이 응답하므로 브리지 기본값(30초)보다 길게 기다린다 */
 export const APP_SHARE_TIMEOUT_MS = 5 * 60_000;
 
-/** 복사·공유할 글. 같은 질문은 처음 것만 넣고 화면의 특약 순서를 따른다 */
+/** 복사·공유할 글. 같은 질문은 처음 것만 넣고 화면의 조항 순서를 따른다 */
 export function brokerQuestions(
   cards: readonly Pick<FindingCard, "title" | "question">[],
   {

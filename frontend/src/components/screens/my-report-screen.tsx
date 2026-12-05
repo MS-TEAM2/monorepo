@@ -441,7 +441,7 @@ export function MyReportScreen() {
           <QuickAction
             icon={<FileText className="size-5" aria-hidden="true" />}
             label="계약서 검토"
-            hint="조건·특약 확인"
+            hint="조건·조항 확인"
             onClick={newContract}
           />
         </div>
