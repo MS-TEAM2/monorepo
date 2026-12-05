@@ -327,6 +327,10 @@ describe("S08 화면 상태", () => {
     expectInOrder(html, ["손익 전후 변화", "종료 조건 바꿔 다시 계산", "다시 계산하기"]);
     expect(html).toContain('value="500"');
     expect(html).toContain("법률 자문이 아닌 검토 보조입니다");
+    // 다시 계산하기는 보조 버튼이고, 결과 화면 하단의 큰 삭제 버튼 대신 상단 아이콘만 있다 (SCRUM-381)
+    expect(html).toMatch(/<button[^>]*border-input[^>]*>(?:(?!<\/button>)[\s\S])*다시 계산하기/);
+    expect(html).toContain('aria-label="이 계약 기록 삭제"');
+    expect(html).not.toContain(">이 계약 기록 삭제<");
   });
 
   it("진단에 연결되지 않은 계약은 지난 결과가 남아 있어도 비교를 숨긴다", () => {
@@ -377,13 +381,13 @@ describe("S07 → S08 이동", () => {
     const html = review(confirm(SAMPLE_CONTRACT_ID));
 
     expect(html).not.toContain(`href="/contract/result?id=${SAMPLE_CONTRACT_ID}"`);
-    expect(html).toContain("확인 완료하고 결과 보기");
+    expect(html).toContain("결과보기");
   });
 
   it("연결이 없는 계약도 버튼 글은 같다 (SCRUM-380)", () => {
     const html = review(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    expect(html).toContain("확인 완료하고 결과 보기");
+    expect(html).toContain("결과보기");
     expect(html).not.toContain("위험 특약 검토하기");
     expect(html).not.toContain("저장하고");
   });

@@ -181,6 +181,7 @@ function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
     check_points: [],
     question: "",
     laws: [],
+    source: "ocr" as const,
   };
   return {
     status: "ok",
@@ -189,6 +190,7 @@ function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
         id: "00000000-0000-4000-8000-0000000000b1",
         page_no: first?.page_no ?? 1,
         evidence_text: first?.evidence_text ?? "임차인은 계약 종료 시 권리금을 주장하지 않는다.",
+        source: "ocr" as const,
         verdict: "caution",
         phrase: "권리금을 주장하지 않는다",
         rule_id: "R05",
@@ -210,6 +212,7 @@ function sampleJudgments(): NonNullable<ContractDetail["judgments"]> {
         id: "00000000-0000-4000-8000-0000000000b2",
         page_no: 2,
         evidence_text: "임대인은 사전 통지 없이 점포의 시설 사용 방법을 바꿀 수 있다.",
+        source: "ocr" as const,
         verdict: "check",
         phrase: "사전 통지 없이",
         rule_id: null,
@@ -398,6 +401,51 @@ defineMock("PATCH", "/api/v1/contracts/{id}/terms", ({ authenticated, path, body
     ),
     application: null,
   };
+  saved.set(updated.id, updated);
+  return updated;
+});
+
+// A47·A48: 읽지 못한 특약을 직접 더하고 지운다. 서버처럼 자동 분석은 하지 않고 확인 필요로 맨 뒤에 붙인다
+defineMock("POST", "/api/v1/contracts/{id}/clauses", ({ authenticated, path, body }): ContractDetail => {
+  const detail = findContract(authenticated, path);
+  if (detail.status === "processing") throw new ApiError("conflict", 409, "contract_processing");
+  if (detail.status === "failed") throw new ApiError("conflict", 409, "contract_failed");
+  if (detail.judgments === null) throw new ApiError("conflict", 409, "judgments_unavailable");
+  const { text, page_no } = body as components["schemas"]["ContractClauseCreateRequest"];
+  const clean = text.trim();
+  if (clean === "" || clean.length > 500) throw new ApiError("validation", 422, "validation_error");
+  if (detail.judgments.items.filter((item) => item.source === "user").length >= 20) {
+    throw new ApiError("conflict", 409, "clause_limit");
+  }
+  const added = {
+    id: crypto.randomUUID(),
+    page_no: page_no ?? 0,
+    evidence_text: clean,
+    verdict: "check" as const,
+    phrase: null,
+    rule_id: null,
+    severity: null,
+    reason: "직접 추가한 특약이에요. 자동 분석을 하지 않아 위험한지는 판단하지 않았어요.",
+    check_points: ["계약서 원문과 같은 내용인지", "금액·기간·조건이 분명하게 적혀 있는지"],
+    question: "이 특약이 어떤 뜻이고 어떤 경우에 적용되는지 설명해 주실 수 있나요?",
+    laws: [],
+    source: "user" as const,
+  };
+  const updated: ContractDetail = {
+    ...detail,
+    judgments: { ...detail.judgments, items: [...detail.judgments.items, added] },
+  };
+  saved.set(updated.id, updated);
+  return updated;
+});
+
+defineMock("DELETE", "/api/v1/contracts/{id}/clauses/{clauseId}", ({ authenticated, path }): ContractDetail => {
+  const [, , , , , , clauseId = ""] = path.split("/");
+  const detail = findContract(authenticated, path);
+  if (detail.judgments === null) throw new ApiError("conflict", 409, "judgments_unavailable");
+  const items = detail.judgments.items.filter((item) => !(item.id === clauseId && item.source === "user"));
+  if (items.length === detail.judgments.items.length) throw new ApiError("not_found", 404, "not_found");
+  const updated: ContractDetail = { ...detail, judgments: { ...detail.judgments, items } };
   saved.set(updated.id, updated);
   return updated;
 });

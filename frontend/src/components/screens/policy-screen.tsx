@@ -113,7 +113,7 @@ export function PolicyScreen() {
   const policies = POLICIES.filter((policy) => selected === "전체" || policy.cat === selected);
 
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/saved", label: "마이페이지", wide: true }}>
       <div className="mx-auto max-w-3xl space-y-3">
         <PageIntro
           eyebrow="지원정책"

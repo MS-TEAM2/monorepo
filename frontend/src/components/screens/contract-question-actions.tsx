@@ -14,7 +14,7 @@ import {
   type QuestionNotice,
 } from "@/lib/contract-questions";
 
-/** S08 중개사 확인 질문의 `질문 복사`·`공유` 버튼과 결과 안내 */
+/** S08 중개사 확인 질문의 `질문 전체 복사`·`공유` 버튼과 결과 안내 */
 export function ContractQuestionActions({
   cards,
   sample,
@@ -56,7 +56,7 @@ export function ContractQuestionActions({
           className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground hover:bg-primary-hover"
         >
           <Copy className="size-4" aria-hidden="true" />
-          질문 복사
+          질문 전체 복사
         </button>
         <button
           type="button"

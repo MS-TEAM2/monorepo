@@ -96,6 +96,19 @@ describe("S08 계약 삭제 (A19, 스펙 specs/session-privacy R4·R6)", () => {
     expect(CONTRACT_DELETION_TARGETS).toHaveLength(3);
   });
 
+  it("아이콘 모양은 글자 없이 접근성 이름만 가진 작은 버튼이다 (SCRUM-381)", () => {
+    const html = renderToStaticMarkup(
+      createElement(ContractDeleteButton, {
+        contractId: SAMPLE_CONTRACT_ID,
+        status: "confirmed",
+        variant: "icon",
+        onDeleted: vi.fn(),
+      }),
+    );
+    expect(html).toContain('aria-label="이 계약 기록 삭제"');
+    expect(html).not.toContain(">이 계약 기록 삭제<");
+  });
+
   it.each([
     ["done", "계약 기록을 삭제했어요"],
     ["deleting", "삭제 처리 중"],

@@ -20,7 +20,7 @@ export function ContractResultScreen() {
   if (search === null) return null;
   const contractId = parseContractIdQuery(new URLSearchParams(search))?.contractId ?? null;
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/contract" }}>
       <ContractServerResult
         key={contractId}
         contractId={contractId}

@@ -15,11 +15,26 @@ export function ContractFrame({
   title,
   step,
   description,
+  headerAction,
   children,
-}: ContractFrameProps & { description?: string; children: ReactNode }) {
+}: ContractFrameProps & {
+  description?: string;
+  /** 제목 오른쪽 위에 두는 보조 행동(예: 삭제 아이콘) */
+  headerAction?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <PageIntro eyebrow="계약서 검토" title={title} description={description} />
+      {headerAction ? (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <PageIntro eyebrow="계약서 검토" title={title} description={description} />
+          </div>
+          {headerAction}
+        </div>
+      ) : (
+        <PageIntro eyebrow="계약서 검토" title={title} description={description} />
+      )}
       <StepProgress labels={CONTRACT_STAGE_LABELS} step={step} />
       {children}
     </div>

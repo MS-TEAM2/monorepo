@@ -37,7 +37,11 @@ export const RULE_HEADLINES: Record<string, string> = {
 /** 규칙이 찾지 못했지만 법령과 비교해 확인이 필요한 특약의 제목 */
 export const GENERIC_HEADLINE = "법과 비교해 확인이 필요해요";
 
-export function headlineOf(judgment: Pick<Judgment, "rule_id">): string {
+/** 사용자가 직접 더한 특약(A47)은 법령과 비교하지 않았으므로 그 사실을 제목으로 알린다 (SCRUM-381) */
+export const USER_CLAUSE_HEADLINE = "직접 추가한 특약이에요";
+
+export function headlineOf(judgment: Pick<Judgment, "rule_id" | "source">): string {
+  if (judgment.source === "user") return USER_CLAUSE_HEADLINE;
   return (judgment.rule_id && RULE_HEADLINES[judgment.rule_id]) || GENERIC_HEADLINE;
 }
 

@@ -49,6 +49,25 @@ export const updateContractTerms = (contractId: string, body: components["schema
   apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}/terms`, { method: "PATCH", body });
 
 /**
+ * A47 POST /api/v1/contracts/{contract_id}/clauses. 계약서에 있는데 목록에 없는 특약을 직접 더한다 (SCRUM-381).
+ * 응답은 A16 과 같다. 409 는 contract_processing · contract_failed · judgments_unavailable · clause_limit 이다.
+ */
+export type ContractClauseCreateRequest = components["schemas"]["ContractClauseCreateRequest"];
+
+export const addContractClause = (contractId: string, body: ContractClauseCreateRequest) =>
+  apiRequest<ContractDetail>(`/api/v1/contracts/${encodeURIComponent(contractId)}/clauses`, {
+    method: "POST",
+    body,
+  });
+
+/** A48 DELETE /api/v1/contracts/{contract_id}/clauses/{clause_id}. 직접 더한 특약만 지운다. 응답은 A16 과 같다 */
+export const deleteContractClause = (contractId: string, clauseId: string) =>
+  apiRequest<ContractDetail>(
+    `/api/v1/contracts/${encodeURIComponent(contractId)}/clauses/${encodeURIComponent(clauseId)}`,
+    { method: "DELETE" },
+  );
+
+/**
  * A18 POST /api/v1/contracts/{contract_id}/apply. 확인한 조건을 연결된 진단에 반영한다.
  * 부를 때마다 계산이 새로 생기고 A16 `application` 에는 가장 최근 것만 온다.
  * 409 는 contract_not_confirmed · contract_failed · contract_not_linked 다.

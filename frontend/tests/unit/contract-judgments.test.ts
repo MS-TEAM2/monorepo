@@ -38,6 +38,7 @@ const item = (patch: Partial<Judgment> = {}): Judgment => ({
   check_points: ["시험 확인"],
   question: "시험 질문?",
   laws: [],
+  source: "ocr",
   ...patch,
 });
 const judgments = (items: Judgment[], status: ContractJudgments["status"] = "ok"): ContractJudgments => ({
@@ -45,7 +46,16 @@ const judgments = (items: Judgment[], status: ContractJudgments["status"] = "ok"
   items,
 });
 const html = (value: ContractJudgments) =>
-  renderToStaticMarkup(createElement(ContractJudgmentsSection, { judgments: value }));
+  renderToStaticMarkup(
+    createElement(ContractJudgmentsSection, { contractId: "c1", judgments: value, onChange: () => undefined }),
+  );
+
+describe("직접 추가한 특약의 제목 (SCRUM-381)", () => {
+  it("법령과 비교하지 않았다는 제목을 쓴다", () => {
+    expect(headlineOf({ rule_id: null, source: "user" })).toBe("직접 추가한 특약이에요");
+    expect(headlineOf({ rule_id: null, source: "ocr" })).toBe(GENERIC_HEADLINE);
+  });
+});
 
 describe("judgmentView", () => {
   it("주의 → 확인 필요 순으로 카드를 만들고 같은 판정은 서버 순서를 둔다", () => {
@@ -94,8 +104,8 @@ describe("headlineOf", () => {
   });
 
   it("규칙이 없거나 모르는 번호면 일반 문구다", () => {
-    expect(headlineOf({ rule_id: null })).toBe(GENERIC_HEADLINE);
-    expect(headlineOf({ rule_id: "R99" })).toBe(GENERIC_HEADLINE);
+    expect(headlineOf({ rule_id: null, source: "ocr" })).toBe(GENERIC_HEADLINE);
+    expect(headlineOf({ rule_id: "R99", source: "ocr" })).toBe(GENERIC_HEADLINE);
   });
 
   it("위법이나 무효라고 단정하는 말을 쓰지 않는다 (R9)", () => {

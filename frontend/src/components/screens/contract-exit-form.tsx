@@ -7,6 +7,7 @@ import { YesNoChoice } from "@/components/screens/contract-terms-form";
 import { INC, NumberField } from "@/components/screens/number-field";
 import { MascotSpinner } from "@/components/mascot";
 import { MAX_EXIT_MONTH, type ExitForm, type ExitFormErrors } from "@/lib/contract-apply";
+import { cn } from "@/lib/utils";
 
 /** 만원 칸은 벗어나면 반올림해 보여 줘서, 소수가 있으면 적은 값을 그대로 알려 준다 */
 const decimalNote = (value: string) => (value.includes(".") ? `적은 값 ${value}만원` : undefined);
@@ -20,6 +21,7 @@ export function ContractExitForm({
   submitting,
   disabled = false,
   submitLabel,
+  secondary = false,
   onChange,
   onSubmit,
 }: {
@@ -32,6 +34,8 @@ export function ContractExitForm({
   /** 다른 작업(계약 삭제) 중이라 입력과 계산을 막는다 */
   disabled?: boolean;
   submitLabel: string;
+  /** 이미 계산한 뒤의 `다시 계산하기`처럼 꼭 눌러야 하는 행동이 아닐 때 보조 버튼으로 보여 준다 */
+  secondary?: boolean;
   onChange: (patch: Partial<ExitForm>) => void;
   onSubmit: () => void;
 }) {
@@ -107,7 +111,12 @@ export function ContractExitForm({
         type="button"
         disabled={submitting || disabled}
         onClick={onSubmit}
-        className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
+        className={cn(
+          "flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl font-extrabold transition-colors disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300",
+          secondary
+            ? "border border-input bg-card text-ink-700 hover:border-brand-light hover:text-brand"
+            : "bg-primary text-primary-foreground hover:bg-primary-hover",
+        )}
       >
         {submitting ? <MascotSpinner className="size-5" /> : <Calculator className="size-4" aria-hidden="true" />}
         {submitting ? "계산하는 중이에요…" : submitLabel}

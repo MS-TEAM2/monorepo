@@ -125,13 +125,14 @@ export function DiagnosisReportView({
           </div>
         </dl>
         {canViewInputs && (
+          // 입력 화면으로 되돌아가는 버튼처럼 보이지 않게, 읽기만 하는 보조 링크 모양으로 낮춘다 (SCRUM-381)
           <button
             type="button"
             onClick={onViewInputs}
-            className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl border border-input bg-card text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
+            className="mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-ink-500 underline-offset-2 hover:text-primary hover:underline"
           >
             <ListChecks className="size-4" aria-hidden="true" />
-            입력값 보기
+            진단에 쓴 입력값 보기
           </button>
         )}
       </section>

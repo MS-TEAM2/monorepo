@@ -620,7 +620,7 @@ export function DiagnosisReportScreen() {
   // 주소의 진단을 열기 전이나 열지 못했을 때는 보관 중인 다른 결과를 보여 주지 않는다
   if (idToOpen !== null) {
     return (
-      <PageShell>
+      <PageShell back={{ fallbackHref: "/diagnose" }}>
         <DiagnosisOpenNotice
           errorKind={failureKind}
           onRetry={() => {
@@ -638,14 +638,14 @@ export function DiagnosisReportScreen() {
   // 진단하거나 보관한 진단을 열면 diagnosedForm 이 채워진다
   if (!report || s.diagnosedForm === null) {
     return (
-      <PageShell>
+      <PageShell back={{ fallbackHref: "/diagnose" }}>
         <DiagnosisReportEmpty onPickOnMap={() => go("map")} />
       </PageShell>
     );
   }
 
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/diagnose" }}>
       {report && (
         <DiagnosisReportView
           // 제목은 진단 때 위치·업종이다. 지도에서 바꿨으면 지금 고른 값과 다시 진단하기를 안내한다 (SCRUM-242)
@@ -753,7 +753,7 @@ export function DiagnosisPreviewScreen() {
   // 로그인 없이 열리는 화면이다 (SCRUM-325). 진단 입력(S04)은 로그인해야 쓸 수 있어 버튼이 로그인 창을 띄운다
   const guest = useSessionStatus() !== "logged_in";
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/diagnose" }}>
       <div className="mx-auto max-w-xl space-y-4">
         <div
           role="note"

@@ -13,6 +13,7 @@ from app.contracts.schemas import (
     ContractAcceptedResponse,
     ContractApplication,
     ContractApplyRequest,
+    ContractClauseCreateRequest,
     ContractDetailResponse,
     ContractDiagnosisLinkRequest,
     ContractListResponse,
@@ -220,6 +221,45 @@ async def link_diagnosis(
     user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractDiagnosisLinkRequest
 ) -> ContractDetailResponse:
     return await service.link_diagnosis(db, user.user_id, contract_id, body)
+
+
+@router.post(
+    "/{contract_id}/clauses",
+    status_code=201,
+    response_model=ContractDetailResponse,
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
+    summary="읽지 못한 특약 직접 추가 (A47)",
+    description=(
+        "계약서에 있는데 특약 목록에 없는 특약을 사용자가 적어 `judgments.items`에 더한다. "
+        "자동 분석을 하지 않고 외부 서비스로 보내지 않으며, 더한 항목은 `source`가 `user`, "
+        "`verdict`가 `check`이고 이유·확인할 내용·질문은 고정 문구다. 항목은 목록 맨 뒤에 붙는다. "
+        "`text`는 1–500자, `page_no`는 선택이며 올린 계약서의 쪽 수를 넘으면 422다. "
+        "처리 중이면 409 `contract_processing`, 실패한 계약이면 409 `contract_failed`, "
+        "직접 작성했거나 판정을 실행하지 않아 특약 목록이 없는 계약이면 409 "
+        "`judgments_unavailable`, 20개를 넘기면 409 `clause_limit`이다. "
+        "다른 사용자의 계약과 취소 중인 계약은 404다. 응답은 A16과 같다."
+    ),
+)
+async def add_clause(
+    user: ConsentedUser, db: DbSession, contract_id: UUID, body: ContractClauseCreateRequest
+) -> ContractDetailResponse:
+    return await service.add_clause(db, user.user_id, contract_id, body)
+
+
+@router.delete(
+    "/{contract_id}/clauses/{clause_id}",
+    response_model=ContractDetailResponse,
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
+    summary="직접 추가한 특약 삭제 (A48)",
+    description=(
+        "A47로 직접 추가한 특약을 지운다. 계약서에서 읽은 특약이거나 없는 특약이면 404다. "
+        "처리 중·실패·특약 목록이 없는 계약의 오류는 A47과 같다. 응답은 A16과 같다."
+    ),
+)
+async def delete_clause(
+    user: ConsentedUser, db: DbSession, contract_id: UUID, clause_id: UUID
+) -> ContractDetailResponse:
+    return await service.delete_clause(db, user.user_id, contract_id, clause_id)
 
 
 @router.post(

@@ -5,8 +5,10 @@ import { useState } from "react";
 
 import { notify } from "@/components/feedback/toast";
 import { Reveal } from "@/components/motion";
+import { ContractClauseButton } from "@/components/screens/contract-clause-list";
 import { ContractQuestionActions } from "@/components/screens/contract-question-actions";
 import { FindingsDisclaimer } from "@/components/screens/contract-findings";
+import type { ContractDetail } from "@/lib/api/contracts";
 import { isMockMode } from "@/lib/api/mock";
 import { articleLabel, lawSourceHref } from "@/lib/contract-findings";
 import {
@@ -38,12 +40,22 @@ const VERDICT_STYLES: Record<JudgmentVerdict, { icon: LucideIcon; card: string; 
  * 맨 위 요약으로 위험도를 한눈에 알리고, 확인이 필요한 특약만 카드로 보여 준다.
  * 괜찮음으로 본 특약은 목록으로 보여 주지 않고 건수만 알린다(SCRUM-317). 법령은 카드 안에서 접어 둔다.
  */
-export function ContractJudgmentsSection({ judgments }: { judgments: ContractJudgments }) {
+export function ContractJudgmentsSection({
+  contractId,
+  judgments,
+  onChange,
+}: {
+  contractId: string;
+  judgments: ContractJudgments;
+  /** 읽어 낸 특약을 모두 보는 창에서 특약을 더하거나 지우면 응답으로 화면을 바꾼다 (SCRUM-381) */
+  onChange: (detail: ContractDetail) => void;
+}) {
   const { cards, counts } = judgmentView(judgments);
   return (
     <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm">
       <h2 className="font-extrabold text-foreground">특약 검토 결과</h2>
       <JudgmentSummary counts={counts} />
+      <ContractClauseButton contractId={contractId} judgments={judgments} onChange={onChange} />
       {judgments.status === "failed" && (
         <p className="rounded-2xl bg-secondary p-3 text-xs text-ink-500">
           이번에는 근거 법령을 붙이지 못했어요. 아래 판정은 계약서 문구만 보고 정했어요.

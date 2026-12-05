@@ -39,6 +39,7 @@ from app.contracts.schemas import (
     ContractApplication,
     ContractApplyExit,
     ContractApplyRequest,
+    ContractClauseCreateRequest,
     ContractDetailResponse,
     ContractDiagnosisLinkRequest,
     ContractExit,
@@ -982,7 +983,12 @@ def _judgments(contract: models.Contract) -> ContractJudgments | None:
         status=saved["status"],
         items=[
             ContractJudgment(
-                **{"phrase": None, **item, "laws": [{"plain": None, **law} for law in item["laws"]]}
+                **{
+                    "phrase": None,
+                    "source": "ocr",
+                    **item,
+                    "laws": [{"plain": None, **law} for law in item["laws"]],
+                }
             )
             for item in saved["items"]
         ],
@@ -1132,6 +1138,106 @@ async def list_contracts(
         next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None,
         total=total,
     )
+
+
+# 특약 직접 추가·삭제 (A47·A48)
+
+# 직접 추가한 특약은 자동 분석을 하지 않는다. 계약서 글을 외부 분석 서비스로 보내려면 개인정보
+# 마스킹을 거쳐야 해서, 사용자가 적은 글은 저장만 하고 위험 여부를 판단하지 않는다.
+MAX_USER_CLAUSES = 20
+USER_CLAUSE_REASON = "직접 추가한 특약이에요. 자동 분석을 하지 않아 위험한지는 판단하지 않았어요."
+USER_CLAUSE_CHECK_POINTS = ["계약서 원문과 같은 내용인지", "금액·기간·조건이 분명하게 적혀 있는지"]
+USER_CLAUSE_QUESTION = "이 특약이 어떤 뜻이고 어떤 경우에 적용되는지 설명해 주실 수 있나요?"
+
+
+def check_clause_target(contract: models.Contract) -> dict[str, Any]:
+    """특약을 더하거나 지울 수 있는 계약인지 검사하고 저장된 판정을 돌려준다. 상태를 먼저 본다."""
+    if contract.status == "processing":
+        raise AppError(409, "contract_processing", "계약서를 분석하는 중입니다")
+    if contract.status == "failed":
+        raise AppError(409, "contract_failed", "분석에 실패한 계약서입니다")
+    if contract.judgments is None:
+        # 직접 작성한 계약, 판정을 실행하지 않은 계약(옛 분석·검색 설정 없음)에는 특약 목록이 없다.
+        raise AppError(409, "judgments_unavailable", "특약 목록이 없는 계약입니다")
+    return dict(contract.judgments)
+
+
+def new_user_clause(body: ContractClauseCreateRequest, number: int) -> dict[str, Any]:
+    """직접 추가한 특약 한 줄. 같은 쪽의 읽은 줄보다 뒤에 오도록 줄 번호를 크게 둔다."""
+    return {
+        "id": str(uuid.uuid4()),
+        "page_no": body.page_no or 0,
+        "line_no": 10_000 + number,
+        "evidence_text": body.text,
+        "verdict": "check",
+        "phrase": None,
+        "rule_id": None,
+        "severity": None,
+        "reason": USER_CLAUSE_REASON,
+        "check_points": list(USER_CLAUSE_CHECK_POINTS),
+        "question": USER_CLAUSE_QUESTION,
+        "laws": [],
+        "source": "user",
+    }
+
+
+async def add_clause(
+    db: AsyncSession, user_id: uuid.UUID, contract_id: uuid.UUID, body: ContractClauseCreateRequest
+) -> ContractDetailResponse:
+    """A47. 읽지 못한 특약을 직접 적어 목록에 더한다. 외부 서비스는 부르지 않는다."""
+    try:
+        contract = await _find(db, user_id, contract_id, lock=True)
+        saved = check_clause_target(contract)
+        if body.page_no is not None and contract.page_count and body.page_no > contract.page_count:
+            await db.rollback()
+            raise AppError(422, "validation_error", "올린 계약서의 쪽 수보다 큰 쪽입니다")
+        added = sum(1 for item in saved["items"] if item.get("source") == "user")
+        if added >= MAX_USER_CLAUSES:
+            await db.rollback()
+            raise AppError(
+                409, "clause_limit", f"특약은 {MAX_USER_CLAUSES}개까지 직접 추가할 수 있습니다"
+            )
+        saved["items"] = [*saved["items"], new_user_clause(body, added)]
+        return await _save_judgments(db, contract, saved)
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+
+
+async def delete_clause(
+    db: AsyncSession, user_id: uuid.UUID, contract_id: uuid.UUID, clause_id: uuid.UUID
+) -> ContractDetailResponse:
+    """A48. 직접 추가한 특약만 지운다. 계약서에서 읽은 특약이나 없는 특약은 404다."""
+    try:
+        contract = await _find(db, user_id, contract_id, lock=True)
+        saved = check_clause_target(contract)
+        kept = [
+            item
+            for item in saved["items"]
+            if not (item["id"] == str(clause_id) and item.get("source") == "user")
+        ]
+        if len(kept) == len(saved["items"]):
+            await db.rollback()
+            raise AppError(404, "not_found", "특약을 찾을 수 없습니다")
+        saved["items"] = kept
+        return await _save_judgments(db, contract, saved)
+    except SQLAlchemyError:
+        await db.rollback()
+        raise _database_error() from None
+
+
+async def _save_judgments(
+    db: AsyncSession, contract: models.Contract, saved: dict[str, Any]
+) -> ContractDetailResponse:
+    now = datetime.now(UTC)
+    await db.execute(
+        update(models.Contract)
+        .where(models.Contract.id == contract.id)
+        .values(judgments=saved, updated_at=now)
+    )
+    await db.commit()
+    contract.judgments, contract.updated_at = saved, now
+    return await _detail(db, contract)
 
 
 # 진단 연결 (A33)

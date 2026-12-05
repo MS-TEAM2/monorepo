@@ -23,7 +23,7 @@
     "android": {
       "package": "com.axteam.service",
       "adaptiveIcon": {
-        "backgroundColor": "#db4e45",
+        "backgroundColor": "#fff4ea",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

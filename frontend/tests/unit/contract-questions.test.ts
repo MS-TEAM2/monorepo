@@ -212,9 +212,9 @@ describe("올린 계약서의 질문 버튼", () => {
   const render = (findings: ReturnType<typeof sampleContractDetail>["findings"]) =>
     renderToStaticMarkup(createElement(ContractFindings, { findings }));
 
-  it("특약이 있으면 질문 복사와 공유 버튼을 특약 카드보다 먼저 보여 준다", () => {
+  it("특약이 있으면 질문 전체 복사와 공유 버튼을 특약 카드보다 먼저 보여 준다", () => {
     const html = render(sampleContractDetail().findings);
-    const positions = ["법률 자문이 아닌 검토 보조", "질문 복사", ">공유</button>", "중개사에게 물어볼 질문"].map(
+    const positions = ["법률 자문이 아닌 검토 보조", "질문 전체 복사", ">공유</button>", "중개사에게 물어볼 질문"].map(
       (text) => html.indexOf(text),
     );
 
