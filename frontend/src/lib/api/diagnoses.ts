@@ -1,15 +1,22 @@
-import { apiRequest } from "./client";
+import { apiRequest, peekApiCache } from "./client";
 import type { components } from "./schema";
 
 /** A10 GET /api/v1/diagnoses (docs/api/openapi.yaml). 로그인 필요. 최신순, 마지막 쪽은 next_cursor 가 null */
 export type DiagnosisListItem = components["schemas"]["DiagnosisListItem"];
 export type DiagnosisList = components["schemas"]["DiagnosisListResponse"];
 
+/** 목록 응답을 잠깐 다시 쓴다. 다시 열 때 스켈레톤 없이 바로 보이고 기록이 바뀌면(올리기·삭제) 비워진다 (SCRUM-380) */
+const LIST_CACHE_MS = 30_000;
+
 export const listDiagnoses = (options: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) =>
   apiRequest<DiagnosisList>("/api/v1/diagnoses", {
     query: { limit: options.limit, cursor: options.cursor },
     signal,
+    cacheMs: LIST_CACHE_MS,
   });
+
+/** 이미 받아 둔 첫 쪽(오래됐어도). 없으면 undefined */
+export const peekDiagnoses = (limit: number) => peekApiCache<DiagnosisList>("/api/v1/diagnoses", { limit });
 
 /** A39·A40 선택 삭제의 요청·응답. 응답은 바로 지운 것·이어서 지울 것·이미 없던 것으로 나뉜다 */
 export type BulkDeleteResponse = components["schemas"]["BulkDeleteResponse"];

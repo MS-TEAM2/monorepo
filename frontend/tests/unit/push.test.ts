@@ -6,9 +6,11 @@ const mocks = vi.hoisted(() => ({
   getAppInfo: vi.fn(),
   registerPushDevice: vi.fn(),
   unregisterPushDevice: vi.fn(),
+  sessionStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/bridge", () => ({ callApp: mocks.callApp, getAppInfo: mocks.getAppInfo }));
+vi.mock("@/lib/session", () => ({ getSessionStatus: mocks.sessionStatus }));
 vi.mock("@/lib/api/push", () => ({
   registerPushDevice: mocks.registerPushDevice,
   unregisterPushDevice: mocks.unregisterPushDevice,
@@ -16,16 +18,18 @@ vi.mock("@/lib/api/push", () => ({
 
 import {
   forgetPushToken,
+  getPushPermission,
   hasAskedForPush,
   markAskedForPush,
+  openPushSettings,
   PUSH_TOKEN_KEY,
   registerPush,
   supportsPush,
+  supportsPushSettings,
   unregisterPush,
 } from "@/lib/push";
-import { closePushOptIn, isPushOptInOpen, offerPushOptIn } from "@/lib/push-prompt";
 
-const iosApp: AppInfo = { platform: "ios", appVersion: "0.1.0", bridgeVersion: 4 };
+const iosApp: AppInfo = { platform: "ios", appVersion: "0.1.0", bridgeVersion: 5 };
 const TOKEN = "ExponentPushToken[abcdefghijklmnopqrstuv]";
 
 function memoryStorage() {
@@ -44,7 +48,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", storage);
   mocks.getAppInfo.mockReturnValue(iosApp);
   for (const mock of Object.values(mocks)) if (mock !== mocks.getAppInfo) mock.mockReset();
-  closePushOptIn();
+  mocks.sessionStatus.mockReturnValue("logged_in");
 });
 
 afterEach(() => {
@@ -69,6 +73,16 @@ describe("registerPush", () => {
     expect(mocks.callApp).toHaveBeenCalledWith("registerPush", { prompt: true }, expect.any(Object));
     expect(mocks.registerPushDevice).toHaveBeenCalledWith(TOKEN);
     expect(storage.getItem(PUSH_TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it("로그아웃 상태(앱을 처음 열 때)는 권한만 받고 서버에 등록하지 않는다", async () => {
+    mocks.sessionStatus.mockReturnValue("logged_out");
+    mocks.callApp.mockResolvedValue({ status: "granted", token: TOKEN });
+
+    expect(await registerPush({ prompt: true })).toBe("permitted");
+
+    expect(mocks.registerPushDevice).not.toHaveBeenCalled();
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBeNull();
   });
 
   it("허용하지 않았으면 서버를 부르지 않는다", async () => {
@@ -129,24 +143,43 @@ describe("unregisterPush", () => {
   });
 });
 
-describe("알림 안내(offerPushOptIn)", () => {
-  it("iPhone 앱에서 처음 한 번만 연다", () => {
-    offerPushOptIn(iosApp);
-    expect(isPushOptInOpen()).toBe(true);
-
-    closePushOptIn();
+describe("앱을 처음 열 때 허용 요청 기록", () => {
+  it("한 번 물었다고 기억한다", () => {
+    expect(hasAskedForPush()).toBe(false);
     markAskedForPush();
-    offerPushOptIn(iosApp);
-
     expect(hasAskedForPush()).toBe(true);
-    expect(isPushOptInOpen()).toBe(false);
+  });
+});
+
+describe("알림 권한 상태·설정 앱 열기 (bridgeVersion 5)", () => {
+  it("bridgeVersion 5 이상 iPhone 앱만 지원한다", () => {
+    expect(supportsPushSettings(iosApp)).toBe(true);
+    expect(supportsPushSettings({ ...iosApp, bridgeVersion: 4 })).toBe(false);
+    expect(supportsPushSettings({ ...iosApp, platform: "android" })).toBe(false);
   });
 
-  it("브라우저·Android·구버전 앱에는 열지 않는다", () => {
-    offerPushOptIn(null);
-    offerPushOptIn({ ...iosApp, platform: "android" });
-    offerPushOptIn({ ...iosApp, bridgeVersion: 3 });
+  it("앱이 알려 준 권한 상태를 돌려준다", async () => {
+    mocks.callApp.mockResolvedValue({ status: "denied" });
 
-    expect(isPushOptInOpen()).toBe(false);
+    expect(await getPushPermission()).toBe("denied");
+    expect(mocks.callApp).toHaveBeenCalledWith("getPushPermission", {});
+  });
+
+  it("구버전 앱이거나 앱이 실패하면 unsupported 다", async () => {
+    mocks.getAppInfo.mockReturnValue({ ...iosApp, bridgeVersion: 4 });
+    expect(await getPushPermission()).toBe("unsupported");
+    expect(mocks.callApp).not.toHaveBeenCalled();
+
+    mocks.getAppInfo.mockReturnValue(iosApp);
+    mocks.callApp.mockRejectedValue(new Error("x"));
+    expect(await getPushPermission()).toBe("unsupported");
+  });
+
+  it("설정 앱을 연다. 구버전 앱에서는 열지 못한다", async () => {
+    mocks.callApp.mockResolvedValue({ opened: true });
+    expect(await openPushSettings()).toBe(true);
+
+    mocks.getAppInfo.mockReturnValue({ ...iosApp, bridgeVersion: 4 });
+    expect(await openPushSettings()).toBe(false);
   });
 });

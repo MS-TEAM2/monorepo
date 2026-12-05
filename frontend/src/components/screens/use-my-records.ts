@@ -18,8 +18,16 @@ type FetchPage<T> = (options: { limit?: number; cursor?: string }, signal?: Abor
  * 기록은 이 화면의 상태에만 두고 브라우저에 저장하지 않는다. 화면을 나가면 남은 조회를 멈춘다.
  * `fetchPage` 는 모듈에 있는 함수(listDiagnoses·listContracts)를 넘긴다.
  */
-export function useRecordPages<T extends { id: string }>(fetchPage: FetchPage<T>, limit: number) {
-  const [page, setPage] = useState(initialRecordPage<T>);
+export function useRecordPages<T extends { id: string }>(
+  fetchPage: FetchPage<T>,
+  limit: number,
+  /** 이미 받아 둔 첫 쪽. 있으면 스켈레톤 없이 먼저 보여 주고, 오래됐으면 조용히 다시 받아 바꾼다 (SCRUM-380) */
+  peekFirstPage?: (limit: number) => PageResponse<T> | undefined,
+) {
+  const [page, setPage] = useState(() => {
+    const cached = peekFirstPage?.(limit);
+    return cached ? appendRecordPage(initialRecordPage<T>(), cached) : initialRecordPage<T>();
+  });
   // attempt 는 같은 커서로 다시 부를 때도 조회가 다시 돌게 한다
   const [request, setRequest] = useState({ cursor: null as string | null, attempt: 0 });
   // 지금 목록. 삭제 응답을 기다리는 동안 다음 쪽이 들어와도 remove 가 최신 목록에서 빼게 한다
@@ -32,7 +40,9 @@ export function useRecordPages<T extends { id: string }>(fetchPage: FetchPage<T>
     const controller = new AbortController();
     fetchPage({ limit, cursor: request.cursor ?? undefined }, controller.signal).then(
       (response) => {
-        if (!controller.signal.aborted) setPage((previous) => appendRecordPage(previous, response));
+        if (controller.signal.aborted) return;
+        // 첫 쪽은 받아 둔 목록을 바꾼다(그 사이 지워진 기록이 남지 않게). 다음 쪽은 뒤에 이어 붙인다
+        setPage((previous) => appendRecordPage(request.cursor === null ? initialRecordPage<T>() : previous, response));
       },
       (error: unknown) => {
         if (!controller.signal.aborted) setPage((previous) => failRecordPage(previous, error));

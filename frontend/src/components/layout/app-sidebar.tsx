@@ -17,8 +17,8 @@ import { useRecordPages } from "@/components/screens/use-my-records";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listContracts } from "@/lib/api/contracts";
-import { listDiagnoses } from "@/lib/api/diagnoses";
+import { listContracts, peekContracts } from "@/lib/api/contracts";
+import { listDiagnoses, peekDiagnoses } from "@/lib/api/diagnoses";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { contractRecordHref } from "@/lib/contract-records";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
@@ -52,8 +52,8 @@ export function recordHref(entry: RecordEntry): string {
  * 메뉴가 열려 있고 로그인했을 때만 그려지므로, 그때만 부른다.
  */
 function SidebarRecords({ onOpen }: { onOpen: (entry: RecordEntry) => void }) {
-  const diagnoses = useRecordPages(listDiagnoses, SIDEBAR_RECENT);
-  const contracts = useRecordPages(listContracts, SIDEBAR_RECENT);
+  const diagnoses = useRecordPages(listDiagnoses, SIDEBAR_RECENT, peekDiagnoses);
+  const contracts = useRecordPages(listContracts, SIDEBAR_RECENT, peekContracts);
   if (isFirstLoad(diagnoses) || isFirstLoad(contracts)) {
     return <SidebarRecordsLoading />;
   }

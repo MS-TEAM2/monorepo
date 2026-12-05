@@ -10,7 +10,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Linking, Share } from "react-native";
 
 import { AUTH_RETURN_URL, isAllowedAuthCallback, isAllowedAuthStart } from "./auth-url-policy";
-import { registerForPush } from "./push";
+import { getPushPermission, registerForPush } from "./push";
 import { requestScan } from "./scan-session";
 
 type Handlers = {
@@ -37,6 +37,14 @@ const handlers: Handlers = {
   async registerPush({ prompt }) {
     // iPhone 만 푸시를 쓴다. 권한을 묻고 Expo 푸시 토큰을 돌려준다(Android 는 unsupported)
     return registerForPush(prompt);
+  },
+  async getPushPermission() {
+    return getPushPermission();
+  },
+  async openAppSettings() {
+    // 거부한 알림 권한은 앱이 다시 물을 수 없어 OS 설정 화면으로 보낸다
+    await Linking.openSettings();
+    return { opened: true };
   },
   async haptic({ style }) {
     await HAPTICS[style]();

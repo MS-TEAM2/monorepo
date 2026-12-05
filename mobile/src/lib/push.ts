@@ -32,20 +32,32 @@ export async function registerForPush(prompt: boolean): Promise<RegisterResult> 
   return { status: "granted", token: token.data };
 }
 
+/** 푸시 권한의 현재 상태. 권한 창은 띄우지 않는다 */
+export async function getPushPermission(): Promise<BridgeRequests["getPushPermission"]["result"]> {
+  if (Platform.OS !== "ios") return { status: "unsupported" };
+  const permission = await Notifications.getPermissionsAsync();
+  if (permission.granted) return { status: "granted" };
+  return { status: permission.canAskAgain ? "undetermined" : "denied" };
+}
+
 /**
- * 알림 수신 설정을 켠다(iPhone 만). 앱이 열려 있을 때는 화면이 이미 결과를 다시 조회하므로 알림을 띄우지 않고,
+ * 알림 수신 설정을 켠다(iPhone 만). 앱이 열려 있을 때는 계약서 결과 알림만 띄우고(정기 알림은 숨김),
  * 알림을 누르면 그 화면으로 이동할 경로를 보관한다. 앱이 꺼져 있다가 알림으로 열린 경우도 처리한다.
  */
 export function installPushHandlers(): () => void {
   if (Platform.OS !== "ios") return () => {};
 
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: false,
-      shouldShowList: false,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
+    // 계약서 결과는 다른 화면을 보고 있어도 알아야 해서 앱이 열려 있을 때도 띄운다. 정기 알림은 띄우지 않는다
+    handleNotification: async (notification) => {
+      const show = notification.request.content.data?.kind === "contract_result";
+      return {
+        shouldShowBanner: show,
+        shouldShowList: show,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      };
+    },
   });
 
   const open = (response: Notifications.NotificationResponse) => {

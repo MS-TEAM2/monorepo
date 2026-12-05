@@ -65,6 +65,29 @@ describe("registerPush (bridgeVersion 4)", () => {
   });
 });
 
+describe("getPushPermission·openAppSettings (bridgeVersion 5)", () => {
+  test.each(["getPushPermission", "openAppSettings"])("%s 는 빈 payload 로 받아들인다", (type) => {
+    expect(parseWebToAppMessage(JSON.stringify({ id: "1", type, payload: {} }))?.type).toBe(type);
+  });
+
+  test("payload 가 객체가 아니면 null", () => {
+    expect(parseWebToAppMessage(JSON.stringify({ id: "1", type: "openAppSettings", payload: null }))).toBeNull();
+  });
+});
+
+describe("resolvePushRoute 정기 알림 topic", () => {
+  test.each([
+    ["explore", "/explore"],
+    ["diagnose", "/diagnose"],
+    ["report", "/report"],
+    ["guide", "/guide"],
+    ["policy", "/policy"],
+    ["contract", "/contract"],
+  ])("%s 는 %s 로 간다", (topic, route) => {
+    expect(resolvePushRoute({ kind: "hourly_reminder", topic })).toBe(route);
+  });
+});
+
 describe("resolvePushRoute", () => {
   const id = "0b7e6c3a-5d2f-4c1e-9a8b-1234567890ab";
 
@@ -80,6 +103,8 @@ describe("resolvePushRoute", () => {
 
   test("정기 알림은 홈으로 간다", () => {
     expect(resolvePushRoute({ kind: "hourly_reminder" })).toBe("/");
+    expect(resolvePushRoute({ kind: "hourly_reminder", topic: "unknown" })).toBe("/");
+    expect(resolvePushRoute({ kind: "hourly_reminder", topic: "__proto__" })).toBe("/");
   });
 
   test.each([

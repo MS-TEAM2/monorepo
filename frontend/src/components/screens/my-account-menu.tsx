@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
-import { deleteMyData, getMe, logout, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
+import { deleteMyData, getMe, logout, peekMe, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
 import { PushSettingsRow } from "@/components/screens/push-settings";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -84,7 +84,11 @@ export function MyProfileCard({
 type MeState = { kind: "loading" } | { kind: "ok"; me: Me } | { kind: "error" };
 
 function useMe(enabled: boolean): MeState {
-  const [state, setState] = useState<MeState>({ kind: "loading" });
+  // 이미 받아 둔 내 정보가 있으면 스켈레톤 없이 바로 보여 주고, 오래됐으면 조용히 다시 받는다 (SCRUM-380)
+  const [state, setState] = useState<MeState>(() => {
+    const cached = peekMe();
+    return cached ? { kind: "ok", me: cached } : { kind: "loading" };
+  });
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();

@@ -25,8 +25,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { MascotSpinner } from "@/components/mascot";
-import { bulkDeleteContracts, listContracts, type ContractListItem } from "@/lib/api/contracts";
-import { bulkDeleteDiagnoses, listDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
+import { bulkDeleteContracts, listContracts, peekContracts, type ContractListItem } from "@/lib/api/contracts";
+import { bulkDeleteDiagnoses, listDiagnoses, peekDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
 import { contractRecordHref } from "@/lib/contract-records";
 import { PRIVACY_NOTES } from "@/lib/data-status";
@@ -404,8 +404,8 @@ function useRecordActions() {
 export function MyReportScreen() {
   const { now, resetAll, openLogin, newDiagnosis, newContract, openDiagnosisItem, openContractItem, openChecklist } =
     useRecordActions();
-  const diagnosisRecords = useRecordPages(listDiagnoses, MY_PAGE_FETCH_LIMIT);
-  const contractRecords = useRecordPages(listContracts, MY_PAGE_FETCH_LIMIT);
+  const diagnosisRecords = useRecordPages(listDiagnoses, MY_PAGE_FETCH_LIMIT, peekDiagnoses);
+  const contractRecords = useRecordPages(listContracts, MY_PAGE_FETCH_LIMIT, peekContracts);
   // 전체가 3개보다 많으면 전체 보기로 간다
   const moreDiagnoses = hasMoreThan(diagnosisRecords, MY_REPORT_PREVIEW_COUNT);
   const moreContracts = hasMoreThan(contractRecords, MY_REPORT_PREVIEW_COUNT);
@@ -603,7 +603,7 @@ export function MyReportAllScreen({ kind }: { kind: "diagnoses" | "contracts" })
  */
 function AllDiagnoses() {
   const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
-  const records = useRecordPages(listDiagnoses, ALL_PAGE_SIZE);
+  const records = useRecordPages(listDiagnoses, ALL_PAGE_SIZE, peekDiagnoses);
   // 지운 진단을 화면 상태가 들고 있으면 비운다. 남기면 다시 진단·계약서 올리기가 지운 진단을 가리킨다
   const bulk = useBulkDelete({
     noun: "진단",
@@ -641,7 +641,7 @@ function AllDiagnoses() {
 /** 계약서 검토 전체 (A32). 선택 삭제는 A40 이다 */
 function AllContracts() {
   const { now, openLogin, newContract, openContractItem } = useRecordActions();
-  const records = useRecordPages(listContracts, ALL_PAGE_SIZE);
+  const records = useRecordPages(listContracts, ALL_PAGE_SIZE, peekContracts);
   const bulk = useBulkDelete({ noun: "계약서", bulkDelete: bulkDeleteContracts, remove: records.remove });
   return (
     <AllRecordsShell

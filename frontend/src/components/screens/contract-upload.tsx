@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ChevronRight, FileText, ScanLine, Upload, X } from "lucide-react";
+import { Camera, FileText, ScanLine, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -12,8 +12,10 @@ import { alertAt, notify } from "@/components/feedback/toast";
 import { ContractScan } from "@/components/illustrations";
 import { CheckCircle } from "@/components/screens/check-circle";
 import { useAppInfo } from "@/hooks/use-app-info";
+import { AnalysisFailure, AnalysisProgress } from "@/components/screens/contract-progress";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { StickyActions } from "@/components/screens/sticky-actions";
+import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { MascotSpinner } from "@/components/mascot";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
@@ -43,7 +45,6 @@ import {
 import { formatMan } from "@/lib/mock/startup/calc";
 import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { useTabState } from "@/lib/tab-state";
-import { offerPushOptIn } from "@/lib/push-prompt";
 import { contractReviewHref } from "@/lib/routes";
 import { getSessionStatus } from "@/lib/session";
 import { useSessionStatus } from "@/lib/use-session";
@@ -78,8 +79,8 @@ export function ContractUpload({
   const [files, setFiles] = useTabState<File[]>("contract.files", []);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
-  const [acceptedId, setAcceptedId] = useState<string | null>(null);
-  const accepted = acceptedId !== null;
+  // 접수한 계약. 있으면 같은 화면에서 분석 단계를 보여 준다. 탭을 옮겼다 와도 이어서 본다 (SCRUM-380)
+  const [acceptedId, setAcceptedId] = useTabState<string | null>("contract.acceptedId", null);
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -114,7 +115,14 @@ export function ContractUpload({
     };
   }, [linkId, attempt]);
 
+  const analyzing = acceptedId !== null;
+  const analysis = useContractDetail(acceptedId);
+  const analyzed = analysis.current?.detail ?? null;
+  const analysisLost = acceptedId !== null && analysis.current?.failure != null;
+  const analysisReady = analyzed !== null && analyzed.status !== "processing" && analyzed.status !== "failed";
+
   const allConsented = consents.every(Boolean);
+  const stickyPickRef = useRef<HTMLInputElement>(null);
   const consentRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const appInfo = useAppInfo();
@@ -136,7 +144,13 @@ export function ContractUpload({
   const changeFiles = (next: File[]) => {
     setFiles(next);
     setFailure(null);
+  };
+
+  /** 다시 분석하기. 올려 둔 계약은 그대로 두고 화면만 처음(동의·스캔·파일 고르기)으로 돌린다 */
+  const restart = () => {
     setAcceptedId(null);
+    setFiles([]);
+    setFailure(null);
   };
 
   /** 동의 전에 찍기·고르기·올리기를 누르면 토스트로 알리고 동의 칸으로 데려간다 */
@@ -151,6 +165,14 @@ export function ContractUpload({
   };
   const lockedPick = () => {
     if (!promptLogin()) askConsent();
+  };
+
+  /** 파일이 없을 때 하단 버튼. 앱은 스캐너를, 그 밖에는 파일 창을 연다 */
+  const startPick = () => {
+    if (promptLogin()) return;
+    if (!allConsented) return askConsent();
+    if (canScan) return void scan();
+    stickyPickRef.current?.click();
   };
 
   const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
@@ -217,11 +239,9 @@ export function ContractUpload({
       );
       onAccepted?.({ files, diagnosisId: linkId, contractId: id });
       haptic("success");
-      notify.success("계약서를 접수했어요", { description: "분석이 끝나면 조건을 확인할 수 있어요." });
+      notify.info("계약서를 분석 중이에요", { description: "분석이 완료되면 푸시/알림으로 알려드려요." });
       setFiles([]);
       setAcceptedId(id);
-      // iPhone 앱이면 분석이 끝났을 때 알림으로 알려 드릴지 한 번 묻는다
-      offerPushOptIn(appInfo);
     } catch (error) {
       const next = uploadFailure(error, { linked: linkId !== null });
       if (next.kind === "diagnosis_not_found" && linkId) {
@@ -254,118 +274,120 @@ export function ContractUpload({
         onUnlink={() => setUnlinkedId(linkId)}
       />
 
-      {/* 올리면 무엇이 되는지 먼저 보여 준다. 실제 순서라 번호를 붙인다 */}
-      <div className="flex items-center gap-4 rounded-2xl bg-brand-50 p-4">
-        <ContractScan className="w-24 shrink-0" />
-        <ol className="space-y-1.5 text-sm text-ink-700">
-          {["계약서를 찍거나 골라요", "보증금·월세·특약을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
-            <li key={text} className="flex items-center gap-2">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-extrabold text-primary-foreground">
-                {i + 1}
-              </span>
-              {text}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
-      <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
-        <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
-      </div>
-
-      {/* 접수하면 다음 할 일은 `분석 상태 확인하기` 하나다. 찍기·고르기는 테두리 버튼으로 낮춰 채운 버튼이 하나만 보이게 한다 (SCRUM-372) */}
-      <div ref={pickerRef} className="space-y-2 rounded-2xl">
-        <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
-          {canScan ? (
-            <button
-              type="button"
-              onClick={scan}
-              disabled={busy || scanning}
-              aria-disabled={!allConsented || guest || undefined}
-              className={cn(
-                "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                accepted
-                  ? "border border-input bg-card text-foreground hover:border-brand-light"
-                  : allConsented && !guest
-                    ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-                    : "bg-primary/55 text-primary-foreground",
-              )}
-            >
-              {scanning ? <MascotSpinner className="size-6" /> : <ScanLine className="size-6" aria-hidden="true" />}
-              <span>
-                <span className="block text-[15px] leading-tight font-extrabold">
-                  {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
-                </span>
-                <span className="block text-xs opacity-80">안내선에 맞춰 한 장씩</span>
-              </span>
-            </button>
-          ) : showCamera ? (
-            <FilePicker
-              primary={!accepted}
-              icon={<Camera className="size-6" aria-hidden="true" />}
-              label="카메라로 찍기"
-              hint="종이 계약서"
-              accept={CAMERA_TYPES}
-              capture
-              locked={!allConsented || guest}
-              disabled={busy}
-              onLocked={lockedPick}
-              onChange={pickFiles}
-            />
-          ) : null}
-          <FilePicker
-            primary={!showCamera && !accepted}
-            compact={!showCamera}
-            icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
-            label="파일 고르기"
-            hint="사진·PDF"
-            accept={ACCEPTED_TYPES}
-            multiple
-            locked={!allConsented || guest}
-            disabled={busy}
-            onLocked={lockedPick}
-            onChange={pickFiles}
-          />
-        </div>
-        <p className="text-xs text-ink-500">
-          여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
-        </p>
-      </div>
-
-      {files.length > 0 && (
-        <ol aria-label="올릴 파일" className="space-y-2">
-          <AnimatePresence initial={false}>
-            {files.map((file, index) => (
-              <motion.li
-                key={`${file.name}-${file.size}-${file.lastModified}`}
-                layout
-                initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, x: -24, transition: { duration: 0.15 } }}
-                transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                className="flex items-center gap-3 rounded-2xl border border-border bg-card py-1.5 pr-1.5 pl-1.5"
-              >
-                <FileThumb file={file} page={index + 1} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
-                  <span className="block text-xs text-ink-500">
-                    {index + 1}쪽 · {formatFileSize(file.size)}
+      {/* 접수하면 같은 화면에서 동의·찍기·고르기 대신 분석 단계를 보여 준다 (SCRUM-380) */}
+      {!analyzing && (
+        <>
+          {/* 올리면 무엇이 되는지 먼저 보여 준다. 실제 순서라 번호를 붙인다 */}
+          <div className="flex items-center gap-4 rounded-2xl bg-brand-50 p-4">
+            <ContractScan className="w-24 shrink-0" />
+            <ol className="space-y-1.5 text-sm text-ink-700">
+              {["계약서를 찍거나 골라요", "보증금·월세·특약을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
+                <li key={text} className="flex items-center gap-2">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-extrabold text-primary-foreground">
+                    {i + 1}
                   </span>
-                </span>
+                  {text}
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {/* 동의 → 촬영·선택 순서는 스펙(contract-privacy-consent R6)대로 둔다. 동의 전에 누르면 동의 칸으로 안내한다 */}
+          <div ref={consentRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+            <ContractConsentList checked={consents} disabled={submitting} onChange={changeConsents} />
+          </div>
+
+          <div ref={pickerRef} className="space-y-2 rounded-2xl">
+            <div className={cn("grid gap-2", showCamera && "grid-cols-[1.4fr_1fr]")}>
+              {canScan ? (
                 <button
                   type="button"
-                  disabled={busy}
-                  aria-label={`${file.name} 빼기`}
-                  onClick={() => changeFiles(files.filter((_, i) => i !== index))}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+                  onClick={scan}
+                  disabled={busy || scanning}
+                  aria-disabled={!allConsented || guest || undefined}
+                  className={cn(
+                    "flex min-h-24 flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                    allConsented && !guest
+                      ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                      : "bg-primary/55 text-primary-foreground",
+                  )}
                 >
-                  <X className="size-4" aria-hidden="true" />
+                  {scanning ? <MascotSpinner className="size-6" /> : <ScanLine className="size-6" aria-hidden="true" />}
+                  <span>
+                    <span className="block text-[15px] leading-tight font-extrabold">
+                      {scanning ? "스캐너 여는 중…" : "계약서 스캔하기"}
+                    </span>
+                    <span className="block text-xs opacity-80">안내선에 맞춰 한 장씩</span>
+                  </span>
                 </button>
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </ol>
+              ) : showCamera ? (
+                <FilePicker
+                  primary
+                  icon={<Camera className="size-6" aria-hidden="true" />}
+                  label="카메라로 찍기"
+                  hint="종이 계약서"
+                  accept={CAMERA_TYPES}
+                  capture
+                  locked={!allConsented || guest}
+                  disabled={busy}
+                  onLocked={lockedPick}
+                  onChange={pickFiles}
+                />
+              ) : null}
+              <FilePicker
+                primary={!showCamera}
+                compact={!showCamera}
+                icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
+                label="파일 고르기"
+                hint="사진·PDF"
+                accept={ACCEPTED_TYPES}
+                multiple
+                locked={!allConsented || guest}
+                disabled={busy}
+                onLocked={lockedPick}
+                onChange={pickFiles}
+              />
+            </div>
+            <p className="text-xs text-ink-500">
+              여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
+            </p>
+          </div>
+
+          {files.length > 0 && (
+            <ol aria-label="올릴 파일" className="space-y-2">
+              <AnimatePresence initial={false}>
+                {files.map((file, index) => (
+                  <motion.li
+                    key={`${file.name}-${file.size}-${file.lastModified}`}
+                    layout
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -24, transition: { duration: 0.15 } }}
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="flex items-center gap-3 rounded-2xl border border-border bg-card py-1.5 pr-1.5 pl-1.5"
+                  >
+                    <FileThumb file={file} page={index + 1} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-foreground">{file.name}</span>
+                      <span className="block text-xs text-ink-500">
+                        {index + 1}쪽 · {formatFileSize(file.size)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`${file.name} 빼기`}
+                      onClick={() => changeFiles(files.filter((_, i) => i !== index))}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-xl text-ink-500 hover:bg-muted"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </ol>
+          )}
+        </>
       )}
 
       {failure?.kind === "message" && (
@@ -376,53 +398,106 @@ export function ContractUpload({
       )}
       {failure?.kind === "processing" && <ProcessingContractNotice />}
       {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
-      {acceptedId && (
-        <div
-          role="status"
-          className="space-y-3 rounded-2xl border border-success-line bg-success-soft p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
-        >
-          <p className="text-sm font-semibold text-success-700">
-            계약서를 접수했어요. 분석이 끝나면 조건을 확인할 수 있어요.
-          </p>
-          {/* 접수 뒤의 다음 단계라 이 화면에서 가장 강한(채운 주황) 버튼으로 둔다 */}
-          <Link
-            href={contractReviewHref(acceptedId)}
-            className="flex min-h-12 items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-colors hover:bg-primary-hover"
-          >
-            분석 상태 확인하기
-            <ChevronRight className="size-5" aria-hidden="true" />
-          </Link>
+      {analyzing && (
+        <div className="space-y-4">
+          {analysisLost ? (
+            <ErrorMessage>
+              <strong className="block">계약서를 불러오지 못했어요</strong>
+              분석을 이어서 볼 수 없어요. 다시 분석하기로 처음부터 올려 주세요.
+            </ErrorMessage>
+          ) : analyzed?.status === "failed" ? (
+            <AnalysisFailure detail={analyzed} onReupload={restart} />
+          ) : analysisReady ? (
+            <div
+              role="status"
+              className="rounded-2xl border border-success-line bg-success-soft p-4 text-sm font-semibold text-success-700"
+            >
+              분석이 끝났어요. 아래 버튼으로 결과를 확인하고 조건을 고쳐 주세요.
+            </div>
+          ) : (
+            <AnalysisProgress step={analyzed?.step ?? null} poll={analysis.poll} onCheck={analysis.checkNow} />
+          )}
         </div>
       )}
 
       <StickyActions surface="page">
-        {/* 준비가 덜 됐어도 누를 수 있게 둔다. 누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
-        <button
-          type="button"
-          disabled={busy}
-          aria-disabled={!canSubmit || undefined}
-          onClick={submit}
-          data-coach="contract-submit"
-          className={cn(
-            "min-h-12 w-full rounded-2xl font-extrabold shadow-float transition-colors disabled:cursor-not-allowed",
-            canSubmit || submitting
-              ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-              : "bg-muted text-ink-400 shadow-none",
-          )}
-        >
-          {submitting ? (
-            <span className="inline-flex items-center gap-1.5">
-              <MascotSpinner className="size-5" />
-              올리는 중이에요…
-            </span>
-          ) : preparing ? (
-            "사진을 준비하고 있어요…"
-          ) : guest ? (
-            "로그인하고 계약서 올리기"
-          ) : (
-            "계약서 올리기"
-          )}
-        </button>
+        {analyzing ? (
+          <div className="space-y-2">
+            {/* 분석이 끝나기 전에는 누를 수 없다. 끝나면 조건 확인(스텝2)으로 간다 */}
+            {analysisReady ? (
+              <Link
+                href={contractReviewHref(acceptedId)}
+                data-coach="contract-submit"
+                className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-primary font-extrabold text-primary-foreground shadow-float transition-colors hover:bg-primary-hover"
+              >
+                분석 결과 확인하기
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                data-coach="contract-submit"
+                className="min-h-12 w-full rounded-2xl bg-muted font-extrabold text-ink-400 disabled:cursor-not-allowed"
+              >
+                분석 결과 확인하기
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={restart}
+              className="flex min-h-11 w-full items-center justify-center rounded-2xl text-sm font-bold text-ink-600 underline underline-offset-2"
+            >
+              다시 분석하기
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* 파일이 없으면 스캔(앱)·고르기, 있으면 올리기. 준비가 덜 됐어도 누를 수 있게 둔다.
+                누르면 무엇이 빠졌는지 토스트로 알리고 그 칸으로 데려간다 */}
+            <button
+              type="button"
+              disabled={busy || scanning}
+              aria-disabled={(files.length > 0 && !canSubmit) || undefined}
+              onClick={files.length > 0 ? submit : startPick}
+              data-coach="contract-submit"
+              className={cn(
+                "min-h-12 w-full rounded-2xl font-extrabold shadow-float transition-colors disabled:cursor-not-allowed",
+                files.length === 0 || canSubmit || submitting
+                  ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                  : "bg-muted text-ink-400 shadow-none",
+              )}
+            >
+              {submitting ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <MascotSpinner className="size-5" />
+                  올리는 중이에요…
+                </span>
+              ) : preparing ? (
+                "사진을 준비하고 있어요…"
+              ) : files.length === 0 ? (
+                canScan ? (
+                  "계약서 스캔하기"
+                ) : (
+                  "계약서 고르기"
+                )
+              ) : guest ? (
+                "로그인하고 계약서 올리기"
+              ) : (
+                "계약서 올리기"
+              )}
+            </button>
+            <input
+              ref={stickyPickRef}
+              type="file"
+              accept={ACCEPTED_TYPES.join(",")}
+              multiple
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={pickFiles}
+              className="sr-only"
+            />
+          </>
+        )}
       </StickyActions>
     </div>
   );

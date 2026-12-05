@@ -1,4 +1,4 @@
-import { apiRequest, UPLOAD_TIMEOUT_MS } from "./client";
+import { apiRequest, peekApiCache, UPLOAD_TIMEOUT_MS } from "./client";
 import type { BulkDeleteResponse } from "./diagnoses";
 import type { components } from "./schema";
 import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./users";
@@ -18,11 +18,18 @@ export const createContract = (form: FormData) =>
 export type ContractList = components["schemas"]["ContractListResponse"];
 export type ContractListItem = components["schemas"]["ContractListItem"];
 
+/** 목록 응답을 잠깐 다시 쓴다. 다시 열 때 스켈레톤 없이 바로 보이고 기록이 바뀌면(올리기·삭제) 비워진다 (SCRUM-380) */
+const LIST_CACHE_MS = 30_000;
+
 export const listContracts = (options: { limit?: number; cursor?: string } = {}, signal?: AbortSignal) =>
   apiRequest<ContractList>("/api/v1/contracts", {
     query: { limit: options.limit, cursor: options.cursor },
     signal,
+    cacheMs: LIST_CACHE_MS,
   });
+
+/** 이미 받아 둔 첫 쪽(오래됐어도). 없으면 undefined */
+export const peekContracts = (limit: number) => peekApiCache<ContractList>("/api/v1/contracts", { limit });
 
 /**
  * A40 POST /api/v1/contracts/bulk-delete. 로그인 필요. 한 번에 1–50개, 삭제 방식은 A19 와 같다(처리 중이면 취소).

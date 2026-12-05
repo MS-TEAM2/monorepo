@@ -300,13 +300,14 @@ describe("S06 화면", () => {
     const markup = renderToStaticMarkup(createElement(ContractUpload, { diagnosisId: null, onShowExample: vi.fn() }));
     const inputs = markup.match(/<input[^>]*type="file"[^>]*>/g) ?? [];
 
-    // 브라우저(웹)에서는 카메라 찍기 버튼 없이 파일 고르기만 둔다. 찍기·스캔은 앱에서만
-    expect(inputs).toHaveLength(1);
-    expect(inputs.every((input) => input.includes('disabled=""'))).toBe(true);
+    // 브라우저(웹)에서는 카메라 찍기 버튼 없이 파일 고르기만 둔다. 찍기·스캔은 앱에서만.
+    // 하단 고정 버튼이 여는 숨은 입력이 하나 더 있고, 동의 전에는 칸 안의 입력만 잠겨 있다
+    expect(inputs).toHaveLength(2);
+    expect(inputs.filter((input) => input.includes('disabled=""'))).toHaveLength(1);
     expect(inputs.filter((input) => input.includes('capture="environment"'))).toHaveLength(0);
     expect(markup).not.toContain("카메라로 찍기");
-    // 올리기 버튼은 누를 수 있게 두되(누르면 로그인 창을 띄운다) 준비가 안 됐음을 알린다
-    expect(markup).toMatch(/<button[^>]*aria-disabled="true"[^>]*>로그인하고 계약서 올리기<\/button>/);
+    // 파일이 없을 때 하단 버튼은 계약서 고르기(앱은 스캔하기)다. 누르면 로그인 창을 띄운다
+    expect(markup).toMatch(/<button[^>]*>계약서 고르기<\/button>/);
     expect(markup).toContain("로그인하면 내 계약서를 올려 검토할 수 있어요");
     expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>계약서가 없어요/);
     expect(markup).toContain("파일당 10MB · 합계 20MB · 최대 10쪽");

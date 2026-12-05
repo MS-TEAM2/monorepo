@@ -46,13 +46,13 @@ def test_send_posts_fixed_messages_and_returns_unregistered_tokens():
         )
 
     messages = [
-        service._message(TOKEN_A, constants.HOURLY_REMINDER, {"kind": "hourly_reminder"}),
-        service._message(TOKEN_B, constants.HOURLY_REMINDER, {"kind": "hourly_reminder"}),
+        service._message(TOKEN_A, constants.HOURLY_REMINDERS[9][:2], {"kind": "hourly_reminder"}),
+        service._message(TOKEN_B, constants.HOURLY_REMINDERS[9][:2], {"kind": "hourly_reminder"}),
     ]
 
     assert send(handler, messages) == [TOKEN_B]
     assert sent == [messages]
-    assert messages[0]["body"] == "사장님, 창업하실 시간입니다~"
+    assert messages[0]["body"] == constants.HOURLY_REMINDERS[9][1]
 
 
 def test_send_splits_into_batches_of_100():
@@ -63,7 +63,7 @@ def test_send_splits_into_batches_of_100():
         sizes.append(len(batch))
         return httpx2.Response(200, json={"data": [{"status": "ok"}] * len(batch)})
 
-    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDER, {})] * 250
+    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDERS[9][:2], {})] * 250
 
     send(handler, messages)
 
@@ -80,7 +80,7 @@ def test_send_continues_after_a_failed_batch_and_logs_no_token(caplog):
         batch = json.loads(request.content)
         return httpx2.Response(200, json={"data": [{"status": "ok"}] * len(batch)})
 
-    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDER, {})] * 150
+    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDERS[9][:2], {})] * 150
 
     with caplog.at_level(logging.WARNING):
         assert send(handler, messages) == []
@@ -93,7 +93,7 @@ def test_send_survives_a_malformed_response():
     def handler(request):
         return httpx2.Response(200, text="not json")
 
-    assert send(handler, [service._message(TOKEN_A, constants.HOURLY_REMINDER, {})]) == []
+    assert send(handler, [service._message(TOKEN_A, constants.HOURLY_REMINDERS[9][:2], {})]) == []
 
 
 def test_send_adds_the_access_token_only_when_configured(monkeypatch):
@@ -105,7 +105,7 @@ def test_send_adds_the_access_token_only_when_configured(monkeypatch):
         headers.append(request.headers.get("authorization"))
         return httpx2.Response(200, json={"data": [{"status": "ok"}]})
 
-    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDER, {})]
+    messages = [service._message(TOKEN_A, constants.HOURLY_REMINDERS[9][:2], {})]
     send(handler, messages)
     monkeypatch.setattr(service.settings, "expo_access_token", SecretStr("secret-value"))
     send(handler, messages)
@@ -142,3 +142,16 @@ def test_hourly_reminder_only_runs_inside_the_daytime_window(utc, sends):
 
     assert bool(opened) is sends
     assert result == (None if sends else 0)
+
+
+def test_every_reminder_hour_has_its_own_copy_and_a_known_screen():
+    topics = {"explore", "diagnose", "report", "guide", "policy", "contract"}
+    hours = range(constants.REMINDER_FIRST_HOUR, constants.REMINDER_LAST_HOUR + 1)
+
+    assert set(constants.HOURLY_REMINDERS) == set(hours)
+    for title, body, topic in constants.HOURLY_REMINDERS.values():
+        assert topic in topics
+        assert 0 < len(title) <= 24 and 0 < len(body) <= 60
+    # 같은 문구가 이어서 오지 않게 한다
+    texts = [(title, body) for title, body, _ in constants.HOURLY_REMINDERS.values()]
+    assert len(set(texts)) == len(texts)

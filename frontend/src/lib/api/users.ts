@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { apiRequest, peekApiCache } from "./client";
 import { ApiError } from "./errors";
 import type { components } from "./schema";
 import { forgetPushToken, unregisterPush } from "@/lib/push";
@@ -36,9 +36,15 @@ export type LoginProviderName = Me["provider"];
 
 export const PROVIDER_LABEL: Record<LoginProviderName, string> = { google: "구글", kakao: "카카오" };
 
+const ME_PATH = "/api/v1/users/me";
+const ME_CACHE_MS = 5 * 60_000;
+
 /** A28 GET /api/v1/users/me. 공개 화면(S11)에서 부르므로 401 이어도 로그인 화면으로 보내지 않는다 */
 export const getMe = (signal?: AbortSignal) =>
-  apiRequest<Me>("/api/v1/users/me", { signal, redirectOnUnauthorized: false });
+  apiRequest<Me>(ME_PATH, { signal, redirectOnUnauthorized: false, cacheMs: ME_CACHE_MS });
+
+/** 이미 받아 둔 내 정보. 마이페이지를 다시 열 때 스켈레톤 없이 바로 보여 준다 (SCRUM-380) */
+export const peekMe = () => peekApiCache<Me>(ME_PATH);
 
 /**
  * A29 POST /api/v1/auth/logout. 이 기기의 로그인은 서버 응답과 관계없이 바로 끝낸다(스펙 R7).

@@ -9,7 +9,8 @@ vi.mock("@/lib/session", () => ({
   },
 }));
 
-import { apiRequest, onUnauthorized, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "@/lib/api/client";
+import { apiRequest, onUnauthorized, peekApiCache, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "@/lib/api/client";
+import { clearApiCache } from "@/lib/api/cache";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock, resetMocks } from "@/lib/api/mock";
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   session.token = null;
   session.cleared = 0;
   fetchMock.mockReset();
+  clearApiCache();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.com");
   vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
@@ -301,5 +303,110 @@ describe("응답 시간 제한 (SCRUM-361)", () => {
   it("제때 온 응답은 그대로 돌려준다", async () => {
     respond(200, { ok: true });
     await expect(apiRequest("/x", { timeoutMs: 1_000 })).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("조회 캐시 (SCRUM-380)", () => {
+  const PATH = "/api/v1/users/me";
+
+  it("유효 시간 안에는 같은 조회를 다시 부르지 않는다", async () => {
+    session.token = "t1";
+    respond(200, { name: "a" });
+
+    expect(await apiRequest(PATH, { cacheMs: 60_000 })).toEqual({ name: "a" });
+    expect(await apiRequest(PATH, { cacheMs: 60_000 })).toEqual({ name: "a" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("cacheMs 가 없으면 매번 부른다", async () => {
+    respond(200, { n: 1 });
+    respond(200, { n: 2 });
+
+    await apiRequest(PATH);
+    expect(await apiRequest(PATH)).toEqual({ n: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("유효 시간이 지나면 다시 부른다", async () => {
+    vi.useFakeTimers();
+    try {
+      respond(200, { n: 1 });
+      respond(200, { n: 2 });
+
+      await apiRequest(PATH, { cacheMs: 1000 });
+      vi.advanceTimersByTime(1500);
+
+      expect(await apiRequest(PATH, { cacheMs: 1000 })).toEqual({ n: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("쿼리가 다르면 다른 응답이다", async () => {
+    respond(200, { page: 1 });
+    respond(200, { page: 2 });
+
+    await apiRequest("/api/v1/contracts", { query: { limit: 3 }, cacheMs: 60_000 });
+    const other = await apiRequest("/api/v1/contracts", { query: { limit: 20 }, cacheMs: 60_000 });
+
+    expect(other).toEqual({ page: 2 });
+  });
+
+  it("내용을 바꾸는 요청이 끝나면 저장해 둔 응답을 비운다", async () => {
+    respond(200, { n: 1 });
+    respond(204);
+    respond(200, { n: 2 });
+
+    await apiRequest(PATH, { cacheMs: 60_000 });
+    await apiRequest("/api/v1/contracts", { method: "POST", body: {} });
+
+    expect(peekApiCache(PATH)).toBeUndefined();
+    expect(await apiRequest(PATH, { cacheMs: 60_000 })).toEqual({ n: 2 });
+  });
+
+  it("다른 계정의 응답을 돌려주지 않는다", async () => {
+    session.token = "user-a";
+    respond(200, { who: "a" });
+    respond(200, { who: "b" });
+
+    await apiRequest(PATH, { cacheMs: 60_000 });
+    session.token = "user-b";
+
+    expect(peekApiCache(PATH)).toBeUndefined();
+    expect(await apiRequest(PATH, { cacheMs: 60_000 })).toEqual({ who: "b" });
+  });
+
+  it("실패한 응답은 저장하지 않는다", async () => {
+    respond(500);
+    respond(200, { ok: true });
+
+    await kindOf(apiRequest(PATH, { cacheMs: 60_000 }));
+
+    expect(await apiRequest(PATH, { cacheMs: 60_000 })).toEqual({ ok: true });
+  });
+
+  it("조회 도중 비워졌다면 늦게 온 응답은 저장하지 않는다", async () => {
+    let release: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)));
+    respond(204);
+
+    const pending = apiRequest(PATH, { cacheMs: 60_000 });
+    await apiRequest("/api/v1/contracts", { method: "POST", body: {} });
+    release(new Response(JSON.stringify({ stale: true }), { status: 200 }));
+    await pending;
+
+    expect(peekApiCache(PATH)).toBeUndefined();
+  });
+
+  it("401 이면 저장해 둔 응답도 비운다", async () => {
+    session.token = "t1";
+    respond(200, { n: 1 });
+    await apiRequest(PATH, { cacheMs: 60_000 });
+    respond(401);
+    await kindOf(apiRequest("/api/v1/diagnoses", { redirectOnUnauthorized: false }));
+
+    session.token = "t1";
+    expect(peekApiCache(PATH)).toBeUndefined();
   });
 });

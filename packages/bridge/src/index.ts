@@ -10,13 +10,16 @@
  */
 
 /** 앱과 웹이 서로 다른 버전일 때(앱은 스토어 심사로 늦게 배포된다) 기능 지원 여부를 판단하는 번호. */
-export const BRIDGE_VERSION = 4;
+export const BRIDGE_VERSION = 5;
 
 /** 이 번호부터 scanDocument·haptic 을 지원한다 */
 export const NATIVE_SCAN_BRIDGE_VERSION = 3;
 
 /** 이 번호부터 registerPush(푸시 알림 권한·토큰)를 지원한다. 구버전 앱에는 알림 안내를 보여 주지 않는다 */
 export const NATIVE_PUSH_BRIDGE_VERSION = 4;
+
+/** 이 번호부터 getPushPermission·openAppSettings 를 지원한다. 구버전 앱은 알림 상태를 알 수 없다 */
+export const NATIVE_PUSH_SETTINGS_BRIDGE_VERSION = 5;
 
 /** 앱이 웹뷰 User-Agent 끝에 붙이는 이름. 예: "... AXApp/0.1.0" */
 export const APP_USER_AGENT_NAME = "AXApp";
@@ -69,6 +72,19 @@ export type BridgeRequests = {
     payload: { prompt: boolean };
     result: { status: "granted"; token: string } | { status: "denied" | "unsupported" };
   };
+  /**
+   * 푸시 알림 권한의 현재 상태. 권한 창은 띄우지 않는다. 아직 묻지 않았으면 undetermined, 거부했으면 denied
+   * (iOS 는 거부하면 앱이 다시 물을 수 없어 설정 앱에서 켜야 한다). Android 는 unsupported. (bridgeVersion 5+)
+   */
+  getPushPermission: {
+    payload: Record<string, never>;
+    result: { status: "granted" | "denied" | "undetermined" | "unsupported" };
+  };
+  /** 이 앱의 OS 설정 화면을 연다. 거부한 알림 권한을 켜러 갈 때 쓴다. (bridgeVersion 5+) */
+  openAppSettings: {
+    payload: Record<string, never>;
+    result: { opened: boolean };
+  };
   /** 짧은 진동. 단계 완료·오류 같은 순간에만 쓴다. (bridgeVersion 3+) */
   haptic: {
     payload: { style: HapticStyle };
@@ -97,6 +113,8 @@ const REQUEST_TYPES: readonly BridgeRequestType[] = [
   "scanDocument",
   "haptic",
   "registerPush",
+  "getPushPermission",
+  "openAppSettings",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -134,6 +152,9 @@ function isValidPayload(type: BridgeRequestType, payload: unknown): boolean {
       );
     case "registerPush":
       return typeof payload.prompt === "boolean";
+    case "getPushPermission":
+    case "openAppSettings":
+      return true;
     case "haptic":
       return typeof payload.style === "string" && (HAPTIC_STYLES as readonly string[]).includes(payload.style);
   }
@@ -166,17 +187,32 @@ export function toInjectedAppInfo(info: AppInfo): string {
   return `window.${APP_INFO_GLOBAL} = ${JSON.stringify(info)}; true;`;
 }
 
+/** 정기 알림 topic 별로 여는 화면. 서버는 주소를 보내지 않고 이 허용 목록에서만 경로를 만든다 */
+const PUSH_TOPIC_ROUTES: Readonly<Record<string, string>> = {
+  explore: "/explore",
+  diagnose: "/diagnose",
+  report: "/report",
+  guide: "/guide",
+  policy: "/policy",
+  contract: "/contract",
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * 푸시 알림의 data 를 웹 안에서 열 경로로 바꾼다. 알 수 없는 종류나 형식이 틀린 값은 null.
  * 서버는 주소를 보내지 않고 종류와 계약 ID 만 보낸다. 경로는 여기서 만들어 우리 화면만 열린다.
  * - 계약서 분석 완료 → 조건 확인(/contract/review?id=), 실패 → 계약서 올리기(/contract)
- * - 정기 알림 → 홈(/)
+ * - 정기 알림 → topic 에 맞는 기능 화면, 모르는 topic 이면 홈(/)
  */
 export function resolvePushRoute(data: unknown): string | null {
   if (!isRecord(data)) return null;
-  if (data.kind === "hourly_reminder") return "/";
+  if (data.kind === "hourly_reminder") {
+    // 정기 알림은 시각마다 어울리는 기능 화면으로 간다. 모르는 topic(새 서버·옛 앱)은 홈이다
+    return typeof data.topic === "string" && Object.hasOwn(PUSH_TOPIC_ROUTES, data.topic)
+      ? PUSH_TOPIC_ROUTES[data.topic]!
+      : "/";
+  }
   if (data.kind !== "contract_result") return null;
   if (data.result === "failed") return "/contract";
   if (data.result === "completed" && typeof data.contract_id === "string" && UUID.test(data.contract_id)) {

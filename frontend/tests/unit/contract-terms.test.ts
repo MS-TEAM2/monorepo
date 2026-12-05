@@ -712,6 +712,21 @@ describe("조건 확인 화면", () => {
   const patched = (key: string, patch: Partial<ContractField>) =>
     createContractFields().map((field) => (field.key === key ? { ...field, ...patch } : field));
 
+  it("확인이 필요한 항목을 위로 올려 먼저 보여 준다 (SCRUM-380)", () => {
+    const html = renderForm(patched("rent", { needsInput: true }));
+
+    expect(html).toMatch(/확인이 필요한 항목 \d+개/);
+    expect(html.indexOf("확인이 필요한 항목")).toBeLessThan(html.indexOf("자동으로 읽은 항목"));
+    // 확인이 필요한 월세 카드가 다른 카드보다 위에 있다
+    expect(html.indexOf('data-term-keys="rent"')).toBeLessThan(html.indexOf("자동으로 읽은 항목"));
+  });
+
+  it("확인이 필요한 항목이 없으면 제목 없이 그대로 보여 준다", () => {
+    const html = renderForm(createContractFields().map((field) => ({ ...field, needsInput: false, conf: 100 })));
+
+    expect(html).not.toContain("확인이 필요한 항목");
+  });
+
   it("조건 8개를 카드로 보여 주고 시작일·종료일은 계약 기간 카드 하나에 묶는다", () => {
     const html = renderForm(createContractFields());
 
@@ -805,8 +820,10 @@ describe("조건 확인 화면", () => {
 
     expect(count(html, "<details")).toBe(2);
     expect(html).not.toMatch(/<details[^>]* open/);
-    expect(html.indexOf("위약금에 남은 월세·관리비 포함")).toBeLessThan(html.indexOf("<details"));
-    expect(html.indexOf("중도해지 가능 여부")).toBeGreaterThan(html.indexOf("<details"));
+    // 확인이 필요한 카드가 위로 올라가도, 한 카드 안에서는 남은 월세 포함이 먼저고 세부 조건이 접힌다
+    const overlap = html.indexOf("위약금에 남은 월세·관리비 포함");
+    expect(html.indexOf("<details", overlap)).toBeGreaterThan(overlap);
+    expect(html.lastIndexOf("<details", html.indexOf("중도해지 가능 여부"))).toBeGreaterThan(overlap);
     expect(html).toContain("세부 조건 고치기 (선택)");
     expect(html).toContain(">중도해지 가능</p>");
     expect(html).toContain("원상복구 범위 적기 (선택)");
