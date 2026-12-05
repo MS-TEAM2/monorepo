@@ -240,7 +240,14 @@ export function DiagnosisOptions({
                 {/* 월세를 불러오지 못한 항목은 월세만 뺀다 */}
                 {rent !== null && (
                   <span className="block text-xs text-ink-600 tabular-nums">
-                    {rent === undefined ? "입력 월세 확인 중…" : rentLabel(rent)}
+                    {rent === undefined ? (
+                      <>
+                        <Skeleton className="h-3 w-24 rounded-sm" aria-hidden="true" />
+                        <span className="sr-only">입력 월세를 확인하는 중이에요</span>
+                      </>
+                    ) : (
+                      rentLabel(rent)
+                    )}
                   </span>
                 )}
                 {current && <Badge className="bg-card text-ink-600">지금 연결한 진단</Badge>}
