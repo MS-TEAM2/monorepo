@@ -18,11 +18,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   useEffect,
   useCallback,
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -59,6 +61,8 @@ import {
   type RecentArea,
 } from "@/lib/recent-area-search";
 import { locateInSample } from "@/lib/sample-location";
+import { DEMO_ATTRIBUTE, isDemoRunning } from "@/lib/coach-demo";
+import { hintSeen, markHintSeen, SHEET_HINT_TIMES_MS, shouldPlaySheetHint, type HintStorage } from "@/lib/sheet-hint";
 
 /** 하단 시트(앱·좁은 웹)의 펼친 내용 배율. 칩·글자 크기는 이만큼 나눠 둔다 */
 const SHEET_ZOOM = "sheet:[zoom:0.85]";
@@ -899,6 +903,88 @@ function AreaSearchStep({
   );
 }
 
+/** 이 기기의 localStorage. 막혀 있으면(사생활 보호 모드 등) null */
+function localStore(): HintStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 둘러보기가 진행 중인지. `<html>` 의 표시(DEMO_ATTRIBUTE)가 바뀌면 다시 그린다 */
+function subscribeDemo(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: [DEMO_ATTRIBUTE] });
+  return () => observer.disconnect();
+}
+function useDemoRunning(): boolean {
+  return useSyncExternalStore(
+    subscribeDemo,
+    () => isDemoRunning(),
+    () => false,
+  );
+}
+
+type SummaryItem = { id: StepId; icon: typeof MapPin; term: string; value: string | null };
+
+/**
+ * 하단 창을 접었을 때의 요약 바 (SCRUM-382). 펼친 창 단계 탭 아래 요약 줄과 같은 아이콘·라벨·값을 쓴다.
+ * 칸마다 버튼이라 누르면 창이 펼쳐지며 그 단계 탭이 열린다. 아이콘은 펼친 창 요약 줄과 같은 회갈색(ink-400)으로 둔다.
+ * compact: 분석 후 `결과 보기` 버튼과 한 줄에 두느라 아이콘·글자·여백을 줄인다
+ */
+function CollapsedSummaryBar({
+  items,
+  compact,
+  onOpen,
+}: {
+  items: readonly SummaryItem[];
+  compact: boolean;
+  onOpen: (id: StepId) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="고른 조건"
+      className="flex h-14 min-w-0 flex-1 items-stretch overflow-hidden rounded-2xl border border-line bg-card shadow-soft"
+    >
+      {items.map(({ id, icon: Icon, term, value }, index) => (
+        <Fragment key={id}>
+          {index > 0 && <span aria-hidden="true" className="my-3.5 w-px shrink-0 bg-line" />}
+          <button
+            type="button"
+            onClick={() => onOpen(id)}
+            aria-label={`${term}: ${value ?? "선택 전"}, ${CHIP_LABEL[id]} 열기`}
+            className={cn(
+              // 세 칸은 같은 너비로 둔다. 값이 길면 줄임표로 줄인다
+              "flex min-w-0 flex-1 basis-0 items-center text-left transition-colors hover:bg-field",
+              compact ? "gap-1 px-1.5" : "gap-1.5 px-2.5",
+              compact && index === 0 && "pl-2",
+            )}
+          >
+            <Icon
+              className={cn("shrink-0", compact ? "size-[15px]" : "size-[18px]", "text-ink-400")}
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] leading-tight text-ink-500">{term}</span>
+              <span
+                className={cn(
+                  "block truncate leading-tight",
+                  compact ? "text-[13px]" : "text-sm",
+                  value ? "font-extrabold text-foreground" : "font-medium text-ink-400",
+                )}
+              >
+                {value ?? "선택 전"}
+              </span>
+            </span>
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 /**
  * 상권 지도의 시작 선택 패널 (S01 역할). 지도를 가리지 않고 왼쪽 위에 늘 떠서 상권·업종·반경을 고르게 한다.
  * 고르는 동안에는 지도를 옮기지 않고 다음 항목으로 넘어가지도 않는다. 고른 값은 옵션에 그대로 표시한다.
@@ -973,8 +1059,37 @@ export function EntryModal({
   // 하단 시트를 펼친 조건 화면에는 세 단계 중 하나가 늘 열려 있게 한다 (빈 안내 화면을 두지 않는다)
   if (inApp && !collapsed && pane === "conditions" && step === null) setStep("neighborhood");
 
+  // 접힌 하단 창의 '끌어 올리기' 힌트 (SCRUM-382). 한 번이라도 펼치면 이 기기에 남겨 다시 재생하지 않는다.
+  // 저장값은 처음 그릴 때 한 번만 읽는다. 정적 HTML·하이드레이션 때는 하단 창(inApp)이 아니라 재생하지 않으므로 어긋나지 않는다
+  const [storedHintSeen] = useState(() => hintSeen(localStore()));
+  const [hintDismissed, setHintDismissed] = useState(false);
+  // 끌기 중에는 펼치기가 손가락이 움직일 때마다 불리므로, 저장소 쓰기·상태 바꾸기는 처음 한 번만 한다
+  const hintDismissedRef = useRef(false);
+  const demoRunning = useDemoRunning();
+  const playHint = shouldPlaySheetHint({
+    sheet: inApp,
+    collapsed,
+    hasResults,
+    seen: storedHintSeen || hintDismissed,
+    demo: demoRunning,
+  });
+  // 지도 홈에 들어온 뒤 정해진 때(SHEET_HINT_TIMES_MS)마다 한 번씩 짧게 움직인다. 움직임이 끝나면 표시를 지워 다음 회차를 새로 재생한다
+  const [hintOn, setHintOn] = useState(false);
+  useEffect(() => {
+    if (!playHint) return;
+    const timers = SHEET_HINT_TIMES_MS.map((ms) => window.setTimeout(() => setHintOn(true), ms));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [playHint]);
+  function dismissHint() {
+    if (hintDismissedRef.current) return;
+    hintDismissedRef.current = true;
+    setHintDismissed(true);
+    markHintSeen(localStore());
+  }
+
   /** 앱: 접힌 창을 펼친다. 조건 화면으로 펼칠 때는 마지막으로 연 단계(처음이면 관심 상권)의 옵션을 바로 보여 준다 */
   function expandSheet() {
+    dismissHint();
     onExpand?.();
     if (pane === "conditions" && step === null) setStep(lastStepRef.current);
     setCollapsed(false);
@@ -1157,6 +1272,11 @@ export function EntryModal({
         data-side-collapsed={(sidePanel && collapsed) || undefined}
         // 앱: 분석 결과가 화면 위쪽까지 펼쳐졌다. 현위치 버튼을 숨기는 데 쓴다
         data-entry-full={(showResults && appOpen) || undefined}
+        // 앱: 접힌 창이 살짝 올라왔다 착지하며 끌어 올릴 수 있다고 알려 준다. 움직임은 globals.css 가 맡는다 (SCRUM-382)
+        data-sheet-hint={(playHint && hintOn) || undefined}
+        onAnimationEnd={(e) => {
+          if (e.animationName === "sheet-hint") setHintOn(false);
+        }}
         className={cn(
           "absolute top-3 right-3 left-3 z-30 flex max-h-[calc(100%-24px)] flex-col overflow-hidden rounded-[22px] border border-line-warm bg-white/95 shadow-lifted backdrop-blur-md md:right-auto md:w-[340px]",
           // 넓은 화면 웹: 지도 왼쪽 위아래로 꽉 붙은 사이드 패널(폭 약 28%, 340~400px). 접으면 왼쪽 화면 밖으로 미끄러진다
@@ -1213,7 +1333,11 @@ export function EntryModal({
             // 끄는 동안 지도·화면이 같이 움직이지 않게 touch-none
             className="flex h-8 w-full shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
           >
-            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-line-strong" />
+            <span
+              aria-hidden="true"
+              data-sheet-grabber=""
+              className={cn("w-10 rounded-full bg-line-strong", collapsed ? "h-[5px]" : "h-1")}
+            />
           </button>
         )}
         {showResults && appOpen ? (
@@ -1279,7 +1403,7 @@ export function EntryModal({
                 </div>
                 <dl
                   aria-label="고른 조건"
-                  className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] divide-x divide-border rounded-2xl border border-border bg-card py-1.5"
+                  className="grid grid-cols-3 divide-x divide-border rounded-2xl border border-border bg-card py-1.5"
                 >
                   {summaryItems.map(({ id, icon: Icon, term, value }) => (
                     <div key={id} className="flex min-w-0 items-center gap-1.5 px-2.5">
@@ -1303,7 +1427,7 @@ export function EntryModal({
                 </dl>
               </div>
             ) : inApp && collapsed ? (
-              // 앱: 접힌 창은 제목 줄 + 조건 칩 3개(같은 크기) + 분석하기 한 줄 (SCRUM-238 비교안)
+              // 앱: 접힌 창은 제목 줄 + 요약 바(위치·반경·업종). 분석 후에는 요약 바 옆에 `결과 보기`를 둔다 (SCRUM-382)
               <div className="space-y-2 px-3.5 pb-2">
                 <h2>
                   <button
@@ -1314,50 +1438,36 @@ export function EntryModal({
                     className="flex h-8 w-full items-center gap-2 text-left"
                   >
                     <Mascot mood="thinking" className="size-7 shrink-0" />
-                    <span className="truncate text-base font-extrabold text-foreground">
-                      {hasResults && pane === "results" ? "분석 결과 보기" : "어디서 시작할까요?"}
+                    <span className="truncate text-[17px] font-extrabold text-foreground">
+                      {hasResults ? "분석 결과 보기" : "어디서 시작할까요?"}
                     </span>
                   </button>
                 </h2>
-                {/* 칩 3개는 같은 너비·높이로 둔다. 값이 길면 줄임표로 줄이고, 누르면 그 단계를 펼친다 */}
+                {/* 분석 전에는 요약 바만 둔다(분석하기는 펼친 창에 있다). 둘러보기 중에는 안내가 가리키는 분석하기를 남긴다 */}
                 <div className="flex items-center gap-1.5">
-                  <div className="grid min-w-0 flex-1 grid-cols-3 gap-1.5">
-                    {STEPS.map((e) => (
-                      <button
-                        type="button"
-                        key={e.id}
-                        onClick={() => {
-                          onExpand?.();
-                          setPane("conditions");
-                          setBack(false);
-                          setStep(e.id);
-                          setCollapsed(false);
-                        }}
-                        aria-label={`${e.label}: ${values[e.id] ?? "선택해 주세요"}`}
-                        // 375px 에서 `관심상권: 연남동` 한 줄은 잘리므로 이름과 값을 두 줄로 둔다. 높이 44px(터치 영역)
-                        className="flex h-11 min-w-0 flex-col items-center justify-center rounded-2xl border border-line-strong bg-field px-2 transition-colors hover:bg-primary-soft"
-                      >
-                        <span className="text-[11px] leading-tight text-ink-600">{CHIP_LABEL[e.id]}</span>
-                        <span
-                          className={cn(
-                            "w-full truncate text-center text-[13px] leading-tight font-bold",
-                            values[e.id] ? "text-foreground" : "text-ink-500",
-                          )}
-                        >
-                          {values[e.id] ?? "선택"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={analyzeOrShow}
-                    disabled={!complete}
-                    data-coach="explore-analyze"
-                    className="h-11 shrink-0 rounded-2xl bg-primary px-3.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
-                  >
-                    {analyzeLabel}
-                  </button>
+                  <CollapsedSummaryBar
+                    items={summaryItems}
+                    compact={hasResults || demoRunning}
+                    onOpen={(id) => {
+                      dismissHint();
+                      onExpand?.();
+                      setPane("conditions");
+                      setBack(false);
+                      setStep(id);
+                      setCollapsed(false);
+                    }}
+                  />
+                  {(hasResults || demoRunning) && (
+                    <button
+                      type="button"
+                      onClick={analyzeOrShow}
+                      disabled={!complete}
+                      data-coach="explore-analyze"
+                      className="h-14 shrink-0 rounded-2xl bg-primary px-3.5 text-sm font-extrabold whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-400"
+                    >
+                      {analyzeLabel}
+                    </button>
+                  )}
                 </div>
               </div>
             ) : sidePanel ? (
