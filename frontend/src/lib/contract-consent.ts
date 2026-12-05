@@ -5,7 +5,7 @@
  * 법률 검토 전 초안이다. 문구를 바꾸면 버전도 바꾸고, 서버(A15)가 허용하는 버전과 맞춘다.
  */
 
-export const CONTRACT_CONSENT_VERSION = "contract-draft-2026-12-04";
+export const CONTRACT_CONSENT_VERSION = "contract-draft-2026-12-06";
 
 export type ContractConsent = {
   id: "original" | "analysis" | "retention";
@@ -28,7 +28,7 @@ export const CONTRACT_CONSENTS: readonly ContractConsent[] = [
       },
       {
         label: "처리하는 곳",
-        text: "올린 파일은 Microsoft Azure의 서비스 서버(미국 서부)를 거쳐 임시 저장소(한국 지역)에 두고, Microsoft Azure AI Document Intelligence(한국 지역)로 읽어요.",
+        text: "올린 파일은 Microsoft Azure의 서비스 서버(미국 서부)를 거쳐 임시 저장소(한국 지역)에 두고, 같은 Azure의 글자 인식 서비스(한국 지역)로 읽어요.",
       },
       {
         label: "원본 삭제",
@@ -36,7 +36,7 @@ export const CONTRACT_CONSENTS: readonly ContractConsent[] = [
       },
       {
         label: "글자 인식 보관분",
-        text: "글자 인식 서비스는 입력과 결과를 분석이 끝난 때부터 24시간 보관한 뒤 자동으로 삭제해요. 분석 직후 삭제 API로 지우도록 요청하고, 요청하지 못하거나 실패하면 자동 삭제에 맡겨져요. 실패했거나 끝나지 않은 분석의 보관 기준은 확인 중이에요.",
+        text: "글자 인식 서비스는 입력과 결과를 분석이 끝난 때부터 24시간 보관한 뒤 자동으로 삭제해요. 분석 직후 지우도록 요청하고, 요청하지 못하거나 실패하면 자동 삭제에 맡겨져요. 실패했거나 끝나지 않은 분석의 보관 기준은 확인 중이에요.",
       },
     ],
   },
@@ -50,27 +50,27 @@ export const CONTRACT_CONSENTS: readonly ContractConsent[] = [
       { label: "처리하는 정보", text: "글자 인식 결과(가리기 전)와 개인정보를 가린 계약서 글" },
       {
         label: "개인정보 찾기",
-        text: "서비스 서버(미국 서부)에서 글자 인식 결과(가리기 전)를 Microsoft Azure AI Language(한국 지역)에 보내 개인정보를 찾아 가려요. Azure AI Language는 기본 설정에서 받은 글을 저장하지 않아요.",
+        text: "서비스 서버(미국 서부)에서 글자 인식 결과(가리기 전)를 Microsoft Azure의 개인정보 찾기 서비스(한국 지역)에 보내 개인정보를 찾아 가려요. 이 서비스는 기본 설정에서 받은 글을 저장하지 않아요.",
       },
       {
         label: "조항 분석",
-        text: "개인정보를 가린 글만 Microsoft Azure OpenAI에 보내요. 가리기에 실패하면 보내지 않고 분석을 멈춰요.",
+        text: "개인정보를 가린 글만 Microsoft Azure의 AI 서비스에 보내요. 가리기에 실패하면 보내지 않고 분석을 멈춰요.",
       },
       {
         label: "법령 검색",
-        text: "가린 계약서 글을 조항별로 나눠 Microsoft Azure OpenAI의 임베딩(한국 지역)과 Azure AI Search(미국 서부)에 보내 관련 법령을 찾아요.",
+        text: "가린 계약서 글을 조항별로 나눠 Microsoft Azure의 AI·검색 서비스(글을 숫자로 바꾸는 단계는 한국 지역, 검색은 미국 서부)에 보내 관련 법령을 찾아요.",
       },
       {
         label: "국외 처리",
-        text: "서비스 서버가 미국 서부에 있어 가리기 전의 원본과 글도 한국 밖에서 처리돼요. 조항 분석에 보내는 가린 글은 한국 밖의 Azure 리전에서 처리될 수 있어요. 법령 검색은 임베딩은 한국 지역(Standard 배포)에서, 검색어는 미국 서부(Azure AI Search)에서 처리돼요. Azure OpenAI에 저장되는 데이터는 한국 지역에 남아요.",
+        text: "서비스 서버가 미국 서부에 있어 가리기 전의 원본과 글도 한국 밖에서 처리돼요. 조항 분석에 보내는 가린 글은 한국 밖의 Azure 지역에서 처리될 수 있어요. 법령 검색은 글을 숫자로 바꾸는 단계는 한국 지역에서, 검색은 미국 서부에서 처리돼요. AI 서비스에 저장되는 데이터는 한국 지역에 남아요.",
       },
       {
         label: "AI 서비스의 보관",
-        text: "Azure OpenAI에는 부정 사용을 감시하기 위한 저장이 있고, 보관 기간은 확인 중이에요. 법령 검색(Azure AI Search)에 보낸 글의 보관 조건도 확인 중이에요.",
+        text: "AI 서비스에는 부정 사용을 감시하기 위한 저장이 있고, 보관 기간은 확인 중이에요. 법령 검색에 보낸 글의 보관 조건도 확인 중이에요.",
       },
       {
         label: "학습 사용",
-        text: "Azure OpenAI는 허락 없이 기반 모델 학습에 쓰지 않아요. Azure AI Search는 고객 데이터를 모델 학습에 쓰지 않는다고 Microsoft 문서에 있어요. 글자 인식·개인정보 찾기 서비스의 학습 사용 여부는 확인 중이에요.",
+        text: "AI 서비스는 허락 없이 기반 모델 학습에 쓰지 않아요. 법령 검색 서비스도 고객 데이터를 모델 학습에 쓰지 않는다고 Microsoft 문서에 있어요. 글자 인식·개인정보 찾기 서비스의 학습 사용 여부는 확인 중이에요.",
       },
     ],
   },

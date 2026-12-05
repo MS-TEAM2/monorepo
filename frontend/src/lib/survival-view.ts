@@ -32,8 +32,8 @@ export type SurvivalView =
       intervalLevelPct: number | null;
       sampleSize: number | null;
       modelVersion: string | null;
-      riskFactors: string[];
-      positiveFactors: string[];
+      riskFactors: FactorView[];
+      positiveFactors: FactorView[];
     }
   /** 자료 부족(R7). 확률 대신 사유만 보여 주고 손익은 그대로 둔다 */
   | { status: "unavailable"; reason: string }
@@ -41,6 +41,34 @@ export type SurvivalView =
   | { status: "not_run" }
   /** 분석기록에서 다시 열어 A11 을 기다리는 중 */
   | { status: "loading" };
+
+/** 화면에 그릴 요인. 눌렀을 때 왜 이 요인이 떴는지 설명을 보여 준다 */
+export type FactorView = { name: string; explanation: string };
+
+/**
+ * 요인 설명. 서버는 이름·방향·크기만 주므로 이름과 방향별 고정 문구를 쓴다.
+ * 인과가 아니라 같은 업종 통계에서 본 경향이라고만 말하고, 받지 않은 수치는 적지 않는다.
+ */
+const FACTOR_EXPLANATION: Record<string, Record<FactorResponse["direction"], string>> = {
+  자치구: {
+    risk: "입력한 자치구의 같은 업종 매장이 서울 평균보다 일찍 문을 닫은 경향이 있어, 생존확률을 낮추는 쪽으로 반영됐어요.",
+    positive:
+      "입력한 자치구의 같은 업종 매장이 서울 평균보다 오래 영업한 경향이 있어, 생존확률을 높이는 쪽으로 반영됐어요.",
+  },
+  "매장 면적": {
+    risk: "입력한 면적대의 같은 업종 매장이 평균보다 일찍 문을 닫은 경향이 있어, 생존확률을 낮추는 쪽으로 반영됐어요.",
+    positive: "입력한 면적대의 같은 업종 매장이 평균보다 오래 영업한 경향이 있어, 생존확률을 높이는 쪽으로 반영됐어요.",
+  },
+  "같은 자리의 개업·폐업 이력": {
+    risk: "이 자리 가까이의 개업·폐업 이력이 평균보다 불리한 쪽이라, 생존확률을 낮추는 쪽으로 반영됐어요.",
+    positive: "이 자리 가까이의 개업·폐업 이력이 평균보다 유리한 쪽이라, 생존확률을 높이는 쪽으로 반영됐어요.",
+  },
+};
+
+const FALLBACK_EXPLANATION: Record<FactorResponse["direction"], string> = {
+  risk: "같은 업종 통계에서 이 조건은 생존확률을 낮추는 쪽으로 반영됐어요.",
+  positive: "같은 업종 통계에서 이 조건은 생존확률을 높이는 쪽으로 반영됐어요.",
+};
 
 /** 방향마다 보여 줄 요인 수 (스펙 R2, ai_core MAX_FACTORS_PER_DIRECTION) */
 export const MAX_FACTORS = 3;
@@ -77,12 +105,15 @@ function toRow(point: SurvivalPoint): SurvivalRow {
 }
 
 /** 크기 순으로 방향마다 최대 3개. 기여도는 원인이 아니라 크기만 뜻한다 */
-function topFactors(factors: readonly FactorResponse[], direction: FactorResponse["direction"]): string[] {
+function topFactors(factors: readonly FactorResponse[], direction: FactorResponse["direction"]): FactorView[] {
   return factors
     .filter((f) => f.direction === direction)
     .sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution))
     .slice(0, MAX_FACTORS)
-    .map((f) => f.name);
+    .map((f) => ({
+      name: f.name,
+      explanation: FACTOR_EXPLANATION[f.name]?.[direction] ?? FALLBACK_EXPLANATION[direction],
+    }));
 }
 
 export function toSurvivalView(survival: SurvivalResponse, factors: readonly FactorResponse[]): SurvivalView {

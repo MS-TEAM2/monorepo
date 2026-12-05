@@ -105,7 +105,7 @@ describe("A15 전송 본문", () => {
     const form = buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: null });
 
     expect((form.getAll("files") as File[]).map((item) => item.name)).toEqual(["1.jpg", "2.pdf"]);
-    expect(form.get("consent_version")).toBe("contract-draft-2026-12-04");
+    expect(form.get("consent_version")).toBe("contract-draft-2026-12-06");
     expect(form.get("consented")).toBe("true");
     expect(form.has("diagnosis_id")).toBe(false);
   });
@@ -253,23 +253,23 @@ describe("동의 문구 (R1, SCRUM-201)", () => {
     const search = consent("analysis").detail("법령 검색");
 
     expect(search).toContain("가린 계약서 글");
-    expect(search).toContain("임베딩(한국 지역)");
-    expect(search).toContain("Azure AI Search(미국 서부)");
+    expect(search).toContain("한국 지역");
+    expect(search).toContain("검색은 미국 서부");
     expect(consent("analysis").detail("AI 서비스의 보관")).toMatch(/법령 검색.*확인 중/);
   });
 
-  it("국외 처리는 임베딩(한국 지역)과 검색어(미국 서부)를 구분한다", () => {
+  it("국외 처리는 글을 숫자로 바꾸는 단계(한국 지역)와 검색(미국 서부)을 구분한다", () => {
     const overseas = consent("analysis").detail("국외 처리");
 
-    expect(overseas).toContain("임베딩은 한국 지역(Standard 배포)");
-    expect(overseas).toContain("검색어는 미국 서부(Azure AI Search)");
+    expect(overseas).toContain("숫자로 바꾸는 단계는 한국 지역");
+    expect(overseas).toContain("검색은 미국 서부");
     expect(overseas).not.toContain("법령 검색에 보내는 가린 글은 미국에서");
   });
 
-  it("학습 사용은 AI Search만 근거가 있고 글자 인식·개인정보 찾기는 확인 중으로 둔다", () => {
+  it("학습 사용은 법령 검색 서비스만 근거가 있고 글자 인식·개인정보 찾기는 확인 중으로 둔다", () => {
     const training = consent("analysis").detail("학습 사용");
 
-    expect(training).toContain("Azure AI Search는 고객 데이터를 모델 학습에 쓰지 않는다");
+    expect(training).toContain("법령 검색 서비스도 고객 데이터를 모델 학습에 쓰지 않는다");
     expect(training).toMatch(/글자 인식·개인정보 찾기 서비스의 학습 사용 여부는 확인 중/);
     expect(training).not.toMatch(/법령 검색 서비스의 학습 사용 여부는 확인 중/);
   });
