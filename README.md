@@ -73,7 +73,7 @@ flowchart LR
 ```text
 monorepo/
 ├── frontend/          웹 화면 (Next.js, 정적 내보내기)            → frontend/README.md
-├── mobile/            앱 껍데기 (Expo 웹뷰 + 네이티브 기능)
+├── mobile/            앱 껍데기 (Expo 웹뷰 + 네이티브 기능)          → mobile/README.md
 ├── packages/bridge/   웹 ↔ 앱 메시지 계약 (@ax/bridge)
 ├── backend/           FastAPI API + 모델 추론                     → backend/README.md
 ├── ai/                학습·평가·추론 패키지 ai_core                → ai/README.md
@@ -99,7 +99,7 @@ pnpm dev                                                 # http://localhost:3000
 pnpm dev:mobile                                          # QR을 휴대폰 Expo Go로 스캔
 ```
 
-로컬 DB와 실기기 확인은 [backend/README.md](./backend/README.md), [docs/local-device-testing.md](./docs/local-device-testing.md)를 봅니다.
+로컬 DB 준비는 [backend/README.md](./backend/README.md), 앱 실행은 [mobile/README.md](./mobile/README.md)를 봅니다.
 
 ## 개발 방식
 
