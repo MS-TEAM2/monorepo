@@ -20,6 +20,8 @@ import Svg, { Path } from "react-native-svg";
 import { BRAND } from "../lib/brand";
 import { guideFrame, photoCrop, type Rect, scanResize } from "../lib/scan-geometry";
 import type { ScanRequest } from "../lib/scan-session";
+import type { CameraHandle, DetectInfo } from "./AutoCameraLayer";
+import { loadAutoCameraLayer } from "./load-auto-camera-layer";
 
 type Page = { uri: string; base64: string };
 
@@ -37,6 +39,10 @@ const DIM = "rgba(12, 8, 6, 0.62)";
  * 어둡게 가린 화면 가운데에 A4 안내 테두리를 두고, 모서리가 숨 쉬듯 움직이며 스캔 선이 위아래로 지나간다.
  * 찍으면 번쩍 하고 테두리 안만 잘라 낸 사진이 왼쪽 아래 묶음으로 날아간다. 여러 장을 찍고 `완료`로 웹에 넘긴다.
  * 결과는 bridge 계약(scanDocument)대로 JPEG base64 배열이다.
+ *
+ * 자동 촬영 (SCRUM-386): 카메라 층을 react-native-vision-camera(AutoCameraLayer)로 그리면 종이가 테두리에 맞은 채
+ * 가만히 있을 때 자동으로 찍는다. 그 네이티브 모듈이 없는 환경(Expo Go, 이전 빌드)에서는 기존 expo-camera 로
+ * 직접 촬영만 한다. 어느 쪽이든 촬영 버튼으로 직접 찍을 수 있고, 자동 촬영은 위 막대 버튼으로 끌 수 있다.
  */
 export function DocumentScanner({ request, onFinish }: { request: ScanRequest; onFinish: (images: string[]) => void }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -47,6 +53,11 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const screen = measured ?? windowSize;
   const camera = useRef<ComponentRef<typeof CameraView>>(null);
+  const autoCamera = useRef<CameraHandle>(null);
+  // 자동 촬영용 카메라 층. 네이티브 모듈이 없으면 null(기존 카메라). 처음 한 번만 불러온다
+  const [AutoLayer] = useState(loadAutoCameraLayer);
+  const [autoOn, setAutoOn] = useState(true);
+  const [detect, setDetect] = useState<DetectInfo>({ state: "searching", progress: 0 });
   const [ready, setReady] = useState(false);
   const [torch, setTorch] = useState(false);
   const [pages, setPages] = useState<Page[]>([]);
@@ -90,9 +101,29 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
     };
   }, [pulse, sweep]);
 
+  /** 한 장 찍어 방향이 바로잡힌 파일과 크기를 돌려준다 */
+  const takePhoto = async (): Promise<{ uri: string; width: number; height: number }> => {
+    if (AutoLayer && autoCamera.current) {
+      const { uri } = await autoCamera.current.takePicture();
+      // 이 카메라는 사진 방향을 파일의 EXIF 에만 적는다. 한 번 다시 저장해 방향을 적용하고, 그 크기로 자를 영역을 계산한다
+      const upright = await (
+        await ImageManipulator.manipulate(uri).renderAsync()
+      ).saveAsync({
+        format: SaveFormat.JPEG,
+        compress: 1,
+      });
+      return { uri: upright.uri, width: upright.width, height: upright.height };
+    }
+    if (!camera.current) throw new Error("카메라가 준비되지 않았어요.");
+    const photo = await camera.current.takePictureAsync({ quality: 1 });
+    return { uri: photo.uri, width: photo.width, height: photo.height };
+  };
+
   const capture = async () => {
-    if (!camera.current || !ready || busy || full) return;
+    if ((AutoLayer ? !autoCamera.current : !camera.current) || !ready || busy || full) return;
     setBusy(true);
+    // 직접 찍든 자동으로 찍든, 같은 종이를 곧바로 또 찍지 않게 한다
+    autoCamera.current?.lockAuto();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     flash.setValue(1);
     Animated.timing(flash, {
@@ -102,7 +133,7 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
       useNativeDriver: true,
     }).start();
     try {
-      const photo = await camera.current.takePictureAsync({ quality: 1 });
+      const photo = await takePhoto();
       const crop = photoCrop(frame, screen, { width: photo.width, height: photo.height });
       const context = ImageManipulator.manipulate(photo.uri).crop({
         originX: crop.x,
@@ -138,6 +169,7 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
         Animated.spring(badge, { toValue: 1, damping: 9, stiffness: 260, useNativeDriver: true }).start();
       });
     } catch {
+      autoCamera.current?.unlockAuto();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       Alert.alert("찍지 못했어요", "잠시 뒤 다시 찍어 주세요.");
     } finally {
@@ -186,7 +218,19 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
     );
   }
 
-  const cornerColor = captured ? BRAND.success : BRAND.brand;
+  // 자동 촬영 중에는 종이가 맞으면 모서리가 초록으로 바뀌고, 가만히 들면 곧 찍힌다
+  const autoActive = Boolean(AutoLayer) && autoOn && !full;
+  const aligned = autoActive && detect.state === "ready";
+  const cornerColor = captured || aligned ? BRAND.success : BRAND.brand;
+  const hint = full
+    ? "완료를 눌러 올려 주세요"
+    : !autoActive
+      ? "그늘 없이 밝은 곳에서 찍으면 글자를 더 잘 읽어요"
+      : aligned
+        ? "그대로 가만히 들고 계세요. 곧 찍혀요"
+        : detect.state === "dark"
+          ? "조금 더 밝은 곳에서 찍어 주세요"
+          : "종이 네 모서리를 테두리에 맞추면 자동으로 찍혀요";
   const sweepY = sweep.interpolate({ inputRange: [0, 1], outputRange: [-40, frame.height] });
 
   return (
@@ -199,14 +243,28 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
         }
       }}
     >
-      <CameraView
-        ref={camera}
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        enableTorch={torch}
-        animateShutter={false}
-        onCameraReady={() => setReady(true)}
-      />
+      {AutoLayer ? (
+        <AutoLayer
+          ref={autoCamera}
+          torch={torch}
+          guide={frame}
+          screen={screen}
+          auto={autoOn}
+          paused={busy || full}
+          onReady={() => setReady(true)}
+          onDetect={setDetect}
+          onAutoCapture={() => void capture()}
+        />
+      ) : (
+        <CameraView
+          ref={camera}
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          enableTorch={torch}
+          animateShutter={false}
+          onCameraReady={() => setReady(true)}
+        />
+      )}
 
       {/* 테두리 밖을 어둡게 가린다 */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -243,9 +301,7 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
           <Text style={styles.guideTitle}>
             {full ? `${request.maxPages}장까지 찍었어요` : `계약서 ${pages.length + 1}쪽을 테두리에 맞춰 주세요`}
           </Text>
-          <Text style={styles.guideHint}>
-            {full ? "완료를 눌러 올려 주세요" : "그늘 없이 밝은 곳에서 찍으면 글자를 더 잘 읽어요"}
-          </Text>
+          <Text style={styles.guideHint}>{hint}</Text>
         </View>
       </View>
 
@@ -282,19 +338,44 @@ export function DocumentScanner({ request, onFinish }: { request: ScanRequest; o
 
       {/* 위 막대: 닫기 · 제목 · 손전등 */}
       <View style={[styles.topBar, { top: insets.top }]}>
-        <IconButton label="닫기" onPress={close}>
-          <Path d="M6 6l12 12M18 6L6 18" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" />
-        </IconButton>
+        <View style={styles.topSide}>
+          <IconButton label="닫기" onPress={close}>
+            <Path d="M6 6l12 12M18 6L6 18" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" />
+          </IconButton>
+        </View>
         <Text style={styles.topTitle}>계약서 스캔</Text>
-        <IconButton label={torch ? "손전등 끄기" : "손전등 켜기"} onPress={() => setTorch((on) => !on)} active={torch}>
-          <Path
-            d="M13 2L5 13.5h6L10 22l9-12.5h-6L13 2z"
-            fill={torch ? BRAND.foreground : "none"}
-            stroke={torch ? BRAND.foreground : "#fff"}
-            strokeWidth={2}
-            strokeLinejoin="round"
-          />
-        </IconButton>
+        <View style={styles.topActions}>
+          {AutoLayer && (
+            <IconButton
+              label={autoOn ? "자동 촬영 끄기" : "자동 촬영 켜기"}
+              onPress={() => setAutoOn((on) => !on)}
+              active={autoOn}
+            >
+              {/* 셔터 안의 A */}
+              <Path
+                d="M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 16l3.5-8 3.5 8M9.8 13.5h4.4"
+                fill="none"
+                stroke={autoOn ? BRAND.foreground : "#fff"}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </IconButton>
+          )}
+          <IconButton
+            label={torch ? "손전등 끄기" : "손전등 켜기"}
+            onPress={() => setTorch((on) => !on)}
+            active={torch}
+          >
+            <Path
+              d="M13 2L5 13.5h6L10 22l9-12.5h-6L13 2z"
+              fill={torch ? BRAND.foreground : "none"}
+              stroke={torch ? BRAND.foreground : "#fff"}
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
+          </IconButton>
+        </View>
       </View>
 
       {/* 아래 막대: 찍은 장 묶음 · 촬영 · 완료 */}
@@ -430,6 +511,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   topTitle: { color: "#fff", fontSize: 17, fontWeight: "800" },
+  // 양쪽 폭을 같게 둬 제목이 가운데에 남는다
+  topSide: { width: 96, alignItems: "flex-start" },
+  topActions: { width: 96, flexDirection: "row", gap: 8, justifyContent: "flex-end" },
   iconButton: {
     width: 44,
     height: 44,
