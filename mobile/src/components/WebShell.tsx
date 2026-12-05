@@ -6,14 +6,21 @@ import {
   toInjectedResponse,
 } from "@ax/bridge";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Linking, Platform, View } from "react-native";
+import { AppState, BackHandler, Linking, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from "react-native-webview";
 import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTypes";
 
 import { appVersion, WEB_BACKGROUND } from "../config";
 import { handleBridgeMessage } from "../lib/bridge-handler";
-import { isPageReadyMessage, pageReadyScript } from "../lib/page-ready";
+import {
+  ALIVE_REPLY_MS,
+  isPageAliveMessage,
+  isPageReadyMessage,
+  pageAliveScript,
+  pageReadyScript,
+  shouldCheckAlive,
+} from "../lib/page-ready";
 import { routeToUrl, subscribePushRoute, takePushRoute } from "../lib/push-route";
 import { safeAreaScript } from "../lib/safe-area";
 import { shouldOpenInWebView } from "../lib/url-policy";
@@ -38,6 +45,10 @@ export function WebShell({
   const canGoBack = useRef(false);
   const pageReady = useRef(false);
   const [failed, setFailed] = useState(false);
+  // 웹뷰를 새로 만들어 처음부터 다시 불러올 때 올린다. 프로세스가 죽은 웹뷰의 흰 화면을 되살린다 (SCRUM-383)
+  const [generation, setGeneration] = useState(0);
+  const aliveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hiddenAt = useRef<number | null>(null);
   // 기기 안전 영역(노치·홈 바). 화면이 돌거나 크기가 바뀌면 새 값이 온다
   const insets = useSafeAreaInsets();
   const insetsScript = safeAreaScript(insets);
@@ -62,6 +73,32 @@ export function WebShell({
     [openPushRoute],
   );
 
+  const reloadDeadWebView = useCallback(() => {
+    pageReady.current = false;
+    canGoBack.current = false;
+    setGeneration((value) => value + 1);
+  }, []);
+
+  // 앱이 오래 가려져 있다가 돌아오면 웹이 살아 있는지 확인하고, 답이 없으면 다시 불러온다 (흰 화면 방지)
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        if (hiddenAt.current === null) hiddenAt.current = Date.now();
+        return;
+      }
+      const checkAlive = shouldCheckAlive(hiddenAt.current, Date.now());
+      hiddenAt.current = null;
+      if (!checkAlive || failed) return;
+      if (aliveTimer.current) clearTimeout(aliveTimer.current);
+      aliveTimer.current = setTimeout(reloadDeadWebView, ALIVE_REPLY_MS);
+      webView.current?.injectJavaScript(pageAliveScript());
+    });
+    return () => {
+      subscription.remove();
+      if (aliveTimer.current) clearTimeout(aliveTimer.current);
+    };
+  }, [failed, reloadDeadWebView]);
+
   // 안드로이드 뒤로 가기: 웹 페이지 기록이 있으면 웹에서 뒤로, 없으면 앱 종료(기본 동작)
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -84,6 +121,11 @@ export function WebShell({
   };
 
   const onMessage = async (event: WebViewMessageEvent) => {
+    if (isPageAliveMessage(event.nativeEvent.data)) {
+      if (aliveTimer.current) clearTimeout(aliveTimer.current);
+      aliveTimer.current = null;
+      return;
+    }
     // 첫 화면이 준비되면(DOMContentLoaded) 웹폰트·이미지를 다 받기 전에도 스플래시를 걷는다 (SCRUM-367)
     if (isPageReadyMessage(event.nativeEvent.data)) {
       pageReady.current = true;
@@ -112,6 +154,7 @@ export function WebShell({
 
   return (
     <WebView
+      key={generation}
       ref={webView}
       source={{ uri: url }}
       style={{ flex: 1, backgroundColor: WEB_BACKGROUND }}
@@ -131,6 +174,9 @@ export function WebShell({
       }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onError={() => setFailed(true)}
+      // OS 가 메모리를 확보하려고 웹뷰 프로세스를 끝내면 흰 화면만 남는다. 새로 만들어 다시 불러온다 (iOS / 안드로이드)
+      onContentProcessDidTerminate={reloadDeadWebView}
+      onRenderProcessGone={reloadDeadWebView}
       // 웹 화면을 앱처럼: 확대·늘어나는 스크롤 끄기, 당겨서 새로고침
       allowsBackForwardNavigationGestures
       pullToRefreshEnabled

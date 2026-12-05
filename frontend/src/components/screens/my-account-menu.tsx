@@ -69,10 +69,12 @@ export function MyProfileCard({
         )}
         <p className="flex gap-1.5 pt-1 text-xs">
           <a href="#my-diagnoses" className="rounded-full bg-secondary px-2.5 py-1 font-bold text-ink-600">
-            진단 <span className="text-primary tabular-nums">{diagnosisCount ?? "…"}</span>
+            진단{" "}
+            <span className="text-primary tabular-nums">{diagnosisCount ?? <CountSkeleton label="진단 개수" />}</span>
           </a>
           <a href="#my-contracts" className="rounded-full bg-secondary px-2.5 py-1 font-bold text-ink-600">
-            계약서 <span className="text-primary tabular-nums">{contractCount ?? "…"}</span>
+            계약서{" "}
+            <span className="text-primary tabular-nums">{contractCount ?? <CountSkeleton label="계약서 개수" />}</span>
           </a>
         </p>
       </div>
@@ -256,5 +258,15 @@ export function MyAccountMenu({
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+/** 개수를 불러오는 중. 글자 대신 움직이는 자리로 보여 준다 */
+function CountSkeleton({ label }: { label: string }) {
+  return (
+    <>
+      <Skeleton className="ml-0.5 inline-block h-3 w-5 rounded-sm align-middle" aria-hidden="true" />
+      <span className="sr-only">{label}를 불러오는 중이에요</span>
+    </>
   );
 }

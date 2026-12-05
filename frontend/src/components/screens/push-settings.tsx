@@ -4,6 +4,7 @@ import { Bell, BellOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { notify } from "@/components/feedback/toast";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { getPushSettings, setHourlyReminder, type PushSettings } from "@/lib/api/push";
@@ -99,7 +100,7 @@ export function PushSettingsCard() {
           ? "상권·진단·지원정책 등 창업 준비 소식을 알려 드려요"
           : settings !== null
             ? "꺼져 있어요. 계약서 분석 결과 알림은 계속 받아요"
-            : "불러오는 중이에요";
+            : null; // 설정을 불러오는 중. 글자 대신 움직이는 자리로 보여 준다
 
   return (
     <section aria-label="푸시 알림" className="space-y-3 rounded-2xl border border-border bg-card px-4 py-3">
@@ -113,7 +114,14 @@ export function PushSettingsCard() {
           <p id="push-toggle-label" className="text-[15px] font-bold text-foreground">
             푸시 알림
           </p>
-          <p className="text-xs text-ink-500">{hint}</p>
+          {hint === null ? (
+            <div role="status">
+              <Skeleton className="h-3.5 w-44 rounded-sm" aria-hidden="true" />
+              <span className="sr-only">알림 설정을 불러오는 중이에요</span>
+            </div>
+          ) : (
+            <p className="text-xs text-ink-500">{hint}</p>
+          )}
         </div>
         <Switch
           aria-labelledby="push-toggle-label"
