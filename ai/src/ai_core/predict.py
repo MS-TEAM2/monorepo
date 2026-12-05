@@ -9,7 +9,12 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from ai_core.contract.clause_judge import Judgments, judge_clauses, merge_judgments
+from ai_core.contract.clause_judge import (
+    Judgments,
+    group_by_clause,
+    judge_clauses,
+    merge_judgments,
+)
 from ai_core.contract.extract import ExtractionError, LlmClient, Term, extract_terms
 from ai_core.contract.law_review import AdditionalCheck, LawCheck, LawServices, check_laws
 from ai_core.contract.masking import MaskingError, mask_pages_with_detector
@@ -161,8 +166,11 @@ async def analyze_contract(
         if group_error.subgroup((ExtractionError, RiskAnalysisError)) is None:
             raise
         return ContractAnalysis.failed(ERROR_ANALYSIS_FAILED)
+    # 줄마다 나온 판정을 특약(조항) 하나에 하나로 묶는다. 개수가 줄 수로 부풀지 않게 한다
     judgments = (
-        None if judge_task is None else merge_judgments(findings.result(), judge_task.result())
+        None
+        if judge_task is None
+        else group_by_clause(masked, merge_judgments(findings.result(), judge_task.result()))
     )
     law_check = None if law_task is None else _without(law_task.result(), findings.result())
     return ContractAnalysis(

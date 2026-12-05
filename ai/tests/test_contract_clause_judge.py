@@ -310,3 +310,63 @@ def test_plain_explanations_are_in_rule_scope_short_and_not_conclusive():
         for word in ("위법", "불법", "무효", "반드시 무효", "처벌"):  # 단정하지 않는다 (R9)
             assert word not in plain
         assert row["status"].startswith("초안")  # 법률 검토 전 자료임을 표시한다
+
+
+# --- 특약 개수: 조항 하나에 판정 하나 (SCRUM-383) ---
+
+from ai_core.contract.clause_judge import Judgment, Judgments, group_by_clause, is_no_clause  # noqa: E402
+
+COUNT_LINES = (
+    "[특약사항]",
+    "1. 임차인은 계약 종료 시 원상복구 비용을 임대인에게 지급한다.",
+    "단, 비용은 임대인이 정한 업체의 견적과 같이 지급하기로 한다.",
+    "보증금에서 먼저 공제할 수 있다.",
+    "2. 해당없음",
+    "3. 임차인은 간판을 임대인 동의 없이 바꿀 수 없다.",
+    "제5조(권리금) 임대인은 권리금 회수를 방해하지 않는다.",
+    "임차인이 주선한 임차인과의 계약을 거절하지 않는다.",
+)
+COUNT_CONTRACT = MaskedContract(pages=(MaskedPage(1, COUNT_LINES),), counts={})
+
+
+def _item(line, verdict="ok"):
+    return Judgment(
+        1,
+        line,
+        COUNT_LINES[line - 1],
+        verdict,
+        None,
+        None,
+        "",
+        (),
+        "",
+        (),
+    )
+
+
+def test_is_no_clause_matches_only_lines_saying_there_is_none():
+    for text in ("해당없음", "2. 해당 없음", "특약: 없음", "[특약사항] 해당사항 없음", "N/A", "-"):
+        assert is_no_clause(text), text
+    for text in ("원상복구 의무는 없음을 원칙으로 한다", "임대인은 책임이 없다", "제5조(권리금)"):
+        assert not is_no_clause(text), text
+
+
+def test_continuation_lines_fold_into_their_clause_and_none_lines_drop():
+    lines = (2, 3, 4, 5, 6, 7, 8)
+    judgments = Judgments("ok", tuple(_item(n) for n in lines))
+
+    grouped = group_by_clause(COUNT_CONTRACT, judgments)
+
+    # 1. 항목(2~4줄), 3. 항목(6줄), 제5조 항목(7~8줄) = 3건. '해당없음'(5줄)은 센 건수에서 빠진다
+    assert [i.line_no for i in grouped.items] == [2, 6, 7]
+    assert "같이 지급하기로 한다" in grouped.items[0].evidence_text
+    assert "공제할 수 있다" in grouped.items[0].evidence_text
+
+
+def test_folded_clause_keeps_the_most_severe_line():
+    judgments = Judgments("ok", (_item(2), _item(3, "check"), _item(4), _item(6)))
+
+    grouped = group_by_clause(COUNT_CONTRACT, judgments)
+
+    assert [(i.line_no, i.verdict) for i in grouped.items] == [(3, "check"), (6, "ok")]
+    assert grouped.items[0].evidence_text == COUNT_LINES[2]  # 문제 줄의 글 그대로
