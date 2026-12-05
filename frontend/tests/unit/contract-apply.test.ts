@@ -276,8 +276,9 @@ describe("A18 실패 처리", () => {
   it("보는 동안 풀린 연결과 처음부터 없는 연결의 안내가 다르다", () => {
     expect(render(createElement(UnlinkedNotice, { reason: "expired" }))).toContain("비교가 사라졌어요");
     const never = render(createElement(UnlinkedNotice, { reason: "never" }));
-    expect(never).toContain("진단에 연결되지 않은 계약이에요");
+    expect(never).toContain("내 창업진단 내역과 연결해 보세요");
     expect(never).toContain("만료되거나 삭제돼");
+    expect(never).toContain("손익이 전후로 얼마나 달라지는지");
     expect(render(createElement(UnlinkedNotice, { reason: "released" }))).toContain("진단 연결을 풀었어요");
   });
 });
@@ -337,7 +338,7 @@ describe("S08 화면 상태", () => {
     const application = specExample();
     const html = content({ ...stored(), diagnosis_id: null, application });
 
-    expect(html).toContain("진단에 연결되지 않은 계약이에요");
+    expect(html).toContain("내 창업진단 내역과 연결해 보세요");
     for (const hidden of ["손익 전후 변화", "계약서 조건의 차이", "전후 비교 보기", "다시 계산하기"]) {
       expect(html).not.toContain(hidden);
     }
@@ -352,7 +353,12 @@ describe("S08 화면 상태", () => {
   it("진단에 연결되지 않은 계약도 위험 특약은 보여 준다", () => {
     const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    expectInOrder(html, ["확인한 계약이에요", "진단에 연결되지 않은 계약이에요", "특약 검토 결과", "확인한 조건 보기"]);
+    expectInOrder(html, [
+      "확인한 계약이에요",
+      "내 창업진단 내역과 연결해 보세요",
+      "특약 검토 결과",
+      "확인한 조건 보기",
+    ]);
     expect(html).not.toContain("계약 조건을 반영한 손익");
   });
 

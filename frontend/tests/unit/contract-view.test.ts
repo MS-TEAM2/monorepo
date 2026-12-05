@@ -93,8 +93,9 @@ describe("계약 불러오는 중", () => {
   it("스켈레톤을 보이되 동작 줄이기에서는 멈추고 낭독기에는 한 번만 읽힌다", () => {
     const html = renderToStaticMarkup(createElement(ContractLoading));
     expect(html).toContain('role="status"');
-    expect(html).toContain("animate-pulse");
-    expect(html).toContain("motion-reduce:animate-none");
+    // 빛이 훑는 애니메이션은 모션 줄이기 설정이 아닐 때만 켠다 (motion-safe)
+    expect(html).toContain("motion-safe:after:animate-[skeleton-shimmer");
+    expect(html).not.toContain("animate-pulse");
     expect(html.match(/<[^>]*>[^<]*계약을 불러오는 중이에요…/g)).toHaveLength(2);
     expect(html).toContain('aria-hidden="true"');
   });

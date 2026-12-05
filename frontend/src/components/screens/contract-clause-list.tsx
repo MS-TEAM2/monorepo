@@ -97,6 +97,7 @@ function ContractClauseDialog({
   onChange: (detail: ContractDetail) => void;
 }) {
   const summary = clauseSummary(judgments);
+  const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -109,6 +110,7 @@ function ContractClauseDialog({
     try {
       onChange(await addContractClause(contractId, { text }));
       setDraft("");
+      setFormOpen(false);
       notify.success("특약을 추가했어요");
     } catch (error) {
       const failure = clauseFailure(error);
@@ -134,75 +136,97 @@ function ContractClauseDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-3 sm:max-w-xl">
-        <DialogHeader>
+      {/* 높이를 화면의 70%로 묶고 목록만 스크롤한다. 특약 추가는 아래에 고정해 목록이 길어도 바로 닿는다 */}
+      <DialogContent className="flex max-h-[min(70dvh,34rem)] flex-col gap-2.5 sm:max-w-xl">
+        <DialogHeader className="gap-1">
           <DialogTitle>읽어 낸 특약 {summary.total}개</DialogTitle>
           <DialogDescription>
-            계약서의 특약과 하나씩 맞춰 보세요. 빠진 특약이 있으면 아래에서 직접 추가할 수 있어요.
+            계약서의 특약과 하나씩 맞춰 보세요. 빠진 특약은 아래에서 추가할 수 있어요.
           </DialogDescription>
         </DialogHeader>
 
-        <ul className="flex flex-wrap gap-1.5 text-xs font-bold" aria-label="판정 요약">
-          <SummaryChip verdict="caution" count={summary.caution} />
-          <SummaryChip verdict="check" count={summary.check} />
-          <SummaryChip verdict="ok" count={summary.ok} />
-        </ul>
+        <div className="flex items-center gap-2">
+          <ul className="flex flex-1 flex-wrap gap-1.5 text-xs font-bold" aria-label="판정 요약">
+            <SummaryChip verdict="caution" count={summary.caution} />
+            <SummaryChip verdict="check" count={summary.check} />
+            <SummaryChip verdict="ok" count={summary.ok} />
+          </ul>
+        </div>
 
-        {summary.total > 0 ? (
-          <ol aria-label="읽어 낸 특약" className="space-y-2">
-            {judgments.items.map((item, index) => (
-              <ClauseRow
-                key={item.id}
-                item={item}
-                number={index + 1}
-                removing={removing === item.id}
-                disabled={busy}
-                onRemove={() => void remove(item)}
-              />
-            ))}
-          </ol>
-        ) : (
-          <p className="rounded-2xl bg-secondary p-4 text-sm text-ink-600">
-            읽어 낸 특약이 없어요. 계약서에 특약이 있다면 아래에서 직접 추가해 주세요.
-          </p>
-        )}
-
-        <p className="text-xs text-ink-500">
-          ‘괜찮음’은 위험 신호를 찾지 못했다는 뜻이에요. 문제가 없다는 보증은 아니에요.
-        </p>
-
-        <section aria-labelledby="clause-add-title" className="space-y-2 rounded-2xl border border-border p-3">
-          <h3 id="clause-add-title" className="text-sm font-extrabold text-foreground">
-            빠진 특약이 있나요?
-          </h3>
-          <label htmlFor="clause-draft" className="block text-xs text-ink-500">
-            계약서에 있는 글을 그대로 적어 주세요. 직접 추가한 특약은 자동 분석을 하지 않아요. 이름·주민등록번호·계좌
-            번호 같은 개인정보는 적지 마세요.
-          </label>
-          <textarea
-            id="clause-draft"
-            value={draft}
-            maxLength={MAX_CLAUSE_LENGTH}
-            rows={3}
-            disabled={busy || !canAddClause(judgments)}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="예: 임차인은 퇴거 시 설치한 시설을 모두 철거한다"
-            className="w-full resize-none rounded-xl border border-input bg-card p-3 text-base text-foreground placeholder:text-ink-300 disabled:opacity-60"
-          />
-          <div className="flex items-center gap-2">
-            <p className="flex-1 text-xs text-ink-400 tabular-nums">
-              {draft.trim().length}/{MAX_CLAUSE_LENGTH} · 직접 추가 {summary.user}/{MAX_USER_CLAUSES}
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          {summary.total > 0 ? (
+            <ol aria-label="읽어 낸 특약" className="space-y-2">
+              {judgments.items.map((item, index) => (
+                <ClauseRow
+                  key={item.id}
+                  item={item}
+                  number={index + 1}
+                  removing={removing === item.id}
+                  disabled={busy}
+                  onRemove={() => void remove(item)}
+                />
+              ))}
+            </ol>
+          ) : (
+            <p className="rounded-2xl bg-secondary p-4 text-sm text-ink-600">
+              읽어 낸 특약이 없어요. 계약서에 특약이 있다면 아래에서 직접 추가해 주세요.
             </p>
+          )}
+          <p className="mt-2 text-xs text-ink-500">
+            ‘괜찮음’은 위험 신호를 찾지 못했다는 뜻이에요. 문제가 없다는 보증은 아니에요.
+          </p>
+        </div>
+
+        <section aria-labelledby="clause-add-title" className="shrink-0 rounded-2xl border border-border bg-card p-3">
+          <div className="flex items-center gap-2">
+            <h3 id="clause-add-title" className="flex-1 text-sm font-extrabold text-foreground">
+              빠진 특약이 있나요?
+            </h3>
             <button
               type="button"
-              disabled={text === null || busy || !canAddClause(judgments)}
-              onClick={() => void add()}
-              className="flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
+              aria-expanded={formOpen}
+              aria-controls="clause-add-form"
+              disabled={!canAddClause(judgments)}
+              onClick={() => setFormOpen((value) => !value)}
+              className="flex min-h-11 items-center gap-1 rounded-xl bg-primary px-3.5 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
             >
               <Plus className="size-4" aria-hidden="true" />
-              {adding ? "추가하는 중…" : "특약 추가"}
+              {formOpen ? "접기" : "직접 추가"}
             </button>
           </div>
+          {formOpen && (
+            <div id="clause-add-form" className="mt-2 space-y-2">
+              <label htmlFor="clause-draft" className="block text-xs text-ink-500">
+                계약서에 있는 글을 그대로 적어 주세요. 직접 추가한 특약은 자동 분석을 하지 않아요.
+                이름·주민등록번호·계좌 번호 같은 개인정보는 적지 마세요.
+              </label>
+              <textarea
+                id="clause-draft"
+                autoFocus
+                value={draft}
+                maxLength={MAX_CLAUSE_LENGTH}
+                rows={3}
+                disabled={busy || !canAddClause(judgments)}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="예: 임차인은 퇴거 시 설치한 시설을 모두 철거한다"
+                className="w-full resize-none rounded-xl border border-input bg-card p-3 text-base text-foreground placeholder:text-ink-300 disabled:opacity-60"
+              />
+              <div className="flex items-center gap-2">
+                <p className="flex-1 text-xs text-ink-400 tabular-nums">
+                  {draft.trim().length}/{MAX_CLAUSE_LENGTH} · 직접 추가 {summary.user}/{MAX_USER_CLAUSES}
+                </p>
+                <button
+                  type="button"
+                  disabled={text === null || busy || !canAddClause(judgments)}
+                  onClick={() => void add()}
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  {adding ? "추가하는 중…" : "특약 추가"}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </DialogContent>
     </Dialog>
@@ -270,7 +294,8 @@ function ClauseRow({
             {parts.after}
           </>
         ) : (
-          item.evidence_text
+          // 조항을 묶어 글이 길 수 있어 괜찮은 특약은 세 줄까지만 보인다. 짚은 구절이 있는 특약은 전부 보인다
+          <span className="line-clamp-3">{item.evidence_text}</span>
         )}
       </p>
       {item.verdict !== "ok" && item.reason !== "" && <p className="mt-1.5 text-xs text-ink-600">{item.reason}</p>}

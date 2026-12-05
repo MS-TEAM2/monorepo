@@ -508,6 +508,15 @@ html {
     transform: scale(1.35, 1.7);
   }
 }
+/* components/ui/skeleton 의 빛 훑기. 모션 줄이기 설정에서는 skeleton 쪽에서 motion-safe 로 끈다 */
+@keyframes skeleton-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
 @keyframes page-enter {
   from {
     opacity: 0.5;

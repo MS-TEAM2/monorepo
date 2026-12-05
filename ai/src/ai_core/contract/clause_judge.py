@@ -27,6 +27,7 @@ import asyncio
 import csv
 import json
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
@@ -383,6 +384,56 @@ def merge_judgments(findings: Sequence[Finding], judging: ClauseJudging) -> Judg
         else:
             items.append(_from_llm(llm[position]))
     return Judgments(judging.status, tuple(items))
+
+
+# '해당없음', '없음', '특약: 해당 없음', '1. 해당사항 없음' 처럼 특약이 없다는 뜻만 적은 줄
+_NO_CLAUSE = re.compile(
+    r"^\s*(?:제\s*\d+\s*조\s*|\d{1,2}[.)]\s*|\(\d{1,2}\)\s*|[①-⑳]\s*)?"
+    r"(?:[\[(【]?\s*특\s*약\s*(?:사\s*항|조\s*항)?\s*[\])】]?\s*[:：]?\s*)?"
+    r"[\W_]*(?:해당\s*(?:사항\s*)?없음|없음|해당\s*무|N\s*/\s*A|-+)[\W_]*$",
+    re.IGNORECASE,
+)
+_SEVERITY = {"caution": 0, "check": 1, "ok": 2}
+
+
+def is_no_clause(text: str) -> bool:
+    """특약이 없다는 뜻만 적은 줄이면 True. 특약으로 세지 않는다."""
+    return _NO_CLAUSE.match(text) is not None
+
+
+def group_by_clause(contract: MaskedContract, judgments: Judgments) -> Judgments:
+    """줄마다 나온 판정을 조항(특약) 하나에 하나로 묶는다.
+
+    특약 개수는 `제N조`나 `1.` 처럼 번호로 시작한 항목 하나, 표시 없이 한 줄씩 적은 특약은 한 줄이
+    하나다. 번호 항목 아래에 이어 적은 줄("~와 같이 지급하기로 한다" 등)은 별도 특약이 아니라 그
+    항목의 일부이므로 같은 판정으로 묶는다. 묶은 판정은 가장 심각한 줄의 값
+    (주의 > 확인 필요 > 괜찮음)을 그대로 쓴다. 모두 괜찮으면 첫 줄 자리에 조항 전체 글을 담는다.
+    '해당없음'만 적은 줄은 뺀다.
+    조항에 속하지 않는 줄(규칙이 짚은 서식 줄 등)은 그대로 둔다.
+    """
+    owner: dict[tuple[int, int], int] = {}
+    for index, clause in enumerate(judged_clauses(contract)):
+        for position in clause.positions:
+            owner[position] = index
+    groups: dict[int, list[Judgment]] = {}
+    items: list[Judgment] = []
+    for item in judgments.items:
+        if is_no_clause(item.evidence_text):
+            continue
+        index = owner.get((item.page_no, item.line_no))
+        if index is None:
+            items.append(item)
+        else:
+            groups.setdefault(index, []).append(item)
+    for members in groups.values():
+        worst = min(members, key=lambda m: _SEVERITY[m.verdict])  # 같으면 앞의 줄
+        if worst.verdict == "ok":
+            first = members[0]
+            text = "\n".join(m.evidence_text.strip() for m in members)
+            worst = replace(first, evidence_text=text)
+        items.append(worst)
+    items.sort(key=lambda m: (m.page_no, m.line_no))
+    return Judgments(judgments.status, tuple(items))
 
 
 def _from_rule(found: list[Finding], line: LineJudgment | None, judging: ClauseJudging) -> Judgment:

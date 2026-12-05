@@ -1,6 +1,6 @@
 "use client";
 
-import { Unlink } from "lucide-react";
+import { Check, Unlink } from "lucide-react";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -144,25 +144,56 @@ export function ContractServerResult({
 /** 비교를 보여 주지 않는 까닭: 불러올 때부터 연결 없음, 사용자가 해제, 보는 동안 풀림 */
 export type UnlinkedReason = "never" | "released" | "expired";
 
+// 연결은 필수가 아니다. 경고가 아니라 연결하면 무엇을 볼 수 있는지 알려 주는 초대로 보여 준다 (SCRUM-383).
 // 불러올 때부터 연결이 없는 계약은 A16 만으로 "연결한 적 없음"과 "만료·삭제로 풀림"을 구분할 수 없어 함께 설명한다
 const UNLINKED_COPY: Record<UnlinkedReason, { title: string; description: string }> = {
   never: {
-    title: "진단에 연결되지 않은 계약이에요",
+    title: "내 창업진단 내역과 연결해 보세요",
     description:
-      "전후 비교는 진단에 연결한 계약만 보여 줘요. 이전에 연결했다면 진단이 만료되거나 삭제돼 연결이 풀리고 비교 결과도 사라졌어요.",
+      "연결하면 이 계약서의 조건을 내 진단과 나란히 놓고 볼 수 있어요. 이전에 연결했다면 진단이 만료되거나 삭제돼 연결이 풀렸을 수 있어요.",
   },
   released: {
     title: "진단 연결을 풀었어요",
-    description: "전후 비교는 지워졌어요. 진단을 골라 다시 연결할 수 있어요.",
+    description: "전후 비교는 지워졌어요. 원하면 진단을 골라 다시 연결할 수 있어요.",
   },
   expired: {
     title: "진단 연결이 풀려 비교가 사라졌어요",
-    description: "연결한 진단이 만료되었거나 삭제됐을 수 있어요. 다른 진단을 골라 다시 연결할 수 있어요.",
+    description: "연결한 진단이 만료되었거나 삭제됐을 수 있어요. 원하면 다른 진단을 골라 다시 연결할 수 있어요.",
   },
 };
 
+/** 진단에 연결하면 볼 수 있는 것 (ContractComparison 이 보여 주는 내용과 같다) */
+const LINK_BENEFITS = [
+  "내 진단에 넣은 월세·보증금과 계약서 조건이 어디서 다른지",
+  "계약서 조건을 반영하면 손익이 전후로 얼마나 달라지는지",
+  "중간에 그만두는 경우 남는 부담이 얼마인지",
+] as const;
+
 export function UnlinkedNotice({ reason, children }: { reason: UnlinkedReason; children?: ReactNode }) {
-  return <ContractNotice {...UNLINKED_COPY[reason]}>{children}</ContractNotice>;
+  const { title, description } = UNLINKED_COPY[reason];
+  return (
+    <section
+      aria-labelledby="unlinked-title"
+      className="space-y-3 rounded-3xl border border-primary/30 bg-primary-soft p-4"
+    >
+      <div className="space-y-1">
+        <h2 id="unlinked-title" className="text-sm font-extrabold text-foreground">
+          {title}
+        </h2>
+        <p className="text-sm text-ink-600">{description}</p>
+      </div>
+      <ul className="space-y-1.5 text-sm text-ink-700">
+        {LINK_BENEFITS.map((benefit) => (
+          <li key={benefit} className="flex gap-2">
+            <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            {benefit}
+          </li>
+        ))}
+      </ul>
+      {children}
+      <p className="text-center text-xs text-ink-500">나중에 해도 돼요. 연결하지 않아도 위험 특약은 볼 수 있어요.</p>
+    </section>
+  );
 }
 
 /** 연결 전에도 보여 주는 확인한 조건 */
@@ -402,9 +433,9 @@ export function ContractResultContent({
               type="button"
               onClick={() => setPicking(true)}
               disabled={linking || deleting}
-              className="flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+              className="flex min-h-12 w-full items-center justify-center rounded-xl border border-primary bg-card px-4 text-sm font-bold text-primary hover:bg-primary-soft disabled:opacity-60"
             >
-              내 진단과 비교하기
+              내 진단과 연결하고 비교 보기
             </button>
           </UnlinkedNotice>
           <ConfirmedTerms terms={detail.terms} />

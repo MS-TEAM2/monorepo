@@ -215,7 +215,7 @@ describe("진단 고르기 화면", () => {
     for (const text of ["서울 마포구 양화로 160", "카페", "진단일 2026-11-25", "입력 월세 250만원 (부가세 별도)"]) {
       expect(html).toContain(text);
     }
-    expect(html).toContain("입력 월세 확인 중");
+    expect(html).toContain("입력 월세를 확인하는 중이에요");
   });
 
   it("월세를 불러오지 못해도 항목은 남고 월세만 빠진다", () => {
@@ -354,7 +354,7 @@ describe("S08 연결 상태별 화면", () => {
   it("연결 전에는 비교하기·확인한 조건·특약만 보여 준다", () => {
     const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    for (const text of ["내 진단과 비교하기", "확인한 조건", "월세", "특약 검토 결과"]) {
+    for (const text of ["내 진단과 연결하고 비교 보기", "확인한 조건", "월세", "특약 검토 결과"]) {
       expect(html).toContain(text);
     }
     for (const hidden of ["손익 전후 변화", "전후 비교 보기", "진단 바꾸기", "연결 해제"]) {
@@ -367,7 +367,7 @@ describe("S08 연결 상태별 화면", () => {
 
     expect(html).toContain("진단 바꾸기");
     expect(html).toContain("연결 해제");
-    expect(html).not.toContain("내 진단과 비교하기");
+    expect(html).not.toContain("내 진단과 연결하고 비교 보기");
   });
 
   it("계약은 예시이고 진단은 실제 서버면 비교 숫자가 예시 비용임을 알린다", () => {
