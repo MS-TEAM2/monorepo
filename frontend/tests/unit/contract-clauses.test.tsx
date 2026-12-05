@@ -31,7 +31,7 @@ const item = (patch: Partial<Judgment> = {}): Judgment => ({
 });
 const judgments = (items: Judgment[]): ContractJudgments => ({ status: "ok", items });
 const user = (id: string, patch: Partial<Judgment> = {}) =>
-  item({ id, source: "user", verdict: "check", page_no: 0, reason: "직접 추가한 특약이에요.", ...patch });
+  item({ id, source: "user", verdict: "check", page_no: 0, reason: "직접 추가한 조항이에요.", ...patch });
 
 describe("clauseSummary", () => {
   it("전체와 판정별 건수, 직접 추가한 건수를 센다", () => {
@@ -48,7 +48,7 @@ describe("clauseSummary", () => {
     expect(summary).toEqual({ total: 5, caution: 1, check: 2, ok: 2, user: 1 });
   });
 
-  it("직접 추가한 특약이 한도에 닿으면 더 추가할 수 없다", () => {
+  it("직접 추가한 조항이 한도에 닿으면 더 추가할 수 없다", () => {
     const some = judgments(Array.from({ length: MAX_USER_CLAUSES - 1 }, (_, i) => user(`u${i}`)));
     const full = judgments([...some.items, user("last")]);
 
@@ -72,7 +72,7 @@ describe("clauseText", () => {
 });
 
 describe("clausePage", () => {
-  it("읽어 낸 특약은 쪽을 보여 주고, 직접 추가한 특약은 쪽을 적었을 때만 보여 준다", () => {
+  it("읽어 낸 조항은 쪽을 보여 주고, 직접 추가한 조항은 쪽을 적었을 때만 보여 준다", () => {
     expect(clausePage(item({ page_no: 2 }))).toBe("계약서 2쪽");
     expect(clausePage(user("u"))).toBe("");
     expect(clausePage(user("u", { page_no: 3 }))).toBe("3쪽");
@@ -85,8 +85,8 @@ describe("clauseFailure", () => {
   it("서버 코드마다 알맞은 문구를 준다", () => {
     expect(clauseFailure(conflict("clause_limit")).title).toContain(`${MAX_USER_CLAUSES}개`);
     expect(clauseFailure(conflict("contract_processing")).title).toBe("아직 분석 중이에요");
-    expect(clauseFailure(conflict("judgments_unavailable")).title).toBe("특약 목록이 없는 계약이에요");
-    expect(clauseFailure(new ApiError("not_found", 404, "not_found")).title).toBe("특약을 찾을 수 없어요");
+    expect(clauseFailure(conflict("judgments_unavailable")).title).toBe("조항 목록이 없는 계약이에요");
+    expect(clauseFailure(new ApiError("not_found", 404, "not_found")).title).toBe("조항을 찾을 수 없어요");
   });
 
   it("그 밖의 오류는 공통 문구를 준다", () => {
@@ -95,7 +95,7 @@ describe("clauseFailure", () => {
 });
 
 describe("ContractClauseButton", () => {
-  it("읽어 낸 특약 전체 건수를 버튼에 보여 준다", () => {
+  it("읽어 낸 조항 전체 건수를 버튼에 보여 준다", () => {
     const html = renderToStaticMarkup(
       <ContractClauseButton
         contractId="c1"
@@ -104,6 +104,6 @@ describe("ContractClauseButton", () => {
       />,
     );
 
-    expect(html).toContain("읽어 낸 특약 3개 모두 보기");
+    expect(html).toContain("읽어 낸 조항 3개 모두 보기");
   });
 });

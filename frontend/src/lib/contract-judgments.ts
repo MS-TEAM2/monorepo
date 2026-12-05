@@ -1,5 +1,5 @@
 /**
- * S08 특약별 판정(A16 `judgments`)을 화면에 그리기 위한 순수 로직 (SCRUM-268).
+ * S08 조항별 판정(A16 `judgments`)을 화면에 그리기 위한 순수 로직 (SCRUM-268).
  * 이유·확인할 내용·질문·법령은 서버가 준 값만 보여 주고 화면에서 만들지 않는다.
  * 화면이 정하는 것은 규칙별 결론 한 줄(제목)뿐이다. 서버 규칙 이름(`RULE_TITLES`)처럼 규칙 번호로 고른다.
  */
@@ -34,18 +34,18 @@ export const RULE_HEADLINES: Record<string, string> = {
   R08: "원하는 영업을 못 하거나 인허가 부담이 남을 수 있어요",
 };
 
-/** 규칙이 찾지 못했지만 법령과 비교해 확인이 필요한 특약의 제목 */
+/** 규칙이 찾지 못했지만 법령과 비교해 확인이 필요한 조항의 제목 */
 export const GENERIC_HEADLINE = "법과 비교해 확인이 필요해요";
 
-/** 사용자가 직접 더한 특약(A47)은 법령과 비교하지 않았으므로 그 사실을 제목으로 알린다 (SCRUM-381) */
-export const USER_CLAUSE_HEADLINE = "직접 추가한 특약이에요";
+/** 사용자가 직접 더한 조항(A47)은 법령과 비교하지 않았으므로 그 사실을 제목으로 알린다 (SCRUM-381) */
+export const USER_CLAUSE_HEADLINE = "직접 추가한 조항이에요";
 
 export function headlineOf(judgment: Pick<Judgment, "rule_id" | "source">): string {
   if (judgment.source === "user") return USER_CLAUSE_HEADLINE;
   return (judgment.rule_id && RULE_HEADLINES[judgment.rule_id]) || GENERIC_HEADLINE;
 }
 
-/** 확인이 필요한 특약 카드. 질문 복사가 쓰는 `FindingCard` 형식을 그대로 따른다 */
+/** 확인이 필요한 조항 카드. 질문 복사가 쓰는 `FindingCard` 형식을 그대로 따른다 */
 export type JudgmentCard = FindingCard & {
   verdict: Exclude<JudgmentVerdict, "ok">;
   /** 원문에서 문제가 되는 구절. 원문 안에 그대로 있을 때만 값이 있다 */

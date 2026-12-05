@@ -296,7 +296,7 @@ export function ContractUpload({
           <div className="flex items-center gap-4 rounded-2xl bg-brand-50 p-4">
             <ContractScan className="w-24 shrink-0" />
             <ol className="space-y-1.5 text-sm text-ink-700">
-              {["계약서를 찍거나 골라요", "보증금·월세·특약을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
+              {["계약서를 찍거나 골라요", "보증금·월세·조항을 정리해요", "내 진단 손익에 반영해요"].map((text, i) => (
                 <li key={text} className="flex items-center gap-2">
                   <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-extrabold text-primary-foreground">
                     {i + 1}

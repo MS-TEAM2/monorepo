@@ -22,7 +22,7 @@ import {
 import { sampleContractDetail } from "@/lib/mock/contracts";
 import { RISK_CLAUSES } from "@/lib/mock/startup/data";
 
-/** 화면 상태를 확인하는 시험용 값. 실제 특약이나 법령이 아니다 */
+/** 화면 상태를 확인하는 시험용 값. 실제 조항이나 법령이 아니다 */
 const finding = (patch: Partial<ContractFinding> = {}): ContractFinding => ({
   id: "f1",
   rule_id: "R02",
@@ -72,7 +72,7 @@ const check = (patch: Partial<AdditionalCheck> = {}): AdditionalCheck => ({
 
 const ok = (...items: AdditionalCheck[]): ContractLawCheck => ({ status: "ok", items });
 
-describe("위험 특약 정리", () => {
+describe("위험 조항 정리", () => {
   it("중요도가 높은 순서이고 같은 중요도는 서버 순서를 둔다", () => {
     const cards = findingCards([
       finding({ id: "low", severity: "low" }),
@@ -115,12 +115,12 @@ describe("위험 특약 정리", () => {
   });
 });
 
-describe("위험 특약 카드", () => {
+describe("위험 조항 카드", () => {
   it("원문·이유·확인할 내용·질문과 검토 보조 안내를 보여 준다", () => {
     const html = render([finding()]);
 
     for (const text of [
-      "꼭 확인할 특약 1건",
+      "꼭 확인할 조항 1건",
       "법률 자문이 아닌 검토 보조예요",
       "원상복구 범위",
       "계약서 2쪽",
@@ -192,7 +192,7 @@ describe("위험 특약 카드", () => {
       finding({ id: "b", rule_id: "R04", evidence_text: "시험 부가세 원문" }),
     ]);
 
-    expect(html).toContain("꼭 확인할 특약 2건");
+    expect(html).toContain("꼭 확인할 조항 2건");
     expect(html.match(/관리비·부가세 불명확/g)).toHaveLength(2);
     expect(html).toContain("시험 관리비 원문");
     expect(html).toContain("시험 부가세 원문");
@@ -220,12 +220,12 @@ describe("추가 확인 항목", () => {
     expect(cards.map((card) => card.id)).toEqual(["b", "a"]);
   });
 
-  it("항목이 있으면 위험 특약과 나눠 원문·쪽·이유·확인할 내용·질문·조문을 보여 준다", () => {
+  it("항목이 있으면 위험 조항과 나눠 원문·쪽·이유·확인할 내용·질문·조문을 보여 준다", () => {
     const html = render([finding()], ok(check()));
 
-    expect(html).toContain("꼭 확인할 특약 1건");
+    expect(html).toContain("꼭 확인할 조항 1건");
     expect(html).toContain("추가 확인 항목 1건");
-    expect(html.indexOf("꼭 확인할 특약")).toBeLessThan(html.indexOf("추가 확인 항목 1건"));
+    expect(html.indexOf("꼭 확인할 조항")).toBeLessThan(html.indexOf("추가 확인 항목 1건"));
     for (const text of [
       "계약서 3쪽",
       "시험 추가 원문",
@@ -277,7 +277,7 @@ describe("추가 확인 항목", () => {
   it("R01–R08 없이 추가 확인 항목만 있으면 '찾은 항목이 없어요' 대신 아래를 보라고 한다", () => {
     const html = render([], ok(check()));
 
-    expect(html).toContain("8가지 위험 특약 규칙에 해당하는 특약은 찾지 못했어요");
+    expect(html).toContain("8가지 위험 규칙에 해당하는 조항은 찾지 못했어요");
     expect(html).toContain("추가 확인 항목 1건");
     expect(html).not.toContain("자동 검토에서 찾은 항목이 없어요");
   });
@@ -296,7 +296,7 @@ describe("추가 확인 항목", () => {
     const html = render([finding()], { status: "failed", items: [] });
 
     expect(html).toContain("추가 확인 항목은 이번에 확인하지 못했어요");
-    expect(html).toContain("꼭 확인할 특약 1건");
+    expect(html).toContain("꼭 확인할 조항 1건");
     expect(html).not.toContain("추가로 확인할 조항은 찾지 못했어요");
   });
 
@@ -338,7 +338,7 @@ describe("예시 데이터", () => {
     expect(findings.every((item) => item.law === null && item.suggestion === null)).toBe(true);
   });
 
-  it("예시 계약서의 특약도 같은 카드로 그리고 확인 전 법령 문구는 넣지 않는다", () => {
+  it("예시 계약서의 조항도 같은 카드로 그리고 확인 전 법령 문구는 넣지 않는다", () => {
     const cards = RISK_CLAUSES.map(exampleFindingCard);
     const html = renderToStaticMarkup(createElement(ContractFindingList, { cards }));
 

@@ -5,7 +5,7 @@ import type { DeletionOutcome } from "@/lib/api/users";
 /** S08 계약 삭제(A19)로 지우는 자료 (스펙 specs/session-privacy R4). 확인 창에 그대로 보여 준다 */
 export const CONTRACT_DELETION_TARGETS = [
   "확인한 계약 조건과 근거 원문",
-  "위험 특약 결과와 질문",
+  "위험 조항 결과와 질문",
   "이 계약으로 계산한 전후 비교",
 ] as const;
 

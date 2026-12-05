@@ -44,7 +44,7 @@ export function LoginView() {
           <figcaption className="text-center text-[15px] leading-relaxed text-ink-500">
             고른 자리의 상권과 생존 가능성, 손익,
             <br />
-            계약서 특약까지 한 번에 확인해요.
+            계약서 조항까지 한 번에 확인해요.
           </figcaption>
         </figure>
       )}

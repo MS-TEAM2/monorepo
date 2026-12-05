@@ -26,19 +26,19 @@ const SEVERITY_STYLES: Record<FindingSeverity, { icon: LucideIcon; card: string;
 };
 
 /**
- * S08 올린 계약서의 위험 특약 (A16 `findings`)과 그 밖의 추가 확인 항목 (A16 `law_check`, SCRUM-267).
+ * S08 올린 계약서의 위험 조항 (A16 `findings`)과 그 밖의 추가 확인 항목 (A16 `law_check`, SCRUM-267).
  * 추가 확인 항목은 R01–R08 과 섞지 않고 아래에 따로 둔다.
  */
 /**
- * 계약서 없이 직접 입력한 계약(`source: "manual"`)의 특약 칸. 분석을 하지 않아 `findings` 가 비어 있다.
- * 빈 목록이 '위험 특약 없음'으로 읽히지 않게 분석하지 않았다고 알린다
+ * 계약서 없이 직접 입력한 계약(`source: "manual"`)의 조항 칸. 분석을 하지 않아 `findings` 가 비어 있다.
+ * 빈 목록이 '위험 조항 없음'으로 읽히지 않게 분석하지 않았다고 알린다
  */
 export function ManualContractNotice() {
   return (
     <section className="space-y-2 rounded-3xl border border-border bg-card p-5 shadow-sm">
-      <h2 className="font-extrabold text-foreground">특약은 분석하지 않았어요</h2>
+      <h2 className="font-extrabold text-foreground">조항은 분석하지 않았어요</h2>
       <p className="text-sm text-ink-600">
-        직접 입력한 계약이라 계약서 원문이 없어 위험 특약을 찾지 못했어요. 위험 특약이 없다는 뜻이 아니니, 계약서 전체를
+        직접 입력한 계약이라 계약서 원문이 없어 위험 조항을 찾지 못했어요. 위험 조항이 없다는 뜻이 아니니, 계약서 전체를
         직접 확인하거나 계약서를 올려 검토해 보세요.
       </p>
       <FindingsDisclaimer />
@@ -59,7 +59,7 @@ export function ContractFindings({
     <>
       <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <h2 className="font-extrabold text-foreground">
-          {cards.length > 0 ? `꼭 확인할 특약 ${cards.length}건` : "위험 특약 검토 결과"}
+          {cards.length > 0 ? `꼭 확인할 조항 ${cards.length}건` : "조항 검토 결과"}
         </h2>
         <FindingsDisclaimer />
         {cards.length > 0 ? (
@@ -70,7 +70,7 @@ export function ContractFindings({
           </>
         ) : hasAdditional ? (
           <p className="text-sm text-ink-600">
-            8가지 위험 특약 규칙에 해당하는 특약은 찾지 못했어요. 아래 추가 확인 항목도 함께 살펴보세요.
+            8가지 위험 규칙에 해당하는 조항은 찾지 못했어요. 아래 추가 확인 항목도 함께 살펴보세요.
           </p>
         ) : (
           <p className="text-sm text-ink-600">
@@ -188,7 +188,7 @@ function AdditionalChecks({ lawCheck }: { lawCheck: ContractLawCheck }) {
       </h2>
       {lawCheck.status === "failed" ? (
         <p className="text-sm text-ink-600">
-          추가 확인 항목은 이번에 확인하지 못했어요. 위 위험 특약 결과는 그대로예요.
+          추가 확인 항목은 이번에 확인하지 못했어요. 위 위험 조항 결과는 그대로예요.
         </p>
       ) : cards.length === 0 ? (
         <p className="text-sm text-ink-600">추가로 확인할 조항은 찾지 못했어요. 계약서 전체는 직접 확인해 주세요.</p>
@@ -196,7 +196,7 @@ function AdditionalChecks({ lawCheck }: { lawCheck: ContractLawCheck }) {
         <>
           <p className="flex items-start gap-2 rounded-2xl bg-secondary p-3 text-xs text-ink-500">
             <ListChecks className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            8가지 위험 특약 규칙에는 해당하지 않지만, 검색된 법령과 함께 확인해 볼 조항이에요. 표시한 조문이 이 조항에
+            8가지 위험 규칙에는 해당하지 않지만, 검색된 법령과 함께 확인해 볼 조항이에요. 표시한 조문이 이 조항에
             적용되거나 위법이라는 뜻은 아니에요.
           </p>
           <ul className="space-y-3">

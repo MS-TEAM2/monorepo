@@ -17,7 +17,7 @@ import {
 import { RULE_TITLES } from "@/lib/contract-findings";
 import { sampleContractDetail } from "@/lib/mock/contracts";
 
-/** 화면 상태를 확인하는 시험용 값. 실제 특약이나 법령이 아니다 */
+/** 화면 상태를 확인하는 시험용 값. 실제 조항이나 법령이 아니다 */
 const law = {
   law_name: "시험법",
   article_no: "10의4",
@@ -50,9 +50,9 @@ const html = (value: ContractJudgments) =>
     createElement(ContractJudgmentsSection, { contractId: "c1", judgments: value, onChange: () => undefined }),
   );
 
-describe("직접 추가한 특약의 제목 (SCRUM-381)", () => {
+describe("직접 추가한 조항의 제목 (SCRUM-381)", () => {
   it("법령과 비교하지 않았다는 제목을 쓴다", () => {
-    expect(headlineOf({ rule_id: null, source: "user" })).toBe("직접 추가한 특약이에요");
+    expect(headlineOf({ rule_id: null, source: "user" })).toBe("직접 추가한 조항이에요");
     expect(headlineOf({ rule_id: null, source: "ocr" })).toBe(GENERIC_HEADLINE);
   });
 });
@@ -126,7 +126,7 @@ describe("ContractJudgmentsSection", () => {
 
     expect(markup).toContain(`${VERDICT_LABELS.caution} 1`);
     expect(markup).toContain(`${VERDICT_LABELS.check} 0`);
-    expect(markup).toContain("확인한 특약 2건 중");
+    expect(markup).toContain("확인한 조항 2건 중");
     expect(markup).not.toContain(`${VERDICT_LABELS.ok} 1`);
     expect(markup).toContain(RULE_HEADLINES.R05);
     expect(markup).not.toMatch(/<h3[^>]*>[^<]*시험법/);
@@ -150,16 +150,16 @@ describe("ContractJudgmentsSection", () => {
     expect(markup).not.toContain("근거 법령");
   });
 
-  it("확인할 특약이 없으면 안전을 보장하지 않는다는 안내만 보여 주고 괜찮음 목록은 없다", () => {
+  it("확인할 조항이 없으면 안전을 보장하지 않는다는 안내만 보여 주고 괜찮음 목록은 없다", () => {
     const markup = html(judgments([item({ verdict: "ok", reason: "", question: "", check_points: [] })]));
 
-    expect(markup).toContain("확인한 범위에서 짚을 만한 특약이 없어요");
+    expect(markup).toContain("확인한 범위에서 짚을 만한 조항이 없어요");
     expect(markup).toContain("안전을 보장하지 않으니");
-    expect(markup).not.toContain("이상 없어 보이는 특약");
+    expect(markup).not.toContain("이상 없어 보이는 조항");
     expect(markup).not.toContain("시험 원문");
   });
 
-  it("요약은 확인한 특약 전체 건수와 주의·확인 필요 건수만 보여 준다", () => {
+  it("요약은 확인한 조항 전체 건수와 주의·확인 필요 건수만 보여 준다", () => {
     const markup = html(
       judgments([
         item({ id: "a", verdict: "caution", rule_id: "R02", severity: "high" }),
@@ -169,7 +169,7 @@ describe("ContractJudgmentsSection", () => {
       ]),
     );
 
-    expect(markup).toContain("확인한 특약 4건 중");
+    expect(markup).toContain("확인한 조항 4건 중");
     expect(markup).toContain(`${VERDICT_LABELS.caution} 1`);
     expect(markup).toContain(`${VERDICT_LABELS.check} 1`);
     expect(markup).not.toContain("괜찮음");
@@ -186,7 +186,7 @@ describe("ContractJudgmentsSection", () => {
     expect(sample).not.toBeNull();
     const markup = html(sample as ContractJudgments);
 
-    expect(markup).toContain("특약 검토 결과");
+    expect(markup).toContain("조항 검토 결과");
     expect(markup.match(/법률 자문이 아닌 검토 보조예요/g)).toHaveLength(1);
   });
 });

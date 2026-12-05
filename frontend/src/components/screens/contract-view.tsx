@@ -126,7 +126,7 @@ export function ContractView({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // 이 화면의 조건·특약·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다.
+  // 이 화면의 조건·조항·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다.
   // 결과 미리보기: 진단의 결과 미리보기처럼 조건을 고치지 않고 예시 계약서의 반영 결과를 바로 보여 준다 (SCRUM-372)
   const showExample = (draft: ContractDraft) => {
     const fields = createContractFields();
@@ -191,7 +191,7 @@ export function ContractView({
       <PageIntro
         eyebrow="계약서 검토"
         title={title}
-        description={contractStage !== "upload" ? headline : "임대차 계약서를 찍어 올리면 조건과 특약을 정리해 드려요."}
+        description={contractStage !== "upload" ? headline : "임대차 계약서를 찍어 올리면 조건과 조항을 정리해 드려요."}
         mood={contractStage === "result" ? "happy" : "default"}
         aside={
           contractStage === "upload" || reportId !== null ? (
@@ -243,7 +243,7 @@ export function ContractView({
       )}
       {contractStage === "review" && (
         <SampleDataNotice>
-          올린 파일은 분석되지 않았어요. 아래 조건·특약·손익은 예시 계약서의 값이에요.
+          올린 파일은 분석되지 않았어요. 아래 조건·조항·손익은 예시 계약서의 값이에요.
           {contractDraft?.diagnosisId && isDiagnosisMockMode() && " 연결한 진단 정보도 예시예요."} 판단에 쓰지 마세요.
           {guest && " 로그인하면 내 계약서를 올려 검토할 수 있어요."}
         </SampleDataNotice>
@@ -391,7 +391,7 @@ export function ContractView({
           )}
 
           <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
-            <h2 className="font-extrabold text-foreground">꼭 확인할 특약 {RISK_CLAUSES.length}건</h2>
+            <h2 className="font-extrabold text-foreground">꼭 확인할 조항 {RISK_CLAUSES.length}건</h2>
             <FindingsDisclaimer />
             <ContractQuestionActions
               cards={RISK_CLAUSES.map(exampleFindingCard)}
@@ -475,8 +475,8 @@ function GuestContractRecords() {
 function resultSummary(before: number, after: number): string {
   const diff = after - before;
   if (Math.abs(diff) < 10000)
-    return "계약서 조건을 넣어도 손익분기 매출은 거의 그대로예요. 아래 특약은 꼭 확인해 보세요.";
-  return `계약서 조건을 넣으니 손익분기 매출이 월 ${formatMan(Math.abs(diff))} ${diff > 0 ? "늘었어요" : "줄었어요"}. 아래 특약도 확인해 보세요.`;
+    return "계약서 조건을 넣어도 손익분기 매출은 거의 그대로예요. 아래 조항은 꼭 확인해 보세요.";
+  return `계약서 조건을 넣으니 손익분기 매출이 월 ${formatMan(Math.abs(diff))} ${diff > 0 ? "늘었어요" : "줄었어요"}. 아래 조항도 확인해 보세요.`;
 }
 
 type CompareRow = {

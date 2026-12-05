@@ -441,7 +441,7 @@ export function MyReportScreen() {
           <QuickAction
             icon={<FileText className="size-5" aria-hidden="true" />}
             label="계약서 검토"
-            hint="조건·특약 확인"
+            hint="조건·조항 확인"
             onClick={newContract}
           />
         </div>
@@ -500,7 +500,8 @@ export function MyReportScreen() {
             더 보기
           </h2>
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-border bg-card">
-            <li>
+            {/* 설정은 알림처럼 앱에서 바꾸는 항목뿐이라 앱(웹뷰)에서만 보인다. 모양만 다르므로 app: 변형으로 숨겨 첫 화면부터 맞다 */}
+            <li className="hidden app:block">
               <Link
                 href="/saved/settings"
                 className="flex min-h-14 items-center gap-3 px-4 text-[15px] font-bold text-foreground transition-colors hover:bg-secondary"

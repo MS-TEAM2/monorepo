@@ -191,7 +191,7 @@ export function UnlinkedNotice({ reason, children }: { reason: UnlinkedReason; c
         ))}
       </ul>
       {children}
-      <p className="text-center text-xs text-ink-500">나중에 해도 돼요. 연결하지 않아도 위험 특약은 볼 수 있어요.</p>
+      <p className="text-center text-xs text-ink-500">나중에 해도 돼요. 연결하지 않아도 위험 조항은 볼 수 있어요.</p>
     </section>
   );
 }
@@ -217,7 +217,7 @@ function ConfirmedTerms({ terms }: { terms: ContractDetail["terms"] }) {
 
 /**
  * 불러온 계약의 상태에 따라 안내하거나, 종료 조건을 받아 전후 비교를 보여 준다.
- * 위험 특약은 조건 확인을 마친 계약에 보여 주며 진단 연결이 없어도 보여 준다.
+ * 위험 조항은 조건 확인을 마친 계약에 보여 주며 진단 연결이 없어도 보여 준다.
  * 진단을 연결·변경·해제하면(A33) 지난 비교는 지우고 종료 조건 입력은 그대로 둔다.
  */
 export function ContractResultContent({
@@ -240,7 +240,7 @@ export function ContractResultContent({
 }) {
   const [stage, setStage] = useState<ResultStage | "not_found">(() => resultStage(detail));
   const [application, setApplication] = useState(detail.application);
-  // 특약을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
+  // 조항을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
   const [judgments, setJudgments] = useState(detail.judgments);
   const [form, setForm] = useState(() =>
     detail.application ? exitFormFrom(detail.application.exit) : EMPTY_EXIT_FORM,
@@ -552,8 +552,8 @@ export function ContractResultContent({
         title="계약서 검토를 마쳤어요!"
         description={
           diagnosisId === null
-            ? "계약 조건을 정리했어요. 아래에서 꼭 확인할 특약을 살펴보세요."
-            : "계약 조건을 정리했어요. 꼭 확인할 특약을 살펴보고, 종료 조건을 넣으면 손익 전후도 비교해 드려요."
+            ? "계약 조건을 정리했어요. 아래에서 꼭 확인할 조항을 살펴보세요."
+            : "계약 조건을 정리했어요. 꼭 확인할 조항을 살펴보고, 종료 조건을 넣으면 손익 전후도 비교해 드려요."
         }
         onClose={closeCelebration}
       />
@@ -562,7 +562,7 @@ export function ContractResultContent({
 }
 
 /**
- * 특약 결과. 판정(`judgments`)이 있으면 판정 화면을, 판정 기능 전에 분석한 계약은 옛 결과
+ * 조항 결과. 판정(`judgments`)이 있으면 판정 화면을, 판정 기능 전에 분석한 계약은 옛 결과
  * (`findings`와 `law_check`)를 그대로 보여 준다 (SCRUM-268).
  */
 function ContractResultFindings({
@@ -572,7 +572,7 @@ function ContractResultFindings({
   detail: ContractDetail;
   onJudgmentsChange: (detail: ContractDetail) => void;
 }) {
-  // 직접 입력한 계약은 분석하지 않아 findings 가 비어 있다. '위험 특약 없음'으로 보이지 않게 따로 알린다
+  // 직접 입력한 계약은 분석하지 않아 findings 가 비어 있다. '위험 조항 없음'으로 보이지 않게 따로 알린다
   if (detail.source === "manual") return <ManualContractNotice />;
   return detail.judgments ? (
     <ContractJudgmentsSection contractId={detail.id} judgments={detail.judgments} onChange={onJudgmentsChange} />

@@ -344,29 +344,29 @@ describe("S08 화면 상태", () => {
     }
   });
 
-  it("확인을 마친 계약은 종료 조건 아래에 위험 특약을 보여 준다", () => {
+  it("확인을 마친 계약은 종료 조건 아래에 위험 조항을 보여 준다", () => {
     confirm(SAMPLE_CONTRACT_ID);
 
-    expectInOrder(content(stored()), ["전후 비교 보기", "특약 검토 결과", "조건 다시 확인"]);
+    expectInOrder(content(stored()), ["전후 비교 보기", "조항 검토 결과", "조건 다시 확인"]);
   });
 
-  it("진단에 연결되지 않은 계약도 위험 특약은 보여 준다", () => {
+  it("진단에 연결되지 않은 계약도 위험 조항은 보여 준다", () => {
     const html = content(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
     expectInOrder(html, [
       "확인한 계약이에요",
       "내 창업진단 내역과 연결해 보세요",
-      "특약 검토 결과",
+      "조항 검토 결과",
       "확인한 조건 보기",
     ]);
     expect(html).not.toContain("계약 조건을 반영한 손익");
   });
 
-  it.each(["needs_review", "processing", "failed"] as const)("%s 계약은 위험 특약을 보여 주지 않는다", (status) => {
+  it.each(["needs_review", "processing", "failed"] as const)("%s 계약은 위험 조항을 보여 주지 않는다", (status) => {
     const html = content({ ...sampleContractDetail(), status });
 
-    expect(html).not.toContain("꼭 확인할 특약");
-    expect(html).not.toContain("특약 검토 결과");
+    expect(html).not.toContain("꼭 확인할 조항");
+    expect(html).not.toContain("조항 검토 결과");
     expect(html).not.toContain("중개사에게 물어볼 질문");
   });
 
@@ -394,7 +394,7 @@ describe("S07 → S08 이동", () => {
     const html = review(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
     expect(html).toContain("결과보기");
-    expect(html).not.toContain("위험 특약 검토하기");
+    expect(html).not.toContain("위험 조항 검토하기");
     expect(html).not.toContain("저장하고");
   });
 });
