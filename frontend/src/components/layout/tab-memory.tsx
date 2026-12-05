@@ -4,7 +4,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
 import { forgetAllTabPaths, rememberPath } from "@/lib/tab-memory";
-import { endGlobalNavigation, forgetAllTabState } from "@/lib/tab-state";
+import { markPopped, recordNavigation, resetNavHistory } from "@/lib/nav-history";
+import { endGlobalNavigation, forgetAllTabState, isGlobalNavigation } from "@/lib/tab-state";
 import { getSessionStatus, subscribeSession } from "@/lib/session";
 
 /**
@@ -21,6 +22,8 @@ function Remember() {
 
   useEffect(() => {
     rememberPath(pathname, query);
+    // 이동 기록. 이 시점에는 글로벌 네비게이션 표시가 아직 켜져 있다
+    recordNavigation(pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname, isGlobalNavigation());
     // 새 화면이 자리 잡은 뒤에는 보존하지 않는다. 데이터를 받은 뒤에 그려지는 칸도 상태를 복원할 수 있게 잠시 둔다
     const timer = setTimeout(endGlobalNavigation, SETTLE_MS);
     return () => clearTimeout(timer);
@@ -35,8 +38,15 @@ function ForgetOnLogout() {
       if (getSessionStatus() !== "logged_out") return;
       forgetAllTabPaths();
       forgetAllTabState();
+      resetNavHistory();
     };
     return subscribeSession(forgetIfLoggedOut);
+  }, []);
+
+  // 브라우저 뒤로·앞으로 가기를 알려 이동 기록을 되감는다 (SCRUM-384)
+  useEffect(() => {
+    window.addEventListener("popstate", markPopped);
+    return () => window.removeEventListener("popstate", markPopped);
   }, []);
   return null;
 }
