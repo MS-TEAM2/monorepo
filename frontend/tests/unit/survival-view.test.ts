@@ -118,8 +118,20 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
     ];
     const view = toSurvivalView(MODEL, factors);
     if (view.status !== "available") throw new Error("available 이어야 한다");
-    expect(view.riskFactors).toEqual(["위험1", "위험2", "위험0"]);
-    expect(view.positiveFactors).toEqual(["긍정"]);
+    expect(view.riskFactors.map((f) => f.name)).toEqual(["위험1", "위험2", "위험0"]);
+    expect(view.positiveFactors.map((f) => f.name)).toEqual(["긍정"]);
+  });
+
+  it("요인마다 방향에 맞는 설명을 붙이고, 모르는 이름은 기본 설명을 쓴다", () => {
+    const view = toSurvivalView(MODEL, [
+      { name: "자치구", direction: "risk", contribution: 0.4 },
+      { name: "매장 면적", direction: "positive", contribution: 0.3 },
+      { name: "처음 보는 요인", direction: "risk", contribution: 0.1 },
+    ]);
+    if (view.status !== "available") throw new Error("available 이어야 한다");
+    expect(view.riskFactors[0]?.explanation).toContain("낮추는");
+    expect(view.riskFactors[1]?.explanation).toContain("낮추는");
+    expect(view.positiveFactors[0]?.explanation).toContain("높이는");
   });
 
   it("available 이 false 거나 값이 없으면 자료 부족과 사유를 보여 준다 (R7)", () => {

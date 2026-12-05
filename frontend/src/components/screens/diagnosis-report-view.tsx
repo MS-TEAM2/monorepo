@@ -14,7 +14,13 @@ import { SurvivalChart } from "@/components/screens/survival-chart";
 import { MascotSpinner } from "@/components/mascot";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
-import { firstYearRow, survivalSummary, type SurvivalRow, type SurvivalView } from "@/lib/survival-view";
+import {
+  firstYearRow,
+  survivalSummary,
+  type FactorView,
+  type SurvivalRow,
+  type SurvivalView,
+} from "@/lib/survival-view";
 import { cn } from "@/lib/utils";
 import { breakEvenRentButtonMan, rentSliderMax, sliderAffordableMan } from "@/lib/rent-slider";
 import { salesKrwFrom, salesSplit, type SalesSplit, type SalesSplitKey } from "@/lib/sales-split";
@@ -333,17 +339,17 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
       <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
         <div className="flex items-baseline justify-between">
           <h3 className="font-extrabold text-foreground">눈여겨볼 요인</h3>
-          <span className="text-xs text-ink-400">원인이라는 뜻은 아니에요</span>
+          <span className="text-xs text-ink-400">눌러서 이유 보기 · 원인은 아니에요</span>
         </div>
         {riskFactors.length + positiveFactors.length === 0 ? (
           <p className="text-sm text-ink-600">업종 기준선 결과라 이 자리의 요인은 보여 드리지 않아요.</p>
         ) : (
           <ul className="space-y-2">
-            {riskFactors.map((text, index) => (
-              <FactorItem key={`r-${index}`} kind="risk" text={text} />
+            {riskFactors.map((factor, index) => (
+              <FactorItem key={`r-${index}`} kind="risk" factor={factor} />
             ))}
-            {positiveFactors.map((text, index) => (
-              <FactorItem key={`p-${index}`} kind="positive" text={text} />
+            {positiveFactors.map((factor, index) => (
+              <FactorItem key={`p-${index}`} kind="positive" factor={factor} />
             ))}
           </ul>
         )}
@@ -352,24 +358,35 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
   );
 }
 
-function FactorItem({ kind, text }: { kind: "risk" | "positive"; text: string }) {
+function FactorItem({ kind, factor }: { kind: "risk" | "positive"; factor: FactorView }) {
   const risk = kind === "risk";
   return (
-    <li
-      className={cn(
-        "flex items-start gap-2 rounded-2xl border p-3",
-        risk ? "border-destructive-line bg-destructive-soft" : "border-success-line bg-success-soft",
-      )}
-    >
-      <span
+    <li>
+      <details
         className={cn(
-          "inline-flex items-center justify-center shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white",
-          risk ? "bg-destructive" : "bg-success-500",
+          "group rounded-2xl border",
+          risk ? "border-destructive-line bg-destructive-soft" : "border-success-line bg-success-soft",
         )}
       >
-        {risk ? "위험" : "긍정"}
-      </span>
-      <span className={cn("text-sm font-semibold", risk ? "text-destructive-700" : "text-success-700")}>{text}</span>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 p-3 [&::-webkit-details-marker]:hidden">
+          <span
+            className={cn(
+              "inline-flex items-center justify-center shrink-0 rounded-full px-2 py-0.5 text-xs font-bold text-white",
+              risk ? "bg-destructive" : "bg-success-500",
+            )}
+          >
+            {risk ? "위험" : "긍정"}
+          </span>
+          <span className={cn("flex-1 text-sm font-semibold", risk ? "text-destructive-700" : "text-success-700")}>
+            {factor.name}
+          </span>
+          <ChevronDown
+            className="size-4 shrink-0 text-ink-400 transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <p className="px-3 pb-3 text-sm text-ink-600">{factor.explanation}</p>
+      </details>
     </li>
   );
 }

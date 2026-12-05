@@ -699,7 +699,7 @@ def assert_invalid(response):
 
 
 PDF_BYTES = b"%PDF-1.7 example"
-CONSENT = {"consent_version": "contract-draft-2026-12", "consented": "true"}
+CONSENT = {"consent_version": "contract-draft-2026-12-06", "consented": "true"}
 
 
 @pytest.fixture
@@ -746,7 +746,7 @@ def test_upload_passes_files_in_order(client, signed_in, uploads, extra, diagnos
     assert uploads == [
         {
             "files": [b"\x89PNG first", PDF_BYTES],
-            "consent_version": "contract-draft-2026-12",
+            "consent_version": "contract-draft-2026-12-06",
             "consented": True,
             "diagnosis_id": diagnosis_id,
         }
@@ -765,7 +765,7 @@ def test_unchecked_consent_reaches_service_as_false(client, signed_in, uploads):
     [
         ([], CONSENT),
         (None, {"consented": "true"}),
-        (None, {"consent_version": "contract-draft-2026-12"}),
+        (None, {"consent_version": "contract-draft-2026-12-06"}),
         (None, {**CONSENT, "consented": "maybe"}),
         (None, {**CONSENT, "diagnosis_id": "not-a-uuid"}),
     ],
