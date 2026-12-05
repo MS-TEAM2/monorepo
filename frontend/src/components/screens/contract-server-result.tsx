@@ -361,6 +361,18 @@ export function ContractResultContent({
       {...RESULT_FRAME}
       title={stage === "unlinked" ? "확인한 계약이에요" : RESULT_FRAME.title}
       description={stage === "not_found" ? undefined : diagnosisHeadline(diagnosis)}
+      headerAction={
+        stage !== "not_found" && (
+          <ContractDeleteButton
+            variant="icon"
+            contractId={detail.id}
+            status={detail.status}
+            disabled={linking || submitting}
+            onBusyChange={setDeleting}
+            onDeleted={onDeleted}
+          />
+        )
+      }
     >
       {usesSampleCostsForLiveDiagnosis() ? (
         <SampleDataNotice>
@@ -455,6 +467,7 @@ export function ContractResultContent({
             submitting={submitting}
             disabled={deleting}
             submitLabel={application || cleared ? "다시 계산하기" : "전후 비교 보기"}
+            secondary={Boolean(application || cleared)}
             onChange={(patch) => {
               setForm((previous) => ({ ...previous, ...patch }));
               setErrors({});
@@ -465,16 +478,6 @@ export function ContractResultContent({
           <ContractResultFindings detail={detail} />
           {reviewLink("조건 다시 확인")}
         </>
-      )}
-
-      {stage !== "not_found" && (
-        <ContractDeleteButton
-          contractId={detail.id}
-          status={detail.status}
-          disabled={linking || submitting}
-          onBusyChange={setDeleting}
-          onDeleted={onDeleted}
-        />
       )}
 
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>

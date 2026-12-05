@@ -78,7 +78,7 @@ export function AboutScreen() {
   const { resetAll } = useStartup();
 
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/saved", label: "마이페이지", wide: true }}>
       <div className="space-y-5">
         <Card id="formulas" title="계산 방법">
           <div className="space-y-2.5">

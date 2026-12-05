@@ -43,7 +43,22 @@ export function ContractAnalysisStatus({
   const failed = detail.status === "failed";
   const [deleting, setDeleting] = useState(false);
   return (
-    <ContractFrame title={failed ? "분석에 실패했어요" : "계약서를 분석하고 있어요"} step={0}>
+    <ContractFrame
+      title={failed ? "분석에 실패했어요" : "계약서를 분석하고 있어요"}
+      step={0}
+      headerAction={
+        <ContractDeleteButton
+          variant="icon"
+          contractId={detail.id}
+          status={detail.status}
+          onBusyChange={(busy) => {
+            setDeleting(busy);
+            onDeleteBusyChange(busy);
+          }}
+          onDeleted={onDeleted}
+        />
+      }
+    >
       {isMockMode() && (
         <SampleDataNotice>예시 응답으로 보여 주는 분석 상태예요. 실제 분석이 아니에요.</SampleDataNotice>
       )}
@@ -55,15 +70,6 @@ export function ContractAnalysisStatus({
           <AnalysisProgress step={detail.step} poll={poll} onCheck={onCheck} />
         )}
       </fieldset>
-      <ContractDeleteButton
-        contractId={detail.id}
-        status={detail.status}
-        onBusyChange={(busy) => {
-          setDeleting(busy);
-          onDeleteBusyChange(busy);
-        }}
-        onDeleted={onDeleted}
-      />
       <p className="text-center text-xs text-ink-500">{detail.notice}</p>
     </ContractFrame>
   );

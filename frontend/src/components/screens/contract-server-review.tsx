@@ -191,7 +191,7 @@ export function ContractServerTerms({
               </>
             )
           }
-          submitLabel="확인 완료하고 결과 보기"
+          submitLabel="결과보기"
           submitting={saving}
           onSubmit={(confirmed) => void save(confirmed)}
           confirmSave={{ resaving }}

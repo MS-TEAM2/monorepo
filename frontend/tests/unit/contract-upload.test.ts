@@ -301,13 +301,13 @@ describe("S06 화면", () => {
     const inputs = markup.match(/<input[^>]*type="file"[^>]*>/g) ?? [];
 
     // 브라우저(웹)에서는 카메라 찍기 버튼 없이 파일 고르기만 둔다. 찍기·스캔은 앱에서만.
-    // 하단 고정 버튼이 여는 숨은 입력이 하나 더 있고, 동의 전에는 칸 안의 입력만 잠겨 있다
-    expect(inputs).toHaveLength(2);
-    expect(inputs.filter((input) => input.includes('disabled=""'))).toHaveLength(1);
+    // 파일이 없으면 위쪽 `파일 고르기`는 숨기고 하단 고정 버튼(계약서 고르기)이 여는 숨은 입력만 남는다 (SCRUM-381)
+    expect(inputs).toHaveLength(1);
+    expect(markup).not.toContain("계약서 추가하기");
     expect(inputs.filter((input) => input.includes('capture="environment"'))).toHaveLength(0);
     expect(markup).not.toContain("카메라로 찍기");
     // 파일이 없을 때 하단 버튼은 계약서 고르기(앱은 스캔하기)다. 누르면 로그인 창을 띄운다
-    expect(markup).toMatch(/<button[^>]*>계약서 고르기<\/button>/);
+    expect(markup).toMatch(/<button[^>]*>.*계약서 고르기.*\(사진, PDF\)<\/span><\/span><\/button>/);
     expect(markup).toContain("로그인하면 내 계약서를 올려 검토할 수 있어요");
     expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>계약서가 없어요/);
     expect(markup).toContain("파일당 10MB · 합계 20MB · 최대 10쪽");

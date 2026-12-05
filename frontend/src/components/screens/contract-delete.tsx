@@ -38,6 +38,7 @@ export function ContractDeleteButton({
   contractId,
   status,
   disabled = false,
+  variant = "block",
   onBusyChange,
   onDeleted,
 }: {
@@ -45,6 +46,8 @@ export function ContractDeleteButton({
   /** 분석 중·실패한 계약은 확인 창에 알맞은 삭제 대상을 보여 준다 */
   status: ContractDetail["status"];
   disabled?: boolean;
+  /** `icon` 은 화면 상단에 두는 휴지통 아이콘 버튼. 실패하면 토스트로만 알린다 */
+  variant?: "block" | "icon";
   onBusyChange?: (busy: boolean) => void;
   onDeleted: (result: ContractDeleted) => void;
 }) {
@@ -86,11 +89,18 @@ export function ContractDeleteButton({
     onDeleted(result);
   };
 
-  return (
-    <div className="space-y-2">
-      {error && (
-        <ErrorNotice kind={error} context="삭제하지 못했어요. 계약 기록은 그대로예요." onRetry={() => void run()} />
-      )}
+  const trigger =
+    variant === "icon" ? (
+      <button
+        type="button"
+        disabled={disabled || pending}
+        onClick={() => toggleConfirm(true)}
+        aria-label={pending ? "삭제하는 중" : "이 계약 기록 삭제"}
+        className="flex size-11 shrink-0 items-center justify-center rounded-xl text-destructive hover:bg-destructive-soft disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <Trash className="size-5" aria-hidden="true" />
+      </button>
+    ) : (
       <button
         type="button"
         disabled={disabled || pending}
@@ -100,6 +110,14 @@ export function ContractDeleteButton({
         <Trash className="size-4" aria-hidden="true" />
         {pending ? "삭제하는 중…" : "이 계약 기록 삭제"}
       </button>
+    );
+
+  return (
+    <div className={variant === "icon" ? undefined : "space-y-2"}>
+      {error && variant === "block" && (
+        <ErrorNotice kind={error} context="삭제하지 못했어요. 계약 기록은 그대로예요." onRetry={() => void run()} />
+      )}
+      {trigger}
       <AlertDialog open={confirming} onOpenChange={toggleConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

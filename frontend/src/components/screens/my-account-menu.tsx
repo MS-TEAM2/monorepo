@@ -23,7 +23,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { deleteMyData, getMe, logout, peekMe, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
-import { PushSettingsRow } from "@/components/screens/push-settings";
 import { useSessionStatus } from "@/lib/use-session";
 
 /**
@@ -189,7 +188,6 @@ export function MyAccountMenu({
 
       {session === "logged_in" && (
         <>
-          <PushSettingsRow />
           <button
             type="button"
             disabled={busy !== null}

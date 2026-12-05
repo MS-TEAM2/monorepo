@@ -25,7 +25,7 @@ export function ContractReviewScreen() {
   if (search === null) return null;
   const contractId = parseContractIdQuery(new URLSearchParams(search))?.contractId ?? null;
   return (
-    <PageShell>
+    <PageShell back={{ fallbackHref: "/contract" }}>
       <ContractServerReview
         key={contractId}
         contractId={contractId}

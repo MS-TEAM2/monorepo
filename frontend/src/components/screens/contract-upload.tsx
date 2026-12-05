@@ -125,6 +125,9 @@ export function ContractUpload({
   const stickyPickRef = useRef<HTMLInputElement>(null);
   const consentRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const analysisRef = useRef<HTMLDivElement>(null);
+  /** 방금 올려서 분석이 시작됐다. 저장해 둔 화면을 다시 열 때는 스크롤하지 않는다 */
+  const justAccepted = useRef(false);
   const appInfo = useAppInfo();
   const canScan = supportsNativeScan(appInfo);
   // 브라우저(웹)에서는 카메라 찍기 버튼을 두지 않는다. 앱에서만 스캐너(구버전 앱은 카메라)를 연다
@@ -134,6 +137,17 @@ export function ContractUpload({
   const [preparing, setPreparing] = useState(false);
   const busy = submitting || preparing;
   const canSubmit = canSubmitContract({ consents, fileCount: files.length, link, submitting });
+
+  // 올리면 파일 목록·동의 칸이 사라지고 분석 단계가 그 자리에 나타난다. 아래로 내려가 있던 화면이 빈 곳에 남지 않게 분석 단계 맨 위로 데려간다
+  useEffect(() => {
+    if (!acceptedId || !justAccepted.current) return;
+    justAccepted.current = false;
+    const frame = requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      analysisRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [acceptedId]);
 
   const changeConsents = (next: boolean[]) => {
     setConsents(next);
@@ -241,6 +255,7 @@ export function ContractUpload({
       haptic("success");
       notify.info("계약서를 분석 중이에요", { description: "분석이 완료되면 푸시/알림으로 알려드려요." });
       setFiles([]);
+      justAccepted.current = true;
       setAcceptedId(id);
     } catch (error) {
       const next = uploadFailure(error, { linked: linkId !== null });
@@ -334,19 +349,22 @@ export function ContractUpload({
                   onChange={pickFiles}
                 />
               ) : null}
-              <FilePicker
-                primary={!showCamera}
-                compact={!showCamera}
-                icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
-                label="파일 고르기"
-                hint="사진·PDF"
-                accept={ACCEPTED_TYPES}
-                multiple
-                locked={!allConsented || guest}
-                disabled={busy}
-                onLocked={lockedPick}
-                onChange={pickFiles}
-              />
+              {/* 웹은 아래 고정 버튼이 `계약서 고르기`라서 파일을 올린 뒤에만 `계약서 추가하기`를 보여 준다.
+                  앱은 스캔 옆 버튼이 그 자리라서 처음부터 `계약서 고르기`로 둔다 */}
+              {(showCamera || files.length > 0) && (
+                <FilePicker
+                  compact={!showCamera}
+                  icon={<Upload className={showCamera ? "size-6" : "size-5"} aria-hidden="true" />}
+                  label={files.length > 0 ? "계약서 추가하기" : "계약서 고르기"}
+                  hint="사진·PDF"
+                  accept={ACCEPTED_TYPES}
+                  multiple
+                  locked={!allConsented || guest}
+                  disabled={busy}
+                  onLocked={lockedPick}
+                  onChange={pickFiles}
+                />
+              )}
             </div>
             <p className="text-xs text-ink-500">
               여러 장이면 찍은 순서가 쪽 순서예요. JPG·PNG·PDF · 파일당 10MB · 합계 20MB · 최대 10쪽
@@ -399,7 +417,7 @@ export function ContractUpload({
       {failure?.kind === "processing" && <ProcessingContractNotice />}
       {failure?.kind === "example" && <ExampleOffer onShowExample={showExample} />}
       {analyzing && (
-        <div className="space-y-4">
+        <div ref={analysisRef} className="scroll-mt-32 space-y-4">
           {analysisLost ? (
             <ErrorMessage>
               <strong className="block">계약서를 불러오지 못했어요</strong>
@@ -478,7 +496,11 @@ export function ContractUpload({
                 canScan ? (
                   "계약서 스캔하기"
                 ) : (
-                  "계약서 고르기"
+                  <span className="inline-flex items-center justify-center gap-1.5">
+                    <Upload className="size-4" aria-hidden="true" />
+                    계약서 고르기
+                    <span className="text-xs font-semibold opacity-80">(사진, PDF)</span>
+                  </span>
                 )
               ) : guest ? (
                 "로그인하고 계약서 올리기"

@@ -1,6 +1,15 @@
 "use client";
 
-import { Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, FileText, ShieldCheck } from "lucide-react";
+import {
+  Calculator,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  FileText,
+  Settings,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 
@@ -491,6 +500,16 @@ export function MyReportScreen() {
             더 보기
           </h2>
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-border bg-card">
+            <li>
+              <Link
+                href="/saved/settings"
+                className="flex min-h-14 items-center gap-3 px-4 text-[15px] font-bold text-foreground transition-colors hover:bg-secondary"
+              >
+                <Settings className="size-5 text-ink-400" aria-hidden="true" />
+                <span className="flex-1">설정</span>
+                <ChevronRight className="size-4 text-ink-300" aria-hidden="true" />
+              </Link>
+            </li>
             {MORE_NAV_ITEMS.map((item) => (
               <li key={item.href}>
                 <Link
