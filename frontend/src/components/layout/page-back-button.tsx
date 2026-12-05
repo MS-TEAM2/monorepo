@@ -3,11 +3,13 @@
 import { ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { resolveBack } from "@/lib/nav-history";
 import { cn } from "@/lib/utils";
 
 /**
  * 글로벌 메뉴(탭) 아래의 하위 화면 맨 위에 두는 뒤로 가기 버튼 (SCRUM-381).
- * 브라우저 기록이 있으면 바로 전 화면으로 돌아가고, 주소로 바로 열어 기록이 없으면 `fallbackHref`로 간다.
+ * 화면 안 링크로 들어왔으면 바로 전 화면으로 돌아간다. 글로벌 네비게이션으로 도착했거나 주소로 바로 열어
+ * 돌아갈 화면이 없으면 `fallbackHref`(상위 화면)로 간다 (SCRUM-384, lib/nav-history).
  * 앱(웹뷰)에는 뒤로 가기 버튼이 없어, 화면 안에 눈에 보이는 버튼이 있어야 돌아갈 수 있다.
  */
 export function PageBackButton({
@@ -22,7 +24,7 @@ export function PageBackButton({
 }) {
   const router = useRouter();
   const goBack = () => {
-    if (window.history.length > 1) router.back();
+    if (resolveBack() === "back") router.back();
     else router.push(fallbackHref);
   };
   return (
