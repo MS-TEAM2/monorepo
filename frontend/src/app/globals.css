@@ -581,6 +581,59 @@ html[data-navigating]
   }
 }
 
+/*
+ * 지도 홈 하단 창의 '끌어 올리기' 힌트 (SCRUM-382, entry-modal data-sheet-hint).
+ * 창이 살짝 올라왔다 스프링처럼 착지하고, 그 순간 위쪽 테두리와 손잡이에 주황 빛이 돈다.
+ * 재생 때(지도 홈에 들어온 뒤 3초·6초)는 화면이 정하고, 여기서는 한 번 움직임(1.4초)만 맡는다.
+ * 창이 올라간 동안 아래에 지도가 비치지 않게 첫 그림자 층(창과 같은 흰색, 아래로 16px)이 틈을 메운다.
+ * 창 위치·여백은 건드리지 않아 펼친 창과 현위치 버튼 자리가 그대로다
+ */
+@keyframes sheet-hint {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow:
+      0 0 0 0 var(--card),
+      var(--shadow-float),
+      0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+  22% {
+    transform: translateY(-14px);
+    box-shadow:
+      0 16px 0 0 var(--card),
+      0 -14px 34px color-mix(in srgb, var(--primary) 22%, transparent),
+      0 0 0 1.5px color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+  44% {
+    transform: translateY(2px);
+  }
+  61% {
+    transform: translateY(0);
+    box-shadow:
+      0 0 0 0 var(--card),
+      var(--shadow-float),
+      0 0 0 1.5px color-mix(in srgb, var(--primary) 15%, transparent);
+  }
+}
+@keyframes grabber-hint {
+  0%,
+  100% {
+    background-color: var(--line-strong);
+  }
+  22%,
+  56% {
+    background-color: var(--primary);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-sheet-hint] {
+    animation: sheet-hint 1.4s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+  [data-sheet-hint] [data-sheet-grabber] {
+    animation: grabber-hint 1.4s ease-in-out;
+  }
+}
+
 /* 내 위치 마커 (lib/store-markers myLocationHtml): 점이 세 번 깜빡이고, 고리가 퍼지며 사라지기를 되풀이한다 */
 @keyframes me-blink {
   from {
