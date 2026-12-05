@@ -14,6 +14,7 @@ import {
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
 import { ContractDeletedView } from "@/components/screens/contract-delete";
+import { ContractClauseButton } from "@/components/screens/contract-clause-list";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
 import { ContractTermsForm } from "@/components/screens/contract-terms-form";
@@ -135,6 +136,8 @@ export function ContractServerTerms({
     fieldsFromTerms(detail.terms).map((field) => (manual ? { ...field, needsInput: false } : field)),
   );
   const [saving, setSaving] = useState(false);
+  // 읽지 못한 특약을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
+  const [judgments, setJudgments] = useState(detail.judgments);
   const { navigate } = useRequireLogin();
   const resaving = detail.status === "confirmed";
   const [error, setError] = useState<FailureMessage | string | null>(null);
@@ -168,6 +171,16 @@ export function ContractServerTerms({
     <ContractFrame {...REVIEW_FRAME} description={diagnosisHeadline(diagnosis)}>
       {isMockMode() && <SampleDataNotice>예시 응답으로 그린 계약이에요. 판단에 쓰지 마세요.</SampleDataNotice>}
       {!manual && <ContractPreview source="server" files={files} />}
+      {!manual && judgments && (
+        <section className="space-y-2 rounded-3xl border border-border bg-card p-4 shadow-sm">
+          <p className="text-sm text-ink-600">계약서의 특약을 빠짐없이 읽었는지 확인해 보세요.</p>
+          <ContractClauseButton
+            contractId={detail.id}
+            judgments={judgments}
+            onChange={(next) => setJudgments(next.judgments)}
+          />
+        </section>
+      )}
       <section className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm">
         {resaving && (
           <p className="rounded-2xl bg-secondary px-4 py-3 text-sm text-ink-600">

@@ -209,6 +209,8 @@ export function ContractResultContent({
 }) {
   const [stage, setStage] = useState<ResultStage | "not_found">(() => resultStage(detail));
   const [application, setApplication] = useState(detail.application);
+  // 특약을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
+  const [judgments, setJudgments] = useState(detail.judgments);
   const [form, setForm] = useState(() =>
     detail.application ? exitFormFrom(detail.application.exit) : EMPTY_EXIT_FORM,
   );
@@ -406,7 +408,10 @@ export function ContractResultContent({
             </button>
           </UnlinkedNotice>
           <ConfirmedTerms terms={detail.terms} />
-          <ContractResultFindings detail={detail} />
+          <ContractResultFindings
+            detail={{ ...detail, judgments }}
+            onJudgmentsChange={(next) => setJudgments(next.judgments)}
+          />
           {reviewLink("확인한 조건 보기")}
         </>
       )}
@@ -475,7 +480,10 @@ export function ContractResultContent({
             }}
             onSubmit={submit}
           />
-          <ContractResultFindings detail={detail} />
+          <ContractResultFindings
+            detail={{ ...detail, judgments }}
+            onJudgmentsChange={(next) => setJudgments(next.judgments)}
+          />
           {reviewLink("조건 다시 확인")}
         </>
       )}
@@ -526,11 +534,17 @@ export function ContractResultContent({
  * 특약 결과. 판정(`judgments`)이 있으면 판정 화면을, 판정 기능 전에 분석한 계약은 옛 결과
  * (`findings`와 `law_check`)를 그대로 보여 준다 (SCRUM-268).
  */
-function ContractResultFindings({ detail }: { detail: ContractDetail }) {
+function ContractResultFindings({
+  detail,
+  onJudgmentsChange,
+}: {
+  detail: ContractDetail;
+  onJudgmentsChange: (detail: ContractDetail) => void;
+}) {
   // 직접 입력한 계약은 분석하지 않아 findings 가 비어 있다. '위험 특약 없음'으로 보이지 않게 따로 알린다
   if (detail.source === "manual") return <ManualContractNotice />;
   return detail.judgments ? (
-    <ContractJudgmentsSection judgments={detail.judgments} />
+    <ContractJudgmentsSection contractId={detail.id} judgments={detail.judgments} onChange={onJudgmentsChange} />
   ) : (
     <ContractFindings findings={detail.findings} lawCheck={detail.law_check} />
   );

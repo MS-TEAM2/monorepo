@@ -28,6 +28,7 @@ from ai_core.contract.pii_detect import PiiDetectionError
 from app.contracts import service
 from app.contracts.schemas import (
     ContractApplyRequest,
+    ContractClauseCreateRequest,
     ContractDiagnosisLinkRequest,
     ContractManualCreateRequest,
     ContractTermsUpdateRequest,
@@ -2207,3 +2208,92 @@ def test_database_rejects_manual_contract_with_pages_or_upload_without_consent(d
             "now() + interval '30 days')",
             user_id=OWNER,
         )
+
+
+# 읽지 못한 특약 직접 추가·삭제 (A47·A48, SCRUM-381)
+def clause_body(text="보증금은 반환하지 않는다", page_no=None):
+    return ContractClauseCreateRequest.model_validate({"text": text, "page_no": page_no})
+
+
+def add_clause(url, contract_id, body, user_id=OWNER):
+    return run(url, lambda db: service.add_clause(db, user_id, contract_id, body))
+
+
+def delete_clause(url, contract_id, clause_id, user_id=OWNER):
+    return run(url, lambda db: service.delete_clause(db, user_id, contract_id, clause_id))
+
+
+def test_user_clause_is_added_at_the_end_and_deleted(database_url, tmp_path):
+    contract_id, before = analyzed_detail(database_url, tmp_path, law_services([]))
+    read = [j for j in before.judgments.items]
+
+    added = add_clause(database_url, contract_id, clause_body(page_no=2))
+    again = add_clause(database_url, contract_id, clause_body("원상복구는 임차인이 한다"))
+
+    assert [j.source for j in added.judgments.items] == ["ocr"] * len(read) + ["user"]
+    assert [j.source for j in again.judgments.items] == ["ocr"] * len(read) + ["user", "user"]
+    first, second = again.judgments.items[-2:]
+    assert (first.verdict, first.page_no, first.evidence_text) == (
+        "check",
+        2,
+        "보증금은 반환하지 않는다",
+    )
+    assert (second.page_no, second.rule_id, second.laws) == (0, None, [])
+    # 다시 읽어도 같다(저장됐다). 읽은 판정은 바뀌지 않는다
+    saved = get(database_url, contract_id)
+    assert [j.id for j in saved.judgments.items[: len(read)]] == [j.id for j in read]
+    assert [j.id for j in saved.judgments.items[-2:]] == [first.id, second.id]
+
+    after = delete_clause(database_url, contract_id, first.id)
+
+    assert [j.id for j in after.judgments.items[-1:]] == [second.id]
+    assert len(after.judgments.items) == len(read) + 1
+
+
+def test_read_clause_and_unknown_clause_cannot_be_deleted(database_url, tmp_path):
+    contract_id, before = analyzed_detail(database_url, tmp_path, law_services([]))
+    read_id = before.judgments.items[0].id
+
+    for target in (read_id, uuid.uuid4()):
+        with pytest.raises(AppError) as error:
+            delete_clause(database_url, contract_id, target)
+        assert (error.value.status, error.value.code) == (404, "not_found")
+    assert len(get(database_url, contract_id).judgments.items) == len(before.judgments.items)
+
+
+def test_clause_is_limited_per_contract(database_url, tmp_path):
+    contract_id, _ = analyzed_detail(database_url, tmp_path, law_services([]))
+    for number in range(service.MAX_USER_CLAUSES):
+        add_clause(database_url, contract_id, clause_body(f"특약 {number}"))
+
+    with pytest.raises(AppError) as error:
+        add_clause(database_url, contract_id, clause_body("하나 더"))
+
+    assert (error.value.status, error.value.code) == (409, "clause_limit")
+
+
+def test_page_beyond_the_uploaded_pages_is_rejected(database_url, tmp_path):
+    contract_id, _ = analyzed_detail(database_url, tmp_path, law_services([]))
+
+    with pytest.raises(AppError) as error:
+        add_clause(database_url, contract_id, clause_body(page_no=3))  # 시험은 두 쪽을 올린다
+
+    assert (error.value.status, error.value.code) == (422, "validation_error")
+
+
+def test_other_users_contract_is_not_found_for_clauses(database_url, tmp_path):
+    contract_id, _ = analyzed_detail(database_url, tmp_path, law_services([]))
+
+    with pytest.raises(AppError) as error:
+        add_clause(database_url, contract_id, clause_body(), user_id=OTHER)
+
+    assert (error.value.status, error.value.code) == (404, "not_found")
+
+
+def test_manual_contract_has_no_clause_list(database_url):
+    detail = create_manual(database_url, FULL)
+
+    with pytest.raises(AppError) as error:
+        add_clause(database_url, detail.id, clause_body())
+
+    assert (error.value.status, error.value.code) == (409, "judgments_unavailable")

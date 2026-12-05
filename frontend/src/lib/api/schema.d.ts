@@ -506,6 +506,46 @@ export interface paths {
         patch: operations["link_diagnosis_api_v1_contracts__contract_id__diagnosis_patch"];
         trace?: never;
     };
+    "/api/v1/contracts/{contract_id}/clauses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 읽지 못한 특약 직접 추가 (A47)
+         * @description 계약서에 있는데 특약 목록에 없는 특약을 사용자가 적어 `judgments.items`에 더한다. 자동 분석을 하지 않고 외부 서비스로 보내지 않으며, 더한 항목은 `source`가 `user`, `verdict`가 `check`이고 이유·확인할 내용·질문은 고정 문구다. 항목은 목록 맨 뒤에 붙는다. `text`는 1–500자, `page_no`는 선택이며 올린 계약서의 쪽 수를 넘으면 422다. 처리 중이면 409 `contract_processing`, 실패한 계약이면 409 `contract_failed`, 직접 작성했거나 판정을 실행하지 않아 특약 목록이 없는 계약이면 409 `judgments_unavailable`, 20개를 넘기면 409 `clause_limit`이다. 다른 사용자의 계약과 취소 중인 계약은 404다. 응답은 A16과 같다.
+         */
+        post: operations["add_clause_api_v1_contracts__contract_id__clauses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{contract_id}/clauses/{clause_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 직접 추가한 특약 삭제 (A48)
+         * @description A47로 직접 추가한 특약을 지운다. 계약서에서 읽은 특약이거나 없는 특약이면 404다. 처리 중·실패·특약 목록이 없는 계약의 오류는 A47과 같다. 응답은 A16과 같다.
+         */
+        delete: operations["delete_clause_api_v1_contracts__contract_id__clauses__clause_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contracts/{contract_id}/apply": {
         parameters: {
             query?: never;
@@ -954,6 +994,22 @@ export interface components {
             exit: components["schemas"]["ContractApplyExit"];
         };
         /**
+         * ContractClauseCreateRequest
+         * @description A47 읽지 못한 특약 직접 추가.
+         */
+        ContractClauseCreateRequest: {
+            /**
+             * Text
+             * @description 계약서에 있는데 목록에 없는 특약의 원문. 앞뒤 공백은 지운다
+             */
+            text: string;
+            /**
+             * Page No
+             * @description 특약이 있는 쪽. 모르면 생략한다(저장할 때 0)
+             */
+            page_no?: number | null;
+        };
+        /**
          * ContractDetailResponse
          * @description 처리 중과 실패에는 terms, findings가 빈 배열이다. 처리가 끝나면 terms는 9개다.
          */
@@ -1151,6 +1207,13 @@ export interface components {
              * @description 규칙 주제의 조문. 검색 결과에 있던 조문이며 그 줄에 적용된다는 뜻은 아니다
              */
             laws: components["schemas"]["ContractJudgmentLaw"][];
+            /**
+             * Source
+             * @description ocr은 올린 계약서에서 읽어 판정한 특약, user는 사용자가 직접 추가한 특약(A47)이다. user는 자동 분석을 하지 않아 verdict가 check이고 reason·check_points·question은 고정 문구이며 page_no가 0이면 쪽을 적지 않은 것이다
+             * @default ocr
+             * @enum {string}
+             */
+            source: "ocr" | "user";
         };
         /**
          * ContractJudgmentLaw
@@ -4384,6 +4447,181 @@ export interface operations {
                 "application/json": components["schemas"]["ContractDiagnosisLinkRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_clause_api_v1_contracts__contract_id__clauses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractClauseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_clause_api_v1_contracts__contract_id__clauses__clause_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+                clause_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

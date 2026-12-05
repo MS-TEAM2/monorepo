@@ -184,6 +184,14 @@ class ContractJudgment(BaseModel):
         max_length=3,
         description="규칙 주제의 조문. 검색 결과에 있던 조문이며 그 줄에 적용된다는 뜻은 아니다",
     )
+    source: Literal["ocr", "user"] = Field(
+        default="ocr",
+        description=(
+            "ocr은 올린 계약서에서 읽어 판정한 특약, user는 사용자가 직접 추가한 특약(A47)이다. "
+            "user는 자동 분석을 하지 않아 verdict가 check이고 reason·check_points·question은 "
+            "고정 문구이며 page_no가 0이면 쪽을 적지 않은 것이다"
+        ),
+    )
 
 
 class ContractJudgments(BaseModel):
@@ -340,6 +348,27 @@ class ContractTermsUpdateRequest(BaseModel):
     @classmethod
     def unique_term_keys(cls, terms: list[ContractTermUpdate]) -> list[ContractTermUpdate]:
         return _unique_term_keys(terms)
+
+
+class ContractClauseCreateRequest(BaseModel):
+    """A47 읽지 못한 특약 직접 추가."""
+
+    text: str = Field(
+        min_length=1,
+        max_length=500,
+        description="계약서에 있는데 목록에 없는 특약의 원문. 앞뒤 공백은 지운다",
+    )
+    page_no: int | None = Field(
+        default=None, ge=1, le=10, description="특약이 있는 쪽. 모르면 생략한다(저장할 때 0)"
+    )
+
+    @field_validator("text")
+    @classmethod
+    def strip_text(cls, text: str) -> str:
+        text = text.strip()
+        if not text:
+            raise ValueError("특약을 적어 주세요")
+        return text
 
 
 class ContractManualCreateRequest(BaseModel):

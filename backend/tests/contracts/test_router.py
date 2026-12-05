@@ -20,6 +20,8 @@ TERMS_PATH = "/api/v1/contracts/{contract_id}/terms"
 APPLY_PATH = "/api/v1/contracts/{contract_id}/apply"
 LINK_PATH = "/api/v1/contracts/{contract_id}/diagnosis"
 MANUAL_PATH = "/api/v1/contracts/manual"
+CLAUSES_PATH = "/api/v1/contracts/{contract_id}/clauses"
+CLAUSE_PATH = "/api/v1/contracts/{contract_id}/clauses/{clause_id}"
 UPLOAD = UPLOAD_PATH
 DETAIL = DETAIL_PATH.format(contract_id=ID)
 TERMS = TERMS_PATH.format(contract_id=ID)
@@ -37,6 +39,8 @@ REQUESTS = [
     ("PATCH", LINK),
     ("POST", MANUAL_PATH),
     ("POST", BULK_DELETE),
+    ("POST", CLAUSES_PATH.format(contract_id=ID)),
+    ("DELETE", CLAUSE_PATH.format(contract_id=ID, clause_id=ID)),
 ]
 
 TERM_KEYS = [
@@ -256,6 +260,8 @@ def contract_model(name: str):
         (UPLOAD_PATH, "get", {"200", "401", "403", "422", "429", "503"}),
         (LINK_PATH, "patch", {"200", "401", "403", "404", "409", "422", "429", "503"}),
         (MANUAL_PATH, "post", {"201", "401", "403", "404", "422", "429", "503"}),
+        (CLAUSES_PATH, "post", {"201", "401", "403", "404", "409", "422", "429", "503"}),
+        (CLAUSE_PATH, "delete", {"200", "401", "403", "404", "409", "422", "429", "503"}),
     ],
 )
 def test_spec_lists_status_codes_and_bearer_auth(path, method, statuses):
@@ -577,6 +583,7 @@ JUDGMENTS_EXAMPLE = {
             "check_points": ["권리금 포기·주선 금지 문구가 있는지"],
             "question": "계약이 끝날 때 신규 임차인을 주선해 권리금을 받을 수 있나요?",
             "laws": [JUDGMENT_LAW],
+            "source": "ocr",
         },
         {
             "id": "00000000-0000-4000-8000-000000000009",
@@ -590,6 +597,7 @@ JUDGMENTS_EXAMPLE = {
             "check_points": [],
             "question": "",
             "laws": [],
+            "source": "ocr",
         },
     ],
 }
