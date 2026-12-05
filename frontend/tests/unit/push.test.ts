@@ -20,12 +20,10 @@ import {
   forgetPushToken,
   getPushPermission,
   hasAskedForPush,
-  isPushOptedOut,
   markAskedForPush,
   openPushSettings,
   PUSH_TOKEN_KEY,
   registerPush,
-  setPushOptOut,
   supportsPush,
   supportsPushSettings,
   unregisterPush,
@@ -183,15 +181,5 @@ describe("알림 권한 상태·설정 앱 열기 (bridgeVersion 5)", () => {
 
     mocks.getAppInfo.mockReturnValue({ ...iosApp, bridgeVersion: 4 });
     expect(await openPushSettings()).toBe(false);
-  });
-});
-
-describe("설정에서 끈 기기 (SCRUM-381)", () => {
-  it("끄면 기록하고 켜면 지운다", () => {
-    expect(isPushOptedOut()).toBe(false);
-    setPushOptOut(true);
-    expect(isPushOptedOut()).toBe(true);
-    setPushOptOut(false);
-    expect(isPushOptedOut()).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { useAppInfo } from "@/hooks/use-app-info";
-import { hasAskedForPush, isPushOptedOut, markAskedForPush, registerPush, supportsPush } from "@/lib/push";
+import { hasAskedForPush, markAskedForPush, registerPush, supportsPush } from "@/lib/push";
 import { useSessionStatus } from "@/lib/use-session";
 
 /**
@@ -25,8 +25,7 @@ export function PushSync() {
   }, [supported]);
 
   useEffect(() => {
-    // 설정에서 직접 끈 기기는 다시 켤 때까지 등록하지 않는다
-    if (supported && loggedIn && !isPushOptedOut()) void registerPush({ prompt: false });
+    if (supported && loggedIn) void registerPush({ prompt: false });
   }, [supported, loggedIn]);
 
   return null;

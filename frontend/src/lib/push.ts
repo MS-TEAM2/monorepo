@@ -13,9 +13,6 @@ export const PUSH_TOKEN_KEY = "jcs.push.token.v1";
 /** 앱을 처음 열 때 알림 허용을 이미 물었는지 */
 export const PUSH_ASKED_KEY = "jcs.push.asked.v1";
 
-/** 사용자가 설정에서 푸시 알림을 껐다. 켜 둘 때까지 앱을 열어도 이 기기를 다시 등록하지 않는다 (SCRUM-381) */
-export const PUSH_OPTOUT_KEY = "jcs.push.optout.v1";
-
 /** 권한 창을 기다리는 시간 */
 const REGISTER_TIMEOUT_MS = 60_000;
 
@@ -51,14 +48,6 @@ export function hasAskedForPush(): boolean {
 
 export function markAskedForPush(): void {
   writeStorage(PUSH_ASKED_KEY, "1");
-}
-
-export function isPushOptedOut(): boolean {
-  return readStorage(PUSH_OPTOUT_KEY) !== null;
-}
-
-export function setPushOptOut(optedOut: boolean): void {
-  writeStorage(PUSH_OPTOUT_KEY, optedOut ? "1" : null);
 }
 
 export type PushRegistration = "registered" | "permitted" | "denied" | "unsupported" | "failed";
