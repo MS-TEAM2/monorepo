@@ -248,7 +248,7 @@ async def send_hourly_reminders(
     http: httpx2.AsyncClient,
     now: datetime,
 ) -> int:
-    """정기 알림(F19)을 켠 기기에 고정 문구를 보내고 보낸 수를 돌려준다.
+    """정기 알림(F19)을 켠 기기에 그 시각의 홍보 문구를 보내고 보낸 수를 돌려준다.
 
     한국 시간 9시부터 20시까지만 보낸다. 같은 시각에 다시 실행돼도 두 번 보내지 않도록, 이번
     시각에 보내지 않은 기기를 `last_reminder_at` 갱신과 함께 한 번에 골라 낸 뒤 보낸다. 발송에
@@ -284,8 +284,9 @@ async def send_hourly_reminders(
         await db.commit()
     if not tokens:
         return 0
-    data = {"kind": constants.KIND_HOURLY_REMINDER}
-    unregistered = await _send(http, [_message(t, constants.HOURLY_REMINDER, data) for t in tokens])
+    title, body, topic = constants.HOURLY_REMINDERS[local.hour]
+    data = {"kind": constants.KIND_HOURLY_REMINDER, "topic": topic}
+    unregistered = await _send(http, [_message(token, (title, body), data) for token in tokens])
     if unregistered:
         await _drop_tokens(session_factory, unregistered)
     return len(tokens)

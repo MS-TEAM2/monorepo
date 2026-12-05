@@ -119,12 +119,6 @@ export function ContractLoadView({
   );
 }
 
-/** 저장 뒤에 바로 가는 화면에 맞춘 버튼 글. 진단에 연결되면 반영 결과, 아니면 위험 특약(직접 입력은 확인한 조건)이다 */
-function saveLabel(linked: boolean, manual: boolean): string {
-  if (linked) return "반영 결과 검토하기";
-  return manual ? "계약 조건 검토하기" : "위험 특약 검토하기";
-}
-
 /** 불러온 계약의 조건을 확인하고 저장한다. 저장한 확인값이 있어야 반영 결과(S08)로 갈 수 있다 */
 export function ContractServerTerms({
   detail,
@@ -197,7 +191,7 @@ export function ContractServerTerms({
               </>
             )
           }
-          submitLabel={saveLabel(detail.diagnosis_id !== null, manual)}
+          submitLabel="확인 완료하고 결과 보기"
           submitting={saving}
           onSubmit={(confirmed) => void save(confirmed)}
           confirmSave={{ resaving }}

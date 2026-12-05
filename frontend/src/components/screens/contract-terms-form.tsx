@@ -133,6 +133,17 @@ export function ContractTermsForm({
   // 저장할 A17 본문 그대로 요약해, 팝업에 보이는 값과 저장되는 값이 같다
   const pendingSummary = pending ? termsConfirmSummary(buildTermsRequest(pending).body?.terms ?? []) : [];
 
+  // 읽어 온 계약은 확인이 필요한 항목을 위로 올려 먼저 보여 준다 (SCRUM-380)
+  const cards = termCards(fields);
+  const lowCards = manual ? [] : cards.filter((card) => card.some(isLow));
+  const sections =
+    lowCards.length === 0
+      ? [{ title: null, cards }]
+      : [
+          { title: `확인이 필요한 항목 ${lowCards.length}개`, cards: lowCards },
+          { title: "자동으로 읽은 항목", cards: cards.filter((card) => !lowCards.includes(card)) },
+        ].filter((section) => section.cards.length > 0);
+
   const submit = () => {
     const { confirmed, error: invalid, field } = termsToSave(fields);
     if (!confirmed) {
@@ -153,28 +164,36 @@ export function ContractTermsForm({
       </MascotTip>
 
       <fieldset disabled={submitting} className="min-w-0">
-        <ul className="space-y-3">
-          {termCards(fields).map((card, index) => {
-            const [first] = card;
-            if (!first) return null;
-            const low = card.some(isLow);
-            return (
-              <Reveal
-                as="li"
-                key={first.key}
-                delay={index * 50}
-                dataset={{ "term-keys": card.map((field) => field.key).join(" ") }}
-                className={cn("rounded-2xl border p-4", low ? "border-warning-line bg-warning-soft" : "border-border")}
-              >
-                {first.kind === "date" ? (
-                  <PeriodField card={card} onPatch={patchField} />
-                ) : (
-                  <TermField field={first} onPatch={(patch) => patchField(first.key, patch)} />
-                )}
-              </Reveal>
-            );
-          })}
-        </ul>
+        {sections.map((section) => (
+          <section key={section.title ?? "all"} className="space-y-2 not-first:mt-5">
+            {section.title && <h3 className="text-sm font-extrabold text-foreground">{section.title}</h3>}
+            <ul className="space-y-3">
+              {section.cards.map((card, index) => {
+                const [first] = card;
+                if (!first) return null;
+                const low = card.some(isLow);
+                return (
+                  <Reveal
+                    as="li"
+                    key={first.key}
+                    delay={index * 50}
+                    dataset={{ "term-keys": card.map((field) => field.key).join(" ") }}
+                    className={cn(
+                      "rounded-2xl border p-4",
+                      low ? "border-warning-line bg-warning-soft" : "border-border",
+                    )}
+                  >
+                    {first.kind === "date" ? (
+                      <PeriodField card={card} onPatch={patchField} />
+                    ) : (
+                      <TermField field={first} onPatch={(patch) => patchField(first.key, patch)} />
+                    )}
+                  </Reveal>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </fieldset>
 
       {error && (

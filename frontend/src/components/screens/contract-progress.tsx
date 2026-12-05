@@ -87,7 +87,8 @@ const POLL_NOTICES: Record<PollNotice, { title: string; description: string; man
   },
 };
 
-function AnalysisProgress({
+/** 분석 단계 표시. 올리기 화면이 같은 화면에서 쓴다(SCRUM-380) */
+export function AnalysisProgress({
   step,
   poll,
   onCheck,
@@ -132,7 +133,7 @@ function AnalysisProgress({
   );
 }
 
-function AnalysisFailure({
+export function AnalysisFailure({
   detail,
   onReupload,
 }: {

@@ -377,14 +377,14 @@ describe("S07 → S08 이동", () => {
     const html = review(confirm(SAMPLE_CONTRACT_ID));
 
     expect(html).not.toContain(`href="/contract/result?id=${SAMPLE_CONTRACT_ID}"`);
-    expect(html).toContain("반영 결과 검토하기");
+    expect(html).toContain("확인 완료하고 결과 보기");
   });
 
-  it("연결이 없는 계약의 버튼은 위험 특약 검토하기다", () => {
+  it("연결이 없는 계약도 버튼 글은 같다 (SCRUM-380)", () => {
     const html = review(confirm(SAMPLE_UNLINKED_CONTRACT_ID));
 
-    expect(html).toContain("위험 특약 검토하기");
-    expect(html).not.toContain("반영 결과 검토하기");
+    expect(html).toContain("확인 완료하고 결과 보기");
+    expect(html).not.toContain("위험 특약 검토하기");
     expect(html).not.toContain("저장하고");
   });
 });

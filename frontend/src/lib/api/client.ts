@@ -1,3 +1,4 @@
+import { apiCacheGeneration, apiCacheKey, clearApiCache, readApiCache, storeApiCache } from "./cache";
 import { ApiError, errorKindFromStatus } from "./errors";
 import { findMock, MOCK_DELAY_MS, usesMock, type HttpMethod } from "./mock";
 import type { components } from "./schema";
@@ -57,6 +58,11 @@ export type RequestOptions = {
   keepalive?: boolean;
   /** 이 시간(ms) 안에 응답이 끝나지 않으면 network 오류. 기본 REQUEST_TIMEOUT_MS */
   timeoutMs?: number;
+  /**
+   * 조회(GET)만. 이 시간(ms) 안에 받은 같은 요청의 응답이 있으면 다시 부르지 않고 그 응답을 돌려준다 (SCRUM-380).
+   * 내용을 바꾸는 요청이 하나라도 끝나면 저장해 둔 응답이 모두 비워진다.
+   */
+  cacheMs?: number;
 };
 
 function toSearchParams(query: RequestOptions["query"]): URLSearchParams {
@@ -83,6 +89,7 @@ async function readErrorCode(response: Response): Promise<string | null> {
 
 function handleUnauthorized(redirect = true): void {
   clearSession();
+  clearApiCache();
   if (redirect) unauthorizedHandler?.();
 }
 
@@ -114,6 +121,36 @@ async function fromMock<T>(
  * - 예시 응답이 등록된 주소는 예시 응답을 돌려준다(lib/api/mock.ts).
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  // 내용을 바꾸는 요청은 끝나면(실패해도) 저장해 둔 조회 응답을 모두 비운다
+  if (method !== "GET") {
+    try {
+      return await performRequest<T>(path, options);
+    } finally {
+      clearApiCache();
+    }
+  }
+  if (!options.cacheMs) return performRequest<T>(path, options);
+
+  const key = apiCacheKey(getSessionToken(), path, toSearchParams(options.query).toString());
+  const hit = readApiCache(key);
+  if (hit && hit.ageMs < options.cacheMs) return hit.data as T;
+  const startedAt = apiCacheGeneration();
+  const data = await performRequest<T>(path, options);
+  storeApiCache(key, data, startedAt);
+  return data;
+}
+
+/**
+ * 같은 조회를 이전에 받아 뒀다면 그 응답(오래됐어도)을 돌려준다. 화면이 처음 그릴 때 스켈레톤 대신 보여 주고,
+ * 오래됐으면 이어서 `cacheMs` 가 있는 조회를 다시 불러 바꾼다.
+ */
+export function peekApiCache<T>(path: string, query?: RequestOptions["query"]): T | undefined {
+  const hit = readApiCache(apiCacheKey(getSessionToken(), path, toSearchParams(query).toString()));
+  return hit ? (hit.data as T) : undefined;
+}
+
+async function performRequest<T>(path: string, options: RequestOptions): Promise<T> {
   const method = options.method ?? "GET";
   const query = toSearchParams(options.query);
   const token = getSessionToken();
