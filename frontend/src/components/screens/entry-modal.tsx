@@ -62,7 +62,7 @@ import {
 } from "@/lib/recent-area-search";
 import { locateInSample } from "@/lib/sample-location";
 import { DEMO_ATTRIBUTE, isDemoRunning } from "@/lib/coach-demo";
-import { hintSeen, markHintSeen, SHEET_HINT_TIMES_MS, shouldPlaySheetHint, type HintStorage } from "@/lib/sheet-hint";
+import { SHEET_HINT_TIMES_MS, shouldPlaySheetHint } from "@/lib/sheet-hint";
 
 /** 하단 시트(앱·좁은 웹)의 펼친 내용 배율. 칩·글자 크기는 이만큼 나눠 둔다 */
 const SHEET_ZOOM = "sheet:[zoom:0.85]";
@@ -903,15 +903,6 @@ function AreaSearchStep({
   );
 }
 
-/** 이 기기의 localStorage. 막혀 있으면(사생활 보호 모드 등) null */
-function localStore(): HintStorage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** 둘러보기가 진행 중인지. `<html>` 의 표시(DEMO_ATTRIBUTE)가 바뀌면 다시 그린다 */
 function subscribeDemo(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -1059,18 +1050,15 @@ export function EntryModal({
   // 하단 시트를 펼친 조건 화면에는 세 단계 중 하나가 늘 열려 있게 한다 (빈 안내 화면을 두지 않는다)
   if (inApp && !collapsed && pane === "conditions" && step === null) setStep("neighborhood");
 
-  // 접힌 하단 창의 '끌어 올리기' 힌트 (SCRUM-382). 한 번이라도 펼치면 이 기기에 남겨 다시 재생하지 않는다.
-  // 저장값은 처음 그릴 때 한 번만 읽는다. 정적 HTML·하이드레이션 때는 하단 창(inApp)이 아니라 재생하지 않으므로 어긋나지 않는다
-  const [storedHintSeen] = useState(() => hintSeen(localStore()));
+  // 접힌 하단 창의 '끌어 올리기' 힌트 (SCRUM-382). 새로고침하거나 초기화해 조건 패널이 새로 그려질 때마다 다시 재생한다.
+  // 이번에 펼쳐 봤으면 그 패널에서는 더 재생하지 않는다 (기기에 남기지 않는다)
   const [hintDismissed, setHintDismissed] = useState(false);
-  // 끌기 중에는 펼치기가 손가락이 움직일 때마다 불리므로, 저장소 쓰기·상태 바꾸기는 처음 한 번만 한다
-  const hintDismissedRef = useRef(false);
   const demoRunning = useDemoRunning();
   const playHint = shouldPlaySheetHint({
     sheet: inApp,
     collapsed,
     hasResults,
-    seen: storedHintSeen || hintDismissed,
+    seen: hintDismissed,
     demo: demoRunning,
   });
   // 지도 홈에 들어온 뒤 정해진 때(SHEET_HINT_TIMES_MS)마다 한 번씩 짧게 움직인다. 움직임이 끝나면 표시를 지워 다음 회차를 새로 재생한다
@@ -1081,10 +1069,7 @@ export function EntryModal({
     return () => timers.forEach((timer) => window.clearTimeout(timer));
   }, [playHint]);
   function dismissHint() {
-    if (hintDismissedRef.current) return;
-    hintDismissedRef.current = true;
     setHintDismissed(true);
-    markHintSeen(localStore());
   }
 
   /** 앱: 접힌 창을 펼친다. 조건 화면으로 펼칠 때는 마지막으로 연 단계(처음이면 관심 상권)의 옵션을 바로 보여 준다 */
