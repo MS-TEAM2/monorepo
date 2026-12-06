@@ -177,6 +177,10 @@ describe("기록 목록 상태별 표시", () => {
     expect(first).toContain('aria-label="목록 쪽 이동"');
     expect(first).toMatch(/aria-label="이전 쪽"[^>]*disabled=""|disabled=""[^>]*aria-label="이전 쪽"/);
     expect(first).toMatch(/aria-current="page"[^>]*>1</);
+    const narrow = nav(5, 9);
+    expect(narrow.match(/max-sm:hidden/g)).toHaveLength(2);
+    expect(narrow).toMatch(/max-sm:hidden[^>]*>3</);
+    expect(narrow).toMatch(/max-sm:hidden[^>]*>7</);
     expect(nav(3, 3)).toMatch(/disabled=""[^>]*aria-label="다음 쪽"|aria-label="다음 쪽"[^>]*disabled=""/);
   });
 });

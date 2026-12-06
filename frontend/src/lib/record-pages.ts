@@ -17,8 +17,13 @@ export const MY_PAGE_FETCH_LIMIT = MY_REPORT_PREVIEW_COUNT;
 export const ALL_PAGE_SIZE = 20;
 /** 전체 보기에서 한 쪽에 보여 주는 수 */
 export const RECORDS_PER_PAGE = 5;
-/** 쪽 번호를 한 번에 몇 개까지 보여 줄지. 375px 에서 이전·다음 버튼과 한 줄에 들어간다 */
+/** 쪽 번호를 한 번에 몇 개까지 보여 줄지(sm 이상) */
 export const PAGE_NUMBER_WINDOW = 5;
+/**
+ * 휴대폰 폭에서 보여 줄 쪽 번호 수. 375px 의 카드 안 폭(약 300px)에 44px 버튼을
+ * 이전·다음과 함께 한 줄에 놓으려면 번호는 3개까지다
+ */
+export const PAGE_NUMBER_WINDOW_COMPACT = 3;
 
 export type RecordPage<T> = {
   items: T[];

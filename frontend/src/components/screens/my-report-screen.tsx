@@ -47,6 +47,7 @@ import {
   hasMoreThan,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
+  PAGE_NUMBER_WINDOW_COMPACT,
   pageWindow,
   recordCountLabel,
   type RecordPage,
@@ -346,8 +347,8 @@ export function RecordsState({
 }
 
 /**
- * 전체 보기의 쪽 번호. 한 쪽뿐이면 숨긴다. 번호는 지금 쪽 둘레로 PAGE_NUMBER_WINDOW 개까지 보여 주고
- * 이전·다음으로 한 쪽씩 옮긴다. 누르는 영역은 44px 이다
+ * 전체 보기의 쪽 번호. 한 쪽뿐이면 숨긴다. 번호는 지금 쪽 둘레로 PAGE_NUMBER_WINDOW 개(휴대폰 폭은
+ * PAGE_NUMBER_WINDOW_COMPACT 개)까지 보여 주고 이전·다음으로 한 쪽씩 옮긴다. 누르는 영역은 44px 이다
  */
 export function RecordPagination({
   page,
@@ -359,6 +360,7 @@ export function RecordPagination({
   onChange: (page: number) => void;
 }) {
   if (count <= 1) return null;
+  const compact = new Set(pageWindow(page, count, PAGE_NUMBER_WINDOW_COMPACT));
   const step =
     "inline-flex size-11 items-center justify-center rounded-xl text-sm font-bold tabular-nums transition-colors";
   return (
@@ -381,6 +383,7 @@ export function RecordPagination({
           aria-label={`${number}쪽`}
           className={cn(
             step,
+            !compact.has(number) && "max-sm:hidden",
             number === page
               ? "bg-primary text-primary-foreground"
               : "text-ink-600 hover:bg-secondary hover:text-primary",
