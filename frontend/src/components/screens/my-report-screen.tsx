@@ -29,11 +29,10 @@ import {
   useBulkDelete,
   type BulkDeleteState,
 } from "@/components/screens/record-bulk-delete";
-import { useRecordPages } from "@/components/screens/use-my-records";
+import { useRecordPages, useRecordPagination } from "@/components/screens/use-my-records";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NavIcon } from "@/components/layout/nav-icon";
-import { MascotSpinner } from "@/components/mascot";
 import { bulkDeleteContracts, listContracts, peekContracts, type ContractListItem } from "@/lib/api/contracts";
 import { bulkDeleteDiagnoses, listDiagnoses, peekDiagnoses, type DiagnosisListItem } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
@@ -48,6 +47,8 @@ import {
   hasMoreThan,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
+  PAGE_NUMBER_WINDOW_COMPACT,
+  pageWindow,
   recordCountLabel,
   type RecordPage,
 } from "@/lib/record-pages";
@@ -345,31 +346,62 @@ export function RecordsState({
   );
 }
 
-/** 전체 보기의 `더 불러오기`. 다음 쪽이 없거나 오류 안내가 떠 있으면(그쪽의 다시 시도를 쓴다) 숨긴다 */
-export function LoadMoreButton({
-  records,
-  onLoadMore,
+/**
+ * 전체 보기의 쪽 번호. 한 쪽뿐이면 숨긴다. 번호는 지금 쪽 둘레로 PAGE_NUMBER_WINDOW 개(휴대폰 폭은
+ * PAGE_NUMBER_WINDOW_COMPACT 개)까지 보여 주고 이전·다음으로 한 쪽씩 옮긴다. 누르는 영역은 44px 이다
+ */
+export function RecordPagination({
+  page,
+  count,
+  onChange,
 }: {
-  records: Pick<RecordPage<unknown>, "nextCursor" | "loading" | "error">;
-  onLoadMore: () => void;
+  page: number;
+  count: number;
+  onChange: (page: number) => void;
 }) {
-  if (!records.nextCursor || records.error) return null;
+  if (count <= 1) return null;
+  const compact = new Set(pageWindow(page, count, PAGE_NUMBER_WINDOW_COMPACT));
+  const step =
+    "inline-flex size-11 items-center justify-center rounded-xl text-sm font-bold tabular-nums transition-colors";
   return (
-    <button
-      type="button"
-      onClick={onLoadMore}
-      disabled={records.loading}
-      className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-input bg-card text-sm font-bold text-primary transition-colors hover:border-brand-light disabled:text-ink-400"
-    >
-      {records.loading ? (
-        <span className="inline-flex items-center gap-1.5">
-          <MascotSpinner className="size-5" />
-          불러오는 중…
-        </span>
-      ) : (
-        "더 불러오기"
-      )}
-    </button>
+    <nav aria-label="목록 쪽 이동" className="flex items-center justify-center gap-1 pt-1">
+      <button
+        type="button"
+        onClick={() => onChange(page - 1)}
+        disabled={page <= 1}
+        aria-label="이전 쪽"
+        className={cn(step, "text-ink-600 hover:text-primary disabled:text-ink-300")}
+      >
+        <ChevronLeft className="size-5" aria-hidden="true" />
+      </button>
+      {pageWindow(page, count).map((number) => (
+        <button
+          key={number}
+          type="button"
+          onClick={() => onChange(number)}
+          aria-current={number === page ? "page" : undefined}
+          aria-label={`${number}쪽`}
+          className={cn(
+            step,
+            !compact.has(number) && "max-sm:hidden",
+            number === page
+              ? "bg-primary text-primary-foreground"
+              : "text-ink-600 hover:bg-secondary hover:text-primary",
+          )}
+        >
+          {number}
+        </button>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange(page + 1)}
+        disabled={page >= count}
+        aria-label="다음 쪽"
+        className={cn(step, "text-ink-600 hover:text-primary disabled:text-ink-300")}
+      >
+        <ChevronRight className="size-5" aria-hidden="true" />
+      </button>
+    </nav>
   );
 }
 
@@ -630,13 +662,23 @@ export function MyReportAllScreen({
   return kind === "diagnoses" ? <AllDiagnoses back={back} /> : <AllContracts back={back} />;
 }
 
+/** 쪽을 옮기면 목록 처음부터 보이게 화면을 올린다 */
+function scrollToListTop() {
+  document.getElementById("my-all")?.closest("section")?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
 /**
- * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 `더 불러오기` 로 끝까지 본다.
- * `선택`으로 여러 개를 골라 한 번에 지운다(A39, SCRUM-344). 지워도 받아 둔 쪽과 `더 불러오기`는 이어진다
+ * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 두고 RECORDS_PER_PAGE 개씩 쪽 번호로 본다.
+ * `선택`으로 여러 개를 골라 한 번에 지운다(A39, SCRUM-344). 지워서 쪽이 줄면 마지막 쪽을 보여 준다
  */
 function AllDiagnoses({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
   const records = useRecordPages(listDiagnoses, ALL_PAGE_SIZE, peekDiagnoses);
+  const paging = useRecordPagination(records);
+  const goToPage = (next: number) => {
+    paging.goTo(next);
+    scrollToListTop();
+  };
   // 지운 진단을 화면 상태가 들고 있으면 비운다. 남기면 다시 진단·계약서 올리기가 지운 진단을 가리킨다
   const bulk = useBulkDelete({
     noun: "진단",
@@ -653,20 +695,20 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
       action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
       <RecordsState
-        records={records}
+        records={{ items: paging.items, loading: paging.loading, error: records.error }}
         context="진단 기록을 불러오지 못했어요."
         empty={<EmptyState message="아직 진단한 기록이 없어요." action="창업 진단하러 가기" onAction={newDiagnosis} />}
         onRetry={records.retry}
         onLogin={openLogin}
       >
         <DiagnosisList
-          items={records.items}
+          items={paging.items}
           now={now}
           onOpen={openDiagnosisItem}
           select={bulk.selecting ? bulk : undefined}
         />
       </RecordsState>
-      <LoadMoreButton records={records} onLoadMore={records.loadMore} />
+      <RecordPagination page={paging.page} count={paging.count} onChange={goToPage} />
       <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
@@ -676,6 +718,11 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
 function AllContracts({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newContract, openContractItem } = useRecordActions();
   const records = useRecordPages(listContracts, ALL_PAGE_SIZE, peekContracts);
+  const paging = useRecordPagination(records);
+  const goToPage = (next: number) => {
+    paging.goTo(next);
+    scrollToListTop();
+  };
   const bulk = useBulkDelete({ noun: "계약서", bulkDelete: bulkDeleteContracts, remove: records.remove });
   return (
     <AllRecordsShell
@@ -686,7 +733,7 @@ function AllContracts({ back }: { back: AllRecordsBack }) {
       action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
       <RecordsState
-        records={records}
+        records={{ items: paging.items, loading: paging.loading, error: records.error }}
         context="계약서 검토 기록을 불러오지 못했어요."
         empty={
           <EmptyState message="아직 검토한 계약서가 없어요." action="계약서 검토하러 가기" onAction={newContract} />
@@ -695,13 +742,13 @@ function AllContracts({ back }: { back: AllRecordsBack }) {
         onLogin={openLogin}
       >
         <ContractList
-          items={records.items}
+          items={paging.items}
           now={now}
           onOpen={openContractItem}
           select={bulk.selecting ? bulk : undefined}
         />
       </RecordsState>
-      <LoadMoreButton records={records} onLoadMore={records.loadMore} />
+      <RecordPagination page={paging.page} count={paging.count} onChange={goToPage} />
       <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
