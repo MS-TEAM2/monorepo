@@ -1356,3 +1356,32 @@ def test_filled_coordinates_are_used_for_stores_and_radius(database_url):
         with engine.begin() as connection:
             connection.execute(text("UPDATE stores SET location_source = NULL"))
         engine.dispose()
+
+
+# SCRUM-401: 서울 판정, 행정동 확인, 업종 확인을 동시에 실행해도 오류 우선순위는 그대로다.
+
+
+def stores_error(url, **kwargs):
+    with pytest.raises(AppError) as raised:
+        stores(url, **kwargs)
+    return raised.value.status, raised.value.code
+
+
+def test_outside_seoul_wins_over_unknown_dong_and_unknown_category(database_url):
+    assert stores_error(
+        database_url,
+        center=(37.70, 127.20),
+        dong_code="99999999",
+        categories=["not-a-category"],
+    ) == (400, "out_of_service_area")
+
+
+def test_unknown_dong_wins_over_unknown_category(database_url):
+    assert stores_error(database_url, dong_code="99999999", categories=["not-a-category"]) == (
+        404,
+        "not_found",
+    )
+
+
+def test_unknown_category_is_422_inside_seoul(database_url):
+    assert stores_error(database_url, categories=["not-a-category"]) == (422, "validation_error")
