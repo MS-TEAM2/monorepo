@@ -21,6 +21,8 @@ import type { MyLocation } from "@/components/screens/naver-map-layer";
 import { GuideView } from "@/components/screens/guide-view";
 import { DiagnosisGuestIntro } from "@/components/screens/diagnosis-guest-intro";
 import { PageShell } from "@/components/screens/page-shell";
+import { Skeleton } from "@/components/ui/skeleton";
+import { MascotSpinner } from "@/components/mascot";
 import { useStartup } from "@/components/screens/startup-provider";
 import { useGoScreen } from "@/components/screens/use-go-screen";
 import { useRentSimulation } from "@/components/screens/use-rent-simulation";
@@ -541,6 +543,44 @@ function DiagnosisInputForm() {
   );
 }
 
+/** 진단 결과를 불러오는 동안 결과 요약 카드 모양 자리를 보여 준다. 계약 화면(ContractLoading)과 맞춘다 */
+function DiagnosisLoading() {
+  const bar = "motion-reduce:animate-none";
+  return (
+    <div role="status" aria-live="polite" className="space-y-3">
+      <span className="sr-only">진단 결과를 불러오고 있어요…</span>
+      <div aria-hidden="true" className="space-y-4">
+        <div className="rounded-3xl border border-border bg-card p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <Skeleton className={`size-16 shrink-0 rounded-2xl ${bar}`} />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className={`h-4 w-1/3 ${bar}`} />
+              <Skeleton className={`h-5 w-full ${bar}`} />
+              <Skeleton className={`h-4 w-2/3 ${bar}`} />
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {[0, 1].map((cell) => (
+              <div key={cell} className="space-y-2 rounded-2xl bg-secondary p-3.5">
+                <Skeleton className={`h-4 w-1/2 ${bar}`} />
+                <Skeleton className={`h-7 w-3/4 ${bar}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm">
+          <Skeleton className={`h-5 w-2/5 ${bar}`} />
+          <Skeleton className={`h-24 w-full rounded-2xl ${bar}`} />
+        </div>
+      </div>
+      <p aria-hidden="true" className="flex items-center justify-center gap-1.5 text-sm text-ink-500">
+        <MascotSpinner motion="lights" />
+        진단 결과를 불러오고 있어요…
+      </p>
+    </div>
+  );
+}
+
 /** 주소의 진단(`/report?id=`)을 여는 중이거나 열지 못했을 때의 안내 */
 function DiagnosisOpenNotice({
   errorKind,
@@ -556,9 +596,7 @@ function DiagnosisOpenNotice({
   return (
     <div className="mx-auto max-w-xl space-y-3">
       {errorKind === null ? (
-        <p role="status" className="rounded-3xl border border-border bg-card p-5 text-sm text-ink-500 shadow-sm">
-          진단 결과를 불러오고 있어요.
-        </p>
+        <DiagnosisLoading />
       ) : (
         <>
           <ErrorNotice kind={errorKind} context="이 진단 결과를 열지 못했어요." onRetry={onRetry} onLogin={onLogin} />
