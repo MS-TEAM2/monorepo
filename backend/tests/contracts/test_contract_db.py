@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
 
 from ai_core.contract import clause_judge, extract, law_review
@@ -35,6 +35,7 @@ from app.contracts.schemas import (
 )
 from app.db import create_engine as create_async_engine
 from app.db import create_session_factory, normalize_database_url
+from app.diagnoses.service import encode_cursor
 from app.errors import AppError
 from app.jobs.cleanup import run_cleanup
 from app.storage.local import LocalTempFileStore
@@ -2297,3 +2298,30 @@ def test_manual_contract_has_no_clause_list(database_url):
         add_clause(database_url, detail.id, clause_body())
 
     assert (error.value.status, error.value.code) == (409, "judgments_unavailable")
+
+
+def test_list_total_is_correct_past_the_last_page_and_costs_one_statement(database_url):
+    # SCRUM-396: 전체 개수를 목록과 같은 문장으로 읽는다. 마지막 쪽을 지난 빈 쪽도 개수가 맞다.
+    ids = [add_contract(database_url, diagnosis_id=None) for _ in range(3)]
+    execute(database_url, "UPDATE contracts SET created_at = '2026-11-30T00:00:00Z'")
+    cursor = encode_cursor(datetime(2026, 11, 29, tzinfo=UTC), min(ids))
+
+    past_end = list_of(database_url, cursor=cursor)
+
+    assert (past_end.items, past_end.next_cursor, past_end.total) == ([], None, 3)
+
+    statements = []
+
+    async def count_statements(db):
+        sync_engine = db.bind.sync_engine
+        listener = lambda *args: statements.append(args[2])  # noqa: E731
+        event.listen(sync_engine, "before_cursor_execute", listener)
+        try:
+            return await service.list_contracts(db, OWNER, 20, None)
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", listener)
+
+    page = run(database_url, count_statements)
+
+    assert page.total == 3
+    assert len(statements) == 1

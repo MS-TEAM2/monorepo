@@ -466,7 +466,7 @@ def test_real_login_dependency_marks_response_no_store(client, monkeypatch):
 # A10·A11
 
 
-def list_row(index: int):
+def list_row(index: int, total: int = 3):
     created_at = datetime(2026, 11, 30, tzinfo=UTC) - timedelta(minutes=index)
     return type(
         "Row",
@@ -478,13 +478,15 @@ def list_row(index: int):
             "dong_name": "청운효자동",
             "created_at": created_at,
             "expires_at": created_at + timedelta(days=30),
+            # 전체 개수는 목록과 같은 문장의 열로 읽는다(SCRUM-396).
+            "total": total,
         },
     )()
 
 
 def test_list_returns_next_cursor_only_when_more_rows_exist(client):
     rows = [list_row(i) for i in range(3)]
-    setup(None, rows, 3, rows[2:], 3)
+    setup(None, rows, rows[2:])
 
     first = client.get(f"{LIST}?limit=2", headers=AUTH).json()
     second = client.get(

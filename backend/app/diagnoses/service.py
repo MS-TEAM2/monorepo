@@ -548,6 +548,16 @@ async def list_diagnoses(
     db: AsyncSession, user_id: UUID, limit: int, cursor: str | None
 ) -> DiagnosisListResponse:
     """A10. `created_at` 내림차순, 같으면 `id` 내림차순. 마지막 쪽의 `next_cursor`는 null."""
+    # 전체 개수는 쪽과 관계없이 같은 값이어야 하므로 커서 조건을 걸지 않는다. 같은 문장의 열로
+    # 함께 읽어 왕복을 줄인다(SCRUM-396). 바깥 쿼리와 같은 표를 쓰므로 상관 관계를 끈다.
+    total_column = (
+        select(func.count())
+        .select_from(Diagnosis)
+        .join(Region, Region.dong_code == Diagnosis.dong_code)
+        .where(*_visible_to(user_id))
+        .correlate(None)
+        .scalar_subquery()
+    )
     query = (
         select(
             Diagnosis.id,
@@ -556,6 +566,7 @@ async def list_diagnoses(
             Region.dong_name,
             Diagnosis.created_at,
             Diagnosis.expires_at,
+            total_column.label("total"),
         )
         .join(Region, Region.dong_code == Diagnosis.dong_code)
         .where(*_visible_to(user_id))
@@ -565,16 +576,13 @@ async def list_diagnoses(
     )
     if cursor is not None:
         query = query.where(tuple_(Diagnosis.created_at, Diagnosis.id) < decode_cursor(cursor))
-    # 전체 개수는 쪽과 관계없이 같은 값이어야 하므로 커서 조건을 걸지 않는다.
-    total_query = (
-        select(func.count())
-        .select_from(Diagnosis)
-        .join(Region, Region.dong_code == Diagnosis.dong_code)
-        .where(*_visible_to(user_id))
-    )
     try:
         rows = (await db.execute(query)).all()
-        total = await db.scalar(total_query)
+        if rows:
+            total = rows[0].total
+        else:
+            # 빈 쪽(목록이 비었거나 마지막 쪽을 지난 커서)에는 열을 읽을 행이 없어 따로 센다.
+            total = await db.scalar(select(total_column))
     except SQLAlchemyError:
         raise _database_error() from None
 
