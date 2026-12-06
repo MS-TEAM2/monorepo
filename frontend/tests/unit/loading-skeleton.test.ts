@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DiagnosisOptionsSkeleton } from "@/components/screens/contract-diagnosis-picker";
 import { ContractRecordListView, ContractRecordSkeleton } from "@/components/screens/contract-record-list";
+import { DiagnosisLoading } from "@/components/screens/diagnosis-loading";
 import { INITIAL_CONTRACT_LIST } from "@/lib/contract-records";
 
 /** 목록·카드를 불러오는 동안의 자리 표시 (SCRUM-323) */
@@ -22,6 +23,12 @@ const SKELETONS = [
     name: "진단 선택",
     render: () => html(createElement(DiagnosisOptionsSkeleton)),
     message: "진단 기록을 불러오는 중이에요…",
+  },
+  {
+    // 마이페이지에서 진단 결과를 열 때 (SCRUM-404)
+    name: "진단 결과",
+    render: () => html(createElement(DiagnosisLoading)),
+    message: "진단 결과를 불러오고 있어요…",
   },
 ] as const;
 
