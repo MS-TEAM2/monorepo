@@ -3,9 +3,10 @@
 import { Crosshair, Lock, MapPin, Sparkles, Store, TrainFront } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Store as StoreItem } from "@/lib/mock/startup/types";
-import { loadNearestStationLine, stationQueryPoint, type StationLine } from "@/lib/nearest-station";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { loadNearestStation, peekNearestStation, stationQueryPoint, type StationResult } from "@/lib/nearest-station";
 import { categoryIconSvg } from "@/lib/store-markers";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,8 @@ export type StoreInfo = StoreItem & { distM: number; inside: boolean };
 /**
  * 지도에서 매장 마커를 누르면 화면 가운데에 뜨는 매장 정보 창. 웹·앱 모두 같은 창을 쓴다.
  * - 영업 매장: 업종·상호·인허가 연도·핀에서 거리. 1년 안에 연 가게는 표시한다.
- * - 영업 매장은 가까운 지하철역(A42)을 한 줄로 더한다. 불러오는 중·역 없음·실패면 줄을 숨긴다(SCRUM-364).
+ * - 영업 매장은 가까운 지하철역(A42)을 한 줄로 더한다(SCRUM-364). 응답이 늦게 와도 아래 칸이 밀리지 않게
+ *   처음부터 같은 높이의 자리를 잡아 스켈레톤을 보여 주고, 역이 없으면 같은 자리에 `역 없음`을 적는다. 실패만 줄을 접는다.
  * - 1년 내 폐업 매장: 업종·상호(서버가 한 글자를 가려서 준다)·폐업일·핀에서 거리. 지하철역은 부르지 않는다.
  * `이 자리 중심으로 보기`를 누르면 관심 상권 핀을 그 매장 자리로 옮긴다(지도를 눌러 핀을 옮기는 것과 같다).
  */
@@ -54,7 +56,7 @@ function StoreInfoBody({
   onCenterHere?: (store: StoreInfo) => void;
 }) {
   const closed = store.status === "closed_1y";
-  const stationLine = useNearestStationLine(store);
+  const station = useNearestStation(store);
   const radiusLabel = radiusM >= 1000 ? "1km" : `${radiusM}m`;
   return (
     <>
@@ -126,7 +128,7 @@ function StoreInfoBody({
                 : `${store.licenseYear}년부터 이 자리에서 영업하고 있어요.`}
         </DialogDescription>
 
-        <StoreFacts store={store} radiusLabel={radiusLabel} stationLine={stationLine} />
+        <StoreFacts store={store} radiusLabel={radiusLabel} station={station} />
 
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-ink-400">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -157,51 +159,52 @@ function StoreInfoBody({
   );
 }
 
-/** 창이 열린 매장의 지하철역 줄. 매장이 바뀌면 이전 결과를 버리고 새로 부른다 */
-function useNearestStationLine(store: StoreInfo): StationLine | null {
-  const [result, setResult] = useState<{ id: string; line: StationLine | null } | null>(null);
+/** 역 줄의 상태. 불러오는 중이거나 불러온 결과다 */
+export type StationState = { status: "loading" } | StationResult;
+
+/**
+ * 창이 열린 매장의 지하철역 줄 상태. 역을 부르지 않는 매장(폐업·좌표 없음)은 null 이다.
+ * 이미 불러온 좌표면 스켈레톤 없이 바로 결과를 준다. 매장이 바뀌면 이전 결과를 버리고 새로 부른다.
+ */
+function useNearestStation(store: StoreInfo): StationState | null {
   const point = stationQueryPoint(store);
-  const id = store.id;
   const lat = point?.lat;
   const lng = point?.lng;
+  const [result, setResult] = useState<{ lat: number; lng: number; value: StationResult } | null>(null);
   useEffect(() => {
-    if (lat === undefined || lng === undefined) return;
+    if (lat === undefined || lng === undefined || peekNearestStation({ lat, lng })) return;
     const controller = new AbortController();
-    void loadNearestStationLine({ lat, lng }, { signal: controller.signal }).then((line) => {
-      if (!controller.signal.aborted) setResult({ id, line });
+    void loadNearestStation({ lat, lng }, { signal: controller.signal }).then((value) => {
+      if (!controller.signal.aborted) setResult({ lat, lng, value });
     });
     return () => controller.abort();
-  }, [id, lat, lng]);
-  return point && result?.id === id ? result.line : null;
+  }, [lat, lng]);
+  if (!point) return null;
+  const cached = peekNearestStation(point);
+  if (cached) return cached;
+  if (result && result.lat === point.lat && result.lng === point.lng) return result.value;
+  return { status: "loading" };
 }
 
 /**
  * 매장 정보 창의 항목 묶음. 영업 매장은 가까운 지하철역 줄이 맨 위(전체 폭)에 오고,
  * 그 아래에 관심 상권 핀에서 / 반경 / 인허가 / 개업 시기 4개 항목이 이어진다(SCRUM-375).
+ * 역 줄은 불러오는 중·찾음·역 없음 모두 같은 높이라 응답이 와도 아래 칸이 움직이지 않는다. 실패면 부드럽게 접힌다.
  * 폐업 매장은 역 줄 없이 핀에서 / 반경 / 폐업일만 보인다.
  */
 export function StoreFacts({
   store,
   radiusLabel,
-  stationLine,
+  station,
 }: {
   store: StoreInfo;
   radiusLabel: string;
-  stationLine: StationLine | null;
+  station: StationState | null;
 }) {
   const closed = store.status === "closed_1y";
   return (
     <dl className="grid grid-cols-2 gap-2">
-      {!closed && stationLine && (
-        <div className="col-span-2 flex min-w-0 items-center gap-2 rounded-2xl bg-secondary px-3.5 py-3">
-          <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
-          <dt className="sr-only">가까운 지하철역</dt>
-          <dd className="flex min-w-0 items-baseline gap-1 text-[15px] font-extrabold text-foreground">
-            <span className="truncate">{stationLine.label}</span>
-            <span className="shrink-0 tabular-nums">· {stationLine.detail}</span>
-          </dd>
-        </div>
-      )}
+      {!closed && station && <StationRow station={station} />}
       <Fact label="관심 상권 핀에서">
         <span className="tabular-nums">{store.distM.toLocaleString("ko-KR")}m</span>
       </Fact>
@@ -229,6 +232,46 @@ export function StoreFacts({
         </>
       )}
     </dl>
+  );
+}
+
+/** 영업 매장의 지하철역 줄. 내용 높이를 h-6 으로 고정해 상태가 바뀌어도 줄 높이가 같다 */
+function StationRow({ station }: { station: StationState }) {
+  const failed = station.status === "failed";
+  return (
+    <div
+      aria-hidden={failed || undefined}
+      aria-busy={station.status === "loading" || undefined}
+      className={cn(
+        "col-span-2 flex max-h-12 min-w-0 items-center gap-2 overflow-hidden rounded-2xl bg-secondary px-3.5 py-3",
+        "transition-[max-height,padding,margin,opacity] duration-300 ease-out motion-reduce:transition-none",
+        // 실패: 높이·여백을 0으로 접고 grid 의 gap-2 만큼 아래 여백을 당겨 빈 틈이 남지 않게 한다
+        failed && "-mb-2 max-h-0 py-0 opacity-0",
+      )}
+    >
+      <TrainFront className="size-4 shrink-0 text-ink-500" aria-hidden="true" />
+      <dt className="sr-only">가까운 지하철역</dt>
+      <dd className="flex h-6 min-w-0 items-center gap-1 text-[15px] font-extrabold text-foreground">
+        {station.status === "loading" && (
+          <>
+            <span className="sr-only">불러오는 중</span>
+            <Skeleton className="h-4 w-16 rounded-md" />
+            <Skeleton className="h-4 w-32 rounded-md" />
+          </>
+        )}
+        {station.status === "found" && (
+          <span className="flex min-w-0 items-center gap-1 duration-200 motion-safe:animate-in motion-safe:fade-in-0">
+            <span className="truncate">{station.line.label}</span>
+            <span className="shrink-0 tabular-nums">· {station.line.detail}</span>
+          </span>
+        )}
+        {station.status === "none" && (
+          <span className="font-bold text-ink-500 duration-200 motion-safe:animate-in motion-safe:fade-in-0">
+            1km 안에 지하철역 없음
+          </span>
+        )}
+      </dd>
+    </div>
   );
 }
 

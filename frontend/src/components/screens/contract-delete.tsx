@@ -27,7 +27,7 @@ import {
   type ContractDeleted,
 } from "@/lib/contract-delete";
 import type { ContractDetail } from "@/lib/api/contracts";
-import { contractHref } from "@/lib/routes";
+import { CONTRACT_RECORDS_PATH } from "@/lib/my-report-view";
 
 /**
  * S08 계약 삭제 버튼 (SCRUM-162, A19). 확인 창에서 지울 대상과 복구 불가를 알린 뒤 삭제한다.
@@ -165,7 +165,8 @@ export function ContractDeletedView({
           <p className="text-sm text-ink-500">{copy.description}</p>
         </div>
       </div>
-      <Link href={contractHref(null)} className={CONTRACT_ACTION_CLASS}>
+      {/* 남은 기록을 모두 보고 정리할 수 있는 계약서 검토 전체(/contract/records)로 간다. 계약서 탭에 머문다 */}
+      <Link href={CONTRACT_RECORDS_PATH} className={CONTRACT_ACTION_CLASS}>
         계약서 기록 보기
       </Link>
       <ContractAction onClick={onUploadNew}>새로 올리기</ContractAction>

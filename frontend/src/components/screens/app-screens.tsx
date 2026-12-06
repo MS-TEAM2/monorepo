@@ -820,10 +820,6 @@ export function ContractScreen() {
     <PageShell>
       <CoachMarks page="contract" />
       <ContractView
-        neighborhood={s.neighborhood}
-        category={s.category}
-        formState={s.formState}
-        buildCostParams={s.buildCostParams}
         contractStage={s.contractStage}
         setContractStage={s.setContractStage}
         contractFields={s.contractFields}

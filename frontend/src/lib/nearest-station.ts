@@ -41,17 +41,53 @@ export function stationQueryPoint(store: Store): { lat: number; lng: number } | 
 }
 
 /**
- * 좌표의 지하철역 줄을 불러온다. 역이 없거나 실패하면 null 이다.
- * 보조 정보라 오류 안내를 띄우지 않고 줄만 숨긴다. 취소(AbortError)도 null 로 끝낸다.
+ * 지하철역 줄을 불러온 결과. 화면은 결과마다 다르게 그린다(SCRUM-364 후속).
+ * - found: 역 이름·거리·도보 분을 보여 준다.
+ * - none: 1km 안에 역이 없다(또는 역 자료가 없다). 줄을 숨기면 아래 칸이 위로 튀므로 같은 자리에 `역 없음`을 적는다.
+ * - failed: 부르지 못했다(서울 밖 400·서버 오류·취소). 보조 정보라 오류 안내 없이 줄만 접는다.
  */
-export async function loadNearestStationLine(
+export type StationResult = { status: "found"; line: StationLine } | { status: "none" } | { status: "failed" };
+
+/** 불러온 결과를 좌표별로 기억해 같은 매장을 다시 열면 바로 보여 준다. 실패는 기억하지 않아 다음에 다시 부른다 */
+const stationCache = new Map<string, StationResult>();
+/** 지도를 오래 돌아다녀도 메모리가 계속 늘지 않게 오래된 것부터 지운다 */
+const STATION_CACHE_LIMIT = 300;
+
+/** 소수 6자리(약 10cm)로 맞춰 같은 매장 좌표가 같은 열쇠가 되게 한다 */
+const stationCacheKey = (point: { lat: number; lng: number }) => `${point.lat.toFixed(6)},${point.lng.toFixed(6)}`;
+
+/** 이미 불러온 결과. 없으면 undefined 라 화면은 자리 표시(스켈레톤)를 보여 주고 불러온다 */
+export function peekNearestStation(point: { lat: number; lng: number }): StationResult | undefined {
+  return stationCache.get(stationCacheKey(point));
+}
+
+/** 테스트에서 기억해 둔 결과를 비운다 */
+export function clearNearestStationCache(): void {
+  stationCache.clear();
+}
+
+/**
+ * 좌표의 지하철역 줄을 불러온다. 이미 불러온 좌표면 서버를 부르지 않고 기억해 둔 결과를 준다.
+ * 보조 정보라 오류를 던지지 않고 failed 로 끝낸다. 취소(AbortError)도 failed 다.
+ */
+export async function loadNearestStation(
   point: { lat: number; lng: number },
   { signal, fetchStation = getNearestStation }: { signal?: AbortSignal; fetchStation?: typeof getNearestStation } = {},
-): Promise<StationLine | null> {
+): Promise<StationResult> {
+  const key = stationCacheKey(point);
+  const cached = stationCache.get(key);
+  if (cached) return cached;
   try {
     const { station } = await fetchStation(point, signal);
-    return nearestStationLine(station);
+    const line = nearestStationLine(station);
+    const result: StationResult = line ? { status: "found", line } : { status: "none" };
+    if (stationCache.size >= STATION_CACHE_LIMIT) {
+      const oldest = stationCache.keys().next().value;
+      if (oldest !== undefined) stationCache.delete(oldest);
+    }
+    stationCache.set(key, result);
+    return result;
   } catch {
-    return null;
+    return { status: "failed" };
   }
 }

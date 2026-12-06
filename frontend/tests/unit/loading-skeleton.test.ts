@@ -65,8 +65,6 @@ describe("계약 기록 목록의 불러오는 중", () => {
         loading: false,
         ...state,
         now: new Date("2026-12-01T00:00:00Z"),
-        sample: false,
-        loadMore: vi.fn(),
         retry: vi.fn(),
       }),
     );

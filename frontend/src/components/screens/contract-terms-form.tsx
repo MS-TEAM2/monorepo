@@ -2,9 +2,10 @@
 
 import { ChevronLeft, ClipboardCheck, TriangleAlert } from "lucide-react";
 import { createContext, Fragment, useContext, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { alertAt } from "@/components/feedback/toast";
-import { MascotTip } from "@/components/mascot";
+import { MascotLoader, MascotTip } from "@/components/mascot";
 import { Reveal } from "@/components/motion";
 import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { INC, NumberField, SMALL_TAP, type Increment } from "@/components/screens/number-field";
@@ -22,7 +23,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { MascotSpinner } from "@/components/mascot";
 import { termsConfirmSummary, UNKNOWN_LABEL } from "@/lib/contract-apply";
 import {
   buildTermsRequest,
@@ -60,7 +60,7 @@ const FIELD_INCREMENTS: Record<string, readonly Increment[]> = {
 
 /** 하단 고정 영역의 주 버튼 (조건 검토하기) */
 const PRIMARY_ACTION_CLASS =
-  "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary text-center font-extrabold max-[359px]:text-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
+  "flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-center font-extrabold whitespace-nowrap max-[359px]:text-sm text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-ink-300";
 
 const INPUT_CLASS =
   "h-12 w-full rounded-2xl border border-line-strong bg-secondary px-4 text-right text-base font-bold text-foreground placeholder:font-medium placeholder:text-ink-300 focus:border-brand-light focus:outline-none";
@@ -211,9 +211,9 @@ export function ContractTermsForm({
             type="button"
             disabled={submitting}
             onClick={onBack}
-            className="flex min-h-12 shrink-0 items-center justify-center gap-1 rounded-2xl border border-input bg-card px-4 font-bold text-ink-600 max-[359px]:px-3 max-[359px]:text-sm"
+            className="flex min-h-12 shrink-0 items-center justify-center gap-0.5 rounded-2xl border border-input bg-card pr-4 pl-3 font-bold whitespace-nowrap text-ink-600 max-[359px]:pr-3 max-[359px]:pl-2 max-[359px]:text-sm"
           >
-            <ChevronLeft className="size-5" aria-hidden="true" />
+            <ChevronLeft className="size-5 shrink-0" aria-hidden="true" />
             {backLabel}
           </button>
           <button
@@ -223,15 +223,28 @@ export function ContractTermsForm({
             data-coach="contract-terms-submit"
             className={PRIMARY_ACTION_CLASS}
           >
-            {submitting ? (
-              <MascotSpinner className="size-5" />
-            ) : (
-              <ClipboardCheck className="size-4 max-[359px]:hidden" aria-hidden="true" />
-            )}
-            {submitting ? "검토하는 중이에요…" : submitLabel}
+            <ClipboardCheck className="size-4 shrink-0 max-[359px]:hidden" aria-hidden="true" />
+            {/* 버튼 글자는 줄바꿈하지 않는다. 좁은 화면에서 넘치면 말줄임으로 끝낸다(두 줄이 되면 버튼이 깨져 보였다) */}
+            <span className="min-w-0 truncate">{submitLabel}</span>
           </button>
         </div>
       </StickyActions>
+
+      {/*
+        검토하는 동안: 좁은 버튼 안이 아니라 화면 전체를 흰 막(70%)으로 덮고 정가운데에 마스코트를 띄운다.
+        지도 매장 로딩과 같은 모양이다. 헤더·하단 탭(z-40)보다 위에 둔다. 덮개는 바로 깔려 누름을 막고,
+        빨리 끝나면 깜빡이지 않게 0.3초 뒤에 보이기 시작한다(data-loader-delay)
+      */}
+      {submitting &&
+        createPortal(
+          <div
+            data-loader-delay=""
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-white/70 backdrop-blur-sm"
+          >
+            <MascotLoader instant motion="walk" message="계약 조건을 검토하는 중이에요…" />
+          </div>,
+          document.body,
+        )}
 
       <AlertDialog
         open={pending !== null}

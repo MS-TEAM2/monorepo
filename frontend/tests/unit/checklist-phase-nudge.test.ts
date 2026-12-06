@@ -4,10 +4,12 @@ import type { ChecklistGroup } from "@/lib/checklist/filter";
 import {
   PHASE_NUDGE_KEY,
   markNudgeSeen,
+  nextOpenGroup,
   nudgeTitle,
   phaseCounts,
   phaseMilestone,
   remainingEntries,
+  resumeTarget,
   shouldNudgeOnLeave,
   type NudgeStorage,
 } from "@/lib/checklist/phase-nudge";
@@ -92,6 +94,50 @@ describe("remainingEntries", () => {
 
   it("시기가 없으면 빈 목록", () => {
     expect(remainingEntries(undefined, {})).toEqual([]);
+  });
+});
+
+describe("resumeTarget", () => {
+  it("남은 항목이 있는 가장 앞 시기의 첫 빈 칸을 고른다", () => {
+    expect(resumeTarget(groups, doneOf("a"))).toEqual({ groupIndex: 0, entryId: "b" });
+  });
+
+  it("순서대로 체크하지 않았어도 가장 앞의 빈 칸으로 간다(뒤 시기를 먼저 해도 앞 시기의 빈 칸)", () => {
+    expect(resumeTarget(groups, doneOf("a", "c", "d", "e"))).toEqual({ groupIndex: 0, entryId: "b" });
+  });
+
+  it("앞 시기를 다 채웠으면 다음 시기의 첫 빈 칸으로 간다", () => {
+    expect(resumeTarget(groups, doneOf("a", "b", "c", "f"))).toEqual({ groupIndex: 1, entryId: "d" });
+  });
+
+  it("모두 끝냈으면 null", () => {
+    expect(resumeTarget(groups, doneOf("a", "b", "c", "d", "e", "f"))).toBeNull();
+  });
+});
+
+describe("nextOpenGroup", () => {
+  it("뒤쪽 시기에 남은 항목이 있으면 그 시기를 고른다", () => {
+    expect(nextOpenGroup(groups, doneOf("a", "b", "c"), 0)).toEqual({ index: 1, phase: "영업신고 전", remaining: 1 });
+  });
+
+  it("뒤쪽이 다 끝났으면 앞쪽에서 남은 시기를 고른다", () => {
+    expect(nextOpenGroup(groups, doneOf("a", "d", "e", "f"), 1)).toEqual({ index: 0, phase: "계약 전", remaining: 2 });
+  });
+
+  it("마지막 시기에서도 앞쪽에 남은 시기를 고른다", () => {
+    expect(nextOpenGroup(groups, doneOf("a", "b", "c", "e", "f"), 2)).toEqual({
+      index: 1,
+      phase: "영업신고 전",
+      remaining: 1,
+    });
+  });
+
+  it("지금 시기는 고르지 않는다", () => {
+    expect(nextOpenGroup(groups, doneOf("a", "b", "c", "d"), 2)).toBeNull();
+  });
+
+  it("모두 끝났으면 null", () => {
+    expect(nextOpenGroup(groups, doneOf("a", "b", "c", "d", "e", "f"), 0)).toBeNull();
   });
 });
 

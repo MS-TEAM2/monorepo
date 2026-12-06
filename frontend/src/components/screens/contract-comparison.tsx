@@ -112,7 +112,8 @@ export function ContractComparison({ application }: { application: ContractAppli
 
   return (
     <>
-      <section className={CARD_CLASS}>
+      {/* data-coach: 계약서 사용법 안내(lib/coach-demo)가 결과 미리보기에서 차례로 짚는 자리 */}
+      <section data-coach="contract-diff" className={CARD_CLASS}>
         <h2 className="font-extrabold text-foreground">내 진단 입력과 계약서 조건의 차이</h2>
         <p className="text-xs text-ink-500">확인한 조건만 반영하고, 나머지는 진단 입력 그대로예요.</p>
         {changes.length === 0 ? (
@@ -132,7 +133,7 @@ export function ContractComparison({ application }: { application: ContractAppli
         )}
       </section>
 
-      <section className={CARD_CLASS}>
+      <section data-coach="contract-profit" className={CARD_CLASS}>
         <h2 className="font-extrabold text-foreground">손익 전후 변화</h2>
         <p className="text-xs text-ink-500">
           {exit.month}개월 차에 그만두고 남은 의무 기간이 {exit.obligation_months}개월일 때의 추정이에요.
@@ -151,7 +152,7 @@ export function ContractComparison({ application }: { application: ContractAppli
         )}
       </section>
 
-      <section className={CARD_CLASS}>
+      <section data-coach="contract-assumptions" className={CARD_CLASS}>
         <h2 className="font-extrabold text-foreground">계산 가정</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm text-ink-600">
           {application.assumptions.map((assumption) => (

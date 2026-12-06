@@ -122,7 +122,8 @@ describe("S08 계약 삭제 (A19, 스펙 specs/session-privacy R4·R6)", () => {
       }),
     );
     expect(html).toContain(title);
-    expect(html).toContain('href="/contract"');
+    // 계약서 기록 보기는 계약서 탭의 계약서 검토 전체로 간다
+    expect(html).toContain('href="/contract/records"');
     expect(html).toContain("새로 올리기");
   });
 });

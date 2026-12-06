@@ -13,6 +13,12 @@ export const MY_REPORT_PATHS = {
   contracts: "/saved/contracts",
 } as const;
 
+/**
+ * 계약서 탭에서 여는 계약서 검토 전체. 마이페이지의 전체 목록(MY_REPORT_PATHS.contracts)과 같은 화면이지만
+ * 계약서 탭 아래 주소라 하단 탭 강조·탭별 마지막 화면 기억·돌아가기가 모두 계약서 탭을 따른다
+ */
+export const CONTRACT_RECORDS_PATH = "/contract/records";
+
 /** 앞에서부터 limit 개와, 그보다 더 있는지. 목록은 이미 최신순이다 */
 export function previewRecords<T>(
   items: readonly T[],
