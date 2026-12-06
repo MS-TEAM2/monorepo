@@ -23,7 +23,7 @@ import { categoryLabel } from "@/lib/categories";
 import { exampleFindingCard } from "@/lib/contract-findings";
 import { showsContractRecords } from "@/lib/contract-records";
 import { exitFormFrom, type ExitFormErrors } from "@/lib/contract-apply";
-import { PREVIEW_DIAGNOSIS, previewApplication } from "@/lib/contract-preview";
+import { PREVIEW_DIAGNOSIS, previewApplication, previewAppliedContract } from "@/lib/contract-preview";
 import { appliedFromFields, diagnosisHeadline } from "@/lib/contract-terms";
 import { reportDiagnosisId, restartsContract, type ContractDraft } from "@/lib/contract-upload";
 import { formatManAmount } from "@/lib/mock/startup/calc";
@@ -109,10 +109,9 @@ export function ContractView({
   // 이 화면의 조건·조항·손익은 예시 계약서의 값이다. 올린 계약서는 /contract/review?id= 에서 확인한다.
   // 결과 미리보기: 진단의 결과 미리보기처럼 조건을 고치지 않고 예시 계약서의 반영 결과를 바로 보여 준다 (SCRUM-372)
   const showExample = (draft: ContractDraft) => {
-    const fields = createContractFields();
-    setContractFields(fields);
+    setContractFields(createContractFields());
     setContractDraft(draft);
-    setAppliedContract(appliedFromFields(fields));
+    setAppliedContract(previewAppliedContract());
     goStage("result");
   };
   const previewResult = () => showExample({ files: [], diagnosisId: uploadLinkId, contractId: null });

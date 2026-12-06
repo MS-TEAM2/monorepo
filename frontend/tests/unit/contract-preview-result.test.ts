@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { PREVIEW_EXIT, previewApplication, previewConfirmedTerms } from "@/lib/contract-preview";
-import { appliedFromFields } from "@/lib/contract-terms";
-import { createContractFields } from "@/lib/mock/startup/data";
+import {
+  PREVIEW_EXIT,
+  previewApplication,
+  previewAppliedContract,
+  previewConfirmedTerms,
+} from "@/lib/contract-preview";
 
 /** 계약서 탭 결과 미리보기: 예시 진단 × 예시 계약서의 반영 결과 (실제 결과 화면과 같은 부품에 넣는다) */
-
-const confirmedFields = () => createContractFields().map((field) => ({ ...field, ok: true }));
 
 describe("previewConfirmedTerms", () => {
   it("만원·% 글자를 원·소수 확인값으로 바꾼다", () => {
@@ -36,8 +37,16 @@ describe("previewConfirmedTerms", () => {
 });
 
 describe("previewApplication", () => {
+  it("화면이 넣는 예시 계약 조건은 비어 있지 않다(예시 칸이 확인 전이어도 값이 있는 칸은 넣는다)", () => {
+    const applied = previewAppliedContract();
+
+    expect(applied.rent).toBe(300);
+    expect(applied.deposit).toBe(5000);
+    expect(applied.mgmt).toBeUndefined();
+  });
+
   it("예시 계약서를 반영한 결과를 만든다. 종료 조건은 12개월·12개월이다", () => {
-    const application = previewApplication(appliedFromFields(confirmedFields()));
+    const application = previewApplication(previewAppliedContract());
 
     expect(application).not.toBeNull();
     expect(application?.exit).toMatchObject(PREVIEW_EXIT);

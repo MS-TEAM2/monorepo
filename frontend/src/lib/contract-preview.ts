@@ -4,8 +4,10 @@
 
 import type { ContractApplication } from "@/lib/api/contracts";
 import type { components } from "@/lib/api/schema";
+import { appliedFromFields } from "@/lib/contract-terms";
 import { planApplication, type ConfirmedTerms } from "@/lib/mock/contract-apply";
 import { SAMPLE_DIAGNOSIS_DETAIL } from "@/lib/mock/diagnoses";
+import { createContractFields } from "@/lib/mock/startup/data";
 import type { AppliedContract } from "@/lib/mock/startup/types";
 
 type ContractTermKey = components["schemas"]["ContractTerm"]["term_key"];
@@ -25,8 +27,16 @@ export function exampleContractLines(fields: readonly { src: string }[]): string
 }
 
 /**
+ * 결과 미리보기에 넣는 예시 계약 조건. 예시 계약서 칸은 처음에 모두 확인 전(ok: false)이라 그대로면 빈 조건이 되어
+ * 진단과의 차이·손익 변화가 하나도 보이지 않는다. 미리보기는 사용자가 확인을 마친 모습이므로 값이 있는 칸을 확인한 것으로 본다
+ */
+export function previewAppliedContract(): AppliedContract {
+  return appliedFromFields(createContractFields().map((field) => ({ ...field, ok: true })));
+}
+
+/**
  * 계약서 탭 결과 미리보기의 반영 결과(A18 모양). 실제 결과 화면(S08)과 같은 부품에 넣어 똑같이 보여 준다.
- * 진단은 예시 진단(SAMPLE_DIAGNOSIS_DETAIL)이고, 계약 조건은 예시 계약서에서 확인한 값(appliedFromFields)이다.
+ * 진단은 예시 진단(SAMPLE_DIAGNOSIS_DETAIL)이고, 계약 조건은 예시 계약서에서 확인한 값(previewAppliedContract)이다.
  * 계산은 예시 응답과 같은 planApplication 을 쓰고 서버는 부르지 않는다. 종료 조건은 서버 첫 계산과 같은 12개월·12개월이다.
  * 값이 계산할 수 없는 범위면(인상률 100% 이상 등) null 이다.
  */
