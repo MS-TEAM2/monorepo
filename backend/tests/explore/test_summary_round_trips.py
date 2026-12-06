@@ -85,7 +85,9 @@ async def test_categories_are_checked_once(calls, monkeypatch):
 
 
 @runs_async
-async def test_logged_out_does_not_open_another_session(calls, monkeypatch):
+async def test_logged_out_opens_only_the_category_session(calls, monkeypatch):
+    opened = []
+
     async def radius(db, lat, lng, radius_m, categories):
         return RADIUS
 
@@ -94,8 +96,8 @@ async def test_logged_out_does_not_open_another_session(calls, monkeypatch):
 
     @asynccontextmanager
     async def side_session(db):
-        raise AssertionError("로그인 전에는 세션을 더 열지 않는다")
-        yield
+        opened.append(db)
+        yield calls["side"]
 
     monkeypatch.setattr(service, "_radius_stats", radius)
     monkeypatch.setattr(service, "dong_stats", dong)
@@ -105,6 +107,79 @@ async def test_logged_out_does_not_open_another_session(calls, monkeypatch):
 
     assert result.dong_stats is None
     assert result.locked == ["dong_stats"]
+    # 업종 확인만 따로 연 세션에서 한다. 행정동 지표용 세션은 열지 않는다.
+    assert len(opened) == 1
+
+
+@runs_async
+async def test_region_and_categories_run_together(calls, monkeypatch):
+    region_started, categories_started = asyncio.Event(), asyncio.Event()
+
+    async def find_region(db, lat, lng):
+        region_started.set()
+        # 업종 확인이 시작되지 않으면(순서대로 실행하면) 여기서 막혀 시간이 초과된다.
+        await asyncio.wait_for(categories_started.wait(), WAIT)
+        return REGION
+
+    async def requested_categories(db, requested):
+        categories_started.set()
+        await asyncio.wait_for(region_started.wait(), WAIT)
+        return list(requested)
+
+    async def radius(db, lat, lng, radius_m, categories):
+        return RADIUS
+
+    monkeypatch.setattr(service, "find_region", find_region)
+    monkeypatch.setattr(service, "requested_categories", requested_categories)
+    monkeypatch.setattr(service, "_radius_stats", radius)
+
+    result = await summary(FakeSession(), logged_in=False)
+
+    assert result.region.dong_code == REGION.dong_code
+
+
+@runs_async
+async def test_outside_seoul_is_400_even_when_categories_are_invalid(calls, monkeypatch):
+    async def find_region(db, lat, lng):
+        return None
+
+    async def requested_categories(db, requested):
+        raise AppError(422, "validation_error", "지원하지 않는 업종이 있습니다")
+
+    monkeypatch.setattr(service, "find_region", find_region)
+    monkeypatch.setattr(service, "requested_categories", requested_categories)
+
+    with pytest.raises(AppError) as raised:
+        await summary(FakeSession(), logged_in=False)
+
+    # 서울 밖(400)이 업종 오류(422)보다 먼저다.
+    assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
+
+
+@runs_async
+async def test_invalid_categories_are_422_inside_seoul(calls, monkeypatch):
+    async def requested_categories(db, requested):
+        raise AppError(422, "validation_error", "지원하지 않는 업종이 있습니다")
+
+    monkeypatch.setattr(service, "requested_categories", requested_categories)
+
+    with pytest.raises(AppError) as raised:
+        await summary(FakeSession(), logged_in=False)
+
+    assert (raised.value.status, raised.value.code) == (422, "validation_error")
+
+
+@runs_async
+async def test_empty_categories_outside_seoul_are_400(calls, monkeypatch):
+    async def find_region(db, lat, lng):
+        return None
+
+    monkeypatch.setattr(service, "find_region", find_region)
+
+    with pytest.raises(AppError) as raised:
+        await service.get_area_summary(FakeSession(), 37.5665, 126.978, 500, [], logged_in=False)
+
+    assert (raised.value.status, raised.value.code) == (400, "out_of_service_area")
 
 
 @runs_async
