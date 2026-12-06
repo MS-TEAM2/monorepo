@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi import Response
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.engine import make_url
 
 from app.auth import service
@@ -331,6 +331,25 @@ async def find(factory, token, now=None):
         return found
 
 
+async def find_with_trace(factory, token, now=None):
+    """로그인 확인이 보낸 쿼리마다 연결이 자동 커밋이었는지 기록한다."""
+    trace = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        trace.append((statement, conn.connection.driver_connection.autocommit))
+
+    async with factory() as db:
+        sync_engine = db.bind.sync_engine
+        event.listen(sync_engine, "before_cursor_execute", record)
+        try:
+            found = await service.find_login(db, token, now or datetime.now(UTC))
+            # 이어지는 라우트의 쿼리는 일반 트랜잭션이어야 한다(자동 커밋이 번지지 않는다).
+            await db.execute(text("SELECT 1"))
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", record)
+    return found, trace
+
+
 async def execute(factory, sql):
     async with factory() as db:
         await db.execute(text(sql))
@@ -560,3 +579,36 @@ def test_http_login_me_logout_flow(database_url, monkeypatch):
         assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
         assert client.get("/api/v1/users/me", headers=headers).status_code == 401
         assert client.post("/api/v1/auth/logout", headers=headers).status_code == 401
+
+
+def test_find_login_runs_lookup_in_autocommit_and_later_queries_in_transaction(database_url):
+    # SCRUM-389: 조회는 자동 커밋이라 BEGIN·ROLLBACK 왕복이 없고, 뒤따르는 쿼리는 일반 트랜잭션이다.
+    async def scenario(factory):
+        await issue_code(factory)
+        token = (await exchange(factory)).token
+        found, trace = await find_with_trace(factory, token)
+        assert found is not None
+        lookup = [autocommit for sql, autocommit in trace if "sessions" in sql]
+        later = [autocommit for sql, autocommit in trace if "sessions" not in sql]
+        assert lookup == [True]
+        assert later == [False]
+        # 없는 토큰도 같은 경로를 쓰고 None을 준다.
+        missing, _ = await find_with_trace(factory, "x" * 43)
+        assert missing is None
+
+    run(database_url, scenario)
+
+
+def test_find_login_still_works_when_transaction_is_already_open(database_url):
+    # 이미 트랜잭션이 열린 세션은 격리 수준을 바꿀 수 없어 이전처럼 조회한다.
+    async def scenario(factory):
+        await issue_code(factory)
+        token = (await exchange(factory)).token
+        async with factory() as db:
+            await db.execute(text("SELECT 1"))
+            assert db.in_transaction()
+            found = await service.find_login(db, token, datetime.now(UTC))
+            assert found is not None
+            assert not db.in_transaction()
+
+    run(database_url, scenario)

@@ -458,6 +458,11 @@ async def exchange_code(
 
 
 async def _find_session(db: AsyncSession, token_hash: str, now: datetime):
+    # 이 조회는 읽기 한 번뿐이라 트랜잭션이 필요 없다. 자동 커밋으로 보내면 BEGIN과 ROLLBACK
+    # 왕복이 없어진다(DB가 다른 지역이라 왕복마다 시간이 든다, SCRUM-389). 이미 트랜잭션이
+    # 열린 세션은 격리 수준을 바꿀 수 없어 기존 방식(아래 rollback)으로 둔다.
+    if not db.in_transaction():
+        await db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
     row = (
         await db.execute(
             select(UserSession.user_id, UserSession.id.label("session_id"), User.terms_version)
@@ -470,7 +475,8 @@ async def _find_session(db: AsyncSession, token_hash: str, now: datetime):
             )
         )
     ).one_or_none()
-    # 라우트가 외부 응답을 기다리는 동안 DB 연결을 잡지 않도록 조회 트랜잭션을 끝낸다.
+    # 라우트가 외부 응답을 기다리는 동안 DB 연결을 잡지 않도록 연결을 풀에 돌려준다. 자동 커밋
+    # 연결은 열린 트랜잭션이 없어 psycopg가 ROLLBACK을 보내지 않는다.
     await db.rollback()
     return row
 

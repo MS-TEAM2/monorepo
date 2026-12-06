@@ -242,6 +242,12 @@ class FakeDb:
     async def rollback(self):
         pass
 
+    def in_transaction(self):
+        return False
+
+    async def connection(self, **kwargs):
+        pass
+
 
 @pytest.fixture
 def use_db():

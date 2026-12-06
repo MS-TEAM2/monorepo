@@ -58,6 +58,12 @@ class FakeDb:
     async def rollback(self):
         self.events.append("rollback")
 
+    def in_transaction(self):
+        return False
+
+    async def connection(self, **kwargs):
+        pass
+
 
 class Row(tuple):
     """SQLAlchemy Row처럼 이름과 순서로 읽는다."""
