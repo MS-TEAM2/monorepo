@@ -319,37 +319,70 @@ def _store_item(row, status: str) -> StoreItem:
     )
 
 
-async def _open_stores_and_base_date(
-    db: AsyncSession, conditions, distance, limit: int, requested: list[str]
-):
-    """영업 중 업종별 수, 영업 중 매장 목록, 조회 기준일은 서로 독립이라 세션을 나눠 동시에
-    실행한다(SCRUM-391). 한쪽이 실패하면 나머지를 취소하고 그 오류를 그대로 올린다.
-    """
+async def _load_stores(db: AsyncSession, in_area, distance, requested: list[str], limit: int):
+    """A05가 읽는 값을 가능한 한 적은 왕복으로 읽는다(SCRUM-391, 394).
 
-    async def count_by_category(session: AsyncSession) -> dict:
+    기준일은 아주 가벼운 조회라 먼저 읽는다. 이후 업종별 집계, 영업 중 목록, 폐업 목록은 서로
+    독립이라 세션을 나눠 동시에 실행한다. 영업 중 수·개업 수·폐업 수는 같은 범위를 세는 값이라
+    한 번의 스캔으로 함께 센다. 폐업 목록은 폐업이 5건 이상일 때만 쓰지만, 그 판단을 기다리면
+    왕복이 하나 더 들어 먼저 읽어 두고 5건 미만이면 버린다. 한쪽이 실패하면 나머지를 취소하고
+    그 오류를 그대로 올린다.
+    """
+    base_date = await _stores_base_date(db, requested)
+    open_conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
+    area_conditions = (Store.category_id.in_(requested), *in_area)
+
+    async def counts(session: AsyncSession):
+        columns = [Store.category_id, func.count().filter(Store.status == "open")]
+        if base_date is not None:
+            # 개업은 인허가일 기준이며 지금 폐업했어도 센다(A07 `radius_stats`와 같다).
+            columns += [
+                func.count().filter(_in_last_year(Store.licensed_on, base_date)),
+                func.count().filter(
+                    (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
+                ),
+            ]
         result = await session.execute(
-            select(Store.category_id, func.count()).where(*conditions).group_by(Store.category_id)
+            select(*columns).where(*area_conditions).group_by(Store.category_id)
         )
-        return dict(result.all())
+        rows = result.all()
+        counted = {row[0]: row[1] for row in rows if row[1] > 0}
+        opened = sum(row[2] for row in rows) if base_date is not None else 0
+        closed = sum(row[3] for row in rows) if base_date is not None else 0
+        return counted, opened, closed
 
     async def open_rows(session: AsyncSession):
         result = await session.execute(
             select(*_store_columns(distance))
-            .where(*conditions)
+            .where(*open_conditions)
             .order_by(distance, Store.source, Store.management_no)
             .limit(limit)
+        )
+        return result.all()
+
+    async def closed_rows(session: AsyncSession):
+        if base_date is None:
+            return []
+        closed_filter = (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
+        result = await session.execute(
+            select(*_store_columns(distance))
+            .where(closed_filter, *area_conditions)
+            .order_by(distance, Store.source, Store.management_no)
+            .limit(MAX_CLOSED_ITEMS)
         )
         return result.all()
 
     try:
         async with _side_session(db) as side1, _side_session(db) as side2:
             async with asyncio.TaskGroup() as group:
-                counted_task = group.create_task(count_by_category(side1))
+                counts_task = group.create_task(counts(side1))
                 rows_task = group.create_task(open_rows(db))
-                base_task = group.create_task(_stores_base_date(side2, requested))
+                closed_task = group.create_task(closed_rows(side2))
     except BaseExceptionGroup as failed:
         raise failed.exceptions[0] from None
-    return counted_task.result(), rows_task.result(), base_task.result()
+    counted, opened, closed = counts_task.result()
+    closed_items = closed_task.result() if closed >= MIN_EXACT_COUNT else []
+    return counted, rows_task.result(), base_date, opened, closed, closed_items
 
 
 async def list_stores(
@@ -378,34 +411,9 @@ async def list_stores(
         else:
             in_area, distance = _within_radius(lat, lng, radius)
         requested = await requested_categories(db, categories)
-        conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
-
-        counted, rows, base_date = await _open_stores_and_base_date(
-            db, conditions, distance, limit, requested
+        counted, rows, base_date, opened_count, closed_count, closed_rows = await _load_stores(
+            db, in_area, distance, requested, limit
         )
-
-        closed_rows = []
-        opened_count = closed_count = 0
-        if base_date is not None:
-            closed_filter = (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
-            # 개업은 인허가일 기준이며 지금 폐업했어도 센다(A07 `radius_stats`와 같다).
-            opened_count, closed_count = (
-                await db.execute(
-                    select(
-                        func.count().filter(_in_last_year(Store.licensed_on, base_date)),
-                        func.count().filter(closed_filter),
-                    ).where(Store.category_id.in_(requested), *in_area)
-                )
-            ).one()
-            if closed_count >= MIN_EXACT_COUNT:
-                closed_rows = (
-                    await db.execute(
-                        select(*_store_columns(distance))
-                        .where(closed_filter, Store.category_id.in_(requested), *in_area)
-                        .order_by(distance, Store.source, Store.management_no)
-                        .limit(MAX_CLOSED_ITEMS)
-                    )
-                ).all()
     except SQLAlchemyError:
         raise _database_error() from None
 
