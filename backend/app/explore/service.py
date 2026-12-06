@@ -326,37 +326,54 @@ def _store_item(row, status: str) -> StoreItem:
     )
 
 
-async def _load_stores(db: AsyncSession, in_area, distance, requested: list[str], limit: int):
-    """A05가 읽는 값을 가능한 한 적은 왕복으로 읽는다(SCRUM-391, 394).
+def _in_last_year_sql(column, base):
+    """`_in_last_year`와 같은 규칙을 기준일 식(`base`)으로 쓴다. 기준일이 NULL이면 거짓이다.
 
-    기준일은 아주 가벼운 조회라 먼저 읽는다. 이후 업종별 집계, 영업 중 목록, 폐업 목록은 서로
-    독립이라 세션을 나눠 동시에 실행한다. 영업 중 수·개업 수·폐업 수는 같은 범위를 세는 값이라
-    한 번의 스캔으로 함께 센다. 폐업 목록은 폐업이 5건 이상일 때만 쓰지만, 그 판단을 기다리면
-    왕복이 하나 더 들어 먼저 읽어 두고 5건 미만이면 버린다. 한쪽이 실패하면 나머지를 취소하고
-    그 오류를 그대로 올린다.
+    1년 전 같은 날은 `one_year_before`처럼 2월 29일이면 2월 28일로 본다(PostgreSQL도 같다).
     """
-    base_date = await _stores_base_date(db, requested)
+    start = cast(base - literal_column("interval '1 year'"), Date)
+    return (column > start) & (column <= base)
+
+
+async def _load_stores(
+    db: AsyncSession,
+    sides: tuple[AsyncSession, AsyncSession, AsyncSession],
+    in_area,
+    distance,
+    requested: list[str],
+    limit: int,
+):
+    """A05가 읽는 값을 가능한 한 적은 왕복으로 읽는다(SCRUM-391, 394, 401).
+
+    업종별 집계, 영업 중 목록, 폐업 목록, 조회 기준일은 서로 독립이라 세션을 나눠 동시에
+    실행한다. 개업·폐업 집계와 폐업 목록의 조건에 쓰는 기준일은 파이썬으로 먼저 읽지 않고 같은
+    문장 안의 서브쿼리로 구한다. 기준일이 없으면(NULL) 조건이 거짓이라 개업·폐업은 0이고 폐업
+    목록은 비며, 기준일은 따로 읽어 응답에 준다. 영업 중 수·개업 수·폐업 수는 같은 범위를 세는
+    값이라 한 번의 스캔으로 함께 센다. 폐업 목록은 폐업이 5건 이상일 때만 쓰지만, 그 판단을
+    기다리면 왕복이 하나 더 들어 먼저 읽어 두고 5건 미만이면 버린다. 한쪽이 실패하면 나머지를
+    취소하고 그 오류를 그대로 올린다.
+    """
+    counts_db, closed_db, base_db = sides
+    base = _stores_base_date_query(requested).scalar_subquery()
     open_conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
     area_conditions = (Store.category_id.in_(requested), *in_area)
+    closed_filter = (Store.status == "closed") & _in_last_year_sql(Store.closed_on, base)
 
     async def counts(session: AsyncSession):
-        columns = [Store.category_id, func.count().filter(Store.status == "open")]
-        if base_date is not None:
-            # 개업은 인허가일 기준이며 지금 폐업했어도 센다(A07 `radius_stats`와 같다).
-            columns += [
-                func.count().filter(_in_last_year(Store.licensed_on, base_date)),
-                func.count().filter(
-                    (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
-                ),
-            ]
         result = await session.execute(
-            select(*columns).where(*area_conditions).group_by(Store.category_id)
+            select(
+                Store.category_id,
+                func.count().filter(Store.status == "open"),
+                # 개업은 인허가일 기준이며 지금 폐업했어도 센다(A07 `radius_stats`와 같다).
+                func.count().filter(_in_last_year_sql(Store.licensed_on, base)),
+                func.count().filter(closed_filter),
+            )
+            .where(*area_conditions)
+            .group_by(Store.category_id)
         )
         rows = result.all()
         counted = {row[0]: row[1] for row in rows if row[1] > 0}
-        opened = sum(row[2] for row in rows) if base_date is not None else 0
-        closed = sum(row[3] for row in rows) if base_date is not None else 0
-        return counted, opened, closed
+        return counted, sum(row[2] for row in rows), sum(row[3] for row in rows)
 
     async def open_rows(session: AsyncSession):
         result = await session.execute(
@@ -368,9 +385,6 @@ async def _load_stores(db: AsyncSession, in_area, distance, requested: list[str]
         return result.all()
 
     async def closed_rows(session: AsyncSession):
-        if base_date is None:
-            return []
-        closed_filter = (Store.status == "closed") & _in_last_year(Store.closed_on, base_date)
         result = await session.execute(
             select(*_store_columns(distance))
             .where(closed_filter, *area_conditions)
@@ -380,16 +394,57 @@ async def _load_stores(db: AsyncSession, in_area, distance, requested: list[str]
         return result.all()
 
     try:
-        async with _side_session(db) as side1, _side_session(db) as side2:
-            async with asyncio.TaskGroup() as group:
-                counts_task = group.create_task(counts(side1))
-                rows_task = group.create_task(open_rows(db))
-                closed_task = group.create_task(closed_rows(side2))
+        async with asyncio.TaskGroup() as group:
+            counts_task = group.create_task(counts(counts_db))
+            rows_task = group.create_task(open_rows(db))
+            closed_task = group.create_task(closed_rows(closed_db))
+            base_task = group.create_task(_stores_base_date(base_db, requested))
     except BaseExceptionGroup as failed:
         raise failed.exceptions[0] from None
     counted, opened, closed = counts_task.result()
     closed_items = closed_task.result() if closed >= MIN_EXACT_COUNT else []
-    return counted, rows_task.result(), base_date, opened, closed, closed_items
+    return counted, rows_task.result(), base_task.result(), opened, closed, closed_items
+
+
+async def _check_stores_request(
+    db: AsyncSession,
+    categories_db: AsyncSession,
+    dong_db: AsyncSession,
+    lat: float,
+    lng: float,
+    categories: list[str] | None,
+    dong_code: str | None,
+) -> list[str]:
+    """서울 안 판정, 행정동 확인, 업종 확인은 서로 독립이라 세션을 나눠 동시에 실행한다(SCRUM-401).
+
+    오류 우선순위는 그대로다. DB 오류, 서울 밖(400), 없는 행정동(404), 업종 오류(422) 순이라
+    세 결과(오류 포함)를 모두 받은 뒤 이 순서로 판단한다. 확인한 업종 목록을 준다.
+    """
+
+    async def checked(call):
+        try:
+            return await call
+        except SQLAlchemyError:
+            raise _database_error() from None
+
+    async def nothing():
+        return None
+
+    region, dong, requested = await asyncio.gather(
+        find_region(db, lat, lng),
+        checked(_require_active_dong(dong_db, dong_code)) if dong_code is not None else nothing(),
+        checked(requested_categories(categories_db, categories)),
+        return_exceptions=True,
+    )
+    if isinstance(region, BaseException):
+        raise region
+    if region is None:
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+    if isinstance(dong, BaseException):
+        raise dong
+    if isinstance(requested, BaseException):
+        raise requested
+    return requested
 
 
 async def list_stores(
@@ -408,19 +463,26 @@ async def list_stores(
     기준이다. 폐업은 `base_date`를 포함해 거슬러 1년 안에 폐업한 매장이며, 5건 미만이면 값과
     목록을 모두 숨긴다.
     """
-    if await find_region(db, lat, lng) is None:
-        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
-
     try:
-        if dong_code is not None:
-            await _require_active_dong(db, dong_code)
-            in_area, distance = _within_dong(lat, lng, dong_code)
-        else:
-            in_area, distance = _within_radius(lat, lng, radius)
-        requested = await requested_categories(db, categories)
-        counted, rows, base_date, opened_count, closed_count, closed_rows = await _load_stores(
-            db, in_area, distance, requested, limit
-        )
+        async with _side_session(db) as side1, _side_session(db) as side2:
+            async with _side_session(db) as side3:
+                requested = await _check_stores_request(
+                    db, side1, side2, lat, lng, categories, dong_code
+                )
+                if dong_code is not None:
+                    in_area, distance = _within_dong(lat, lng, dong_code)
+                else:
+                    in_area, distance = _within_radius(lat, lng, radius)
+                (
+                    counted,
+                    rows,
+                    base_date,
+                    opened_count,
+                    closed_count,
+                    closed_rows,
+                ) = await _load_stores(
+                    db, (side1, side2, side3), in_area, distance, requested, limit
+                )
     except SQLAlchemyError:
         raise _database_error() from None
 
