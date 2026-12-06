@@ -125,7 +125,7 @@ def test_file_count_over_ten_is_too_many_pages():
 # 동의·설정 (DB를 열기 전에 끝난다)
 
 
-def create(files, consent_version="contract-draft-2026-12-04", consented=True):
+def create(files, consent_version="contract-draft-2026-12-06", consented=True):
     # db·store·analyzer가 None이므로 DB에 닿기 전에 끝나는 검사만 확인한다.
     return asyncio.run(
         service.create_contract(
@@ -150,9 +150,10 @@ def error_of(call) -> tuple[int, str]:
 @pytest.mark.parametrize(
     ("consent_version", "consented"),
     [
-        ("contract-draft-2026-12-04", False),
+        ("contract-draft-2026-12-06", False),
         # 바뀐 안내(법령 검색 전송, 처리 위치)를 보지 않은 이전 버전의 동의는 받지 않는다.
         ("contract-draft-2026-11", True),
+        ("contract-draft-2026-12", True),
         ("old-version", True),
         (None, True),
     ],
@@ -164,11 +165,13 @@ def test_missing_or_unknown_consent_is_422(consent_version, consented):
     )
 
 
-@pytest.mark.parametrize("consent_version", ["contract-draft-2026-12", "contract-draft-2026-12-04"])
+@pytest.mark.parametrize(
+    "consent_version", ["contract-draft-2026-12-04", "contract-draft-2026-12-06"]
+)
 def test_previous_and_current_consent_versions_pass_the_check(consent_version):
     # 배포 중 옛 화면이 보내는 직전 버전도 받는다. 마지막 값이 현재 버전이다.
     service.check_consent(consent_version, True)
-    assert settings.contract_consent_versions[-1] == "contract-draft-2026-12-04"
+    assert settings.contract_consent_versions[-1] == "contract-draft-2026-12-06"
 
 
 @pytest.mark.parametrize(
