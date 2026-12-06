@@ -567,6 +567,7 @@ Settings → Secrets and variables → Actions → **Variables** (비밀이 아�
 | `AML_MODEL_NAME` | 등록할 모델 이름. 비워 두면 배포 때 샘플 모델을 학습해 넣는다 |
 | `SURVIVAL_AML_MODEL_NAME` / `SURVIVAL_AML_MODEL_VERSION` / `SURVIVAL_MODEL_SHA256` / `AZURE_ACTIVATE_JOB` | 생존 모델 배포(5-3). 비워 두면 생존 모델 없이 배포한다 |
 | `AZURE_MIGRATE_JOB` | 마이그레이션 Job 이름 `job-jjcs-migrate`(5-4). 비워 두면 경고만 남기고 마이그레이션을 건너뛴다 |
+| `AZURE_REMINDER_JOB` | 정기 알림 Job 이름 `job-jjcs-reminder`. 배포 때 API와 같은 이미지로 바꾼다. 비워 두면 경고만 남기고 건너뛴다. 등록: `gh variable set AZURE_REMINDER_JOB --body job-jjcs-reminder` |
 
 `AZURE_CLIENT_ID`를 넣기 전까지 `deploy.yml`은 모든 잡을 건너뛴다.
 
