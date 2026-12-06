@@ -4,8 +4,9 @@ A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 �
 import asyncio
 from dataclasses import dataclass
 from datetime import date
+from types import SimpleNamespace
 
-from sqlalchemy import Integer, Numeric, cast, extract, func, or_, select
+from sqlalchemy import Date, Integer, Numeric, cast, extract, func, literal_column, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,10 +205,11 @@ async def requested_categories(db: AsyncSession, requested: list[str] | None) ->
     return unique
 
 
-async def _stores_base_date(db: AsyncSession, categories: list[str]):
+def _stores_base_date_query(categories: list[str]):
     """조회 업종의 매장이 나오는 원천(인허가 종류)의 마지막 성공 기준일 중 가장 이른 날.
 
-    성공한 원천만으로 계산하고, 하나도 성공하지 않았으면 None이다.
+    성공한 원천만으로 계산하고, 하나도 성공하지 않았으면 NULL이다. 값을 읽는 문장과, 다른 문장
+    안에 끼워 넣는 식(`.scalar_subquery()`) 둘 다에 쓴다.
     """
     # 원천 general·rest·bakery는 수집 이력에서 stores_general 등으로 적는다.
     datasets = (
@@ -228,7 +230,12 @@ async def _stores_base_date(db: AsyncSession, categories: list[str]):
         .group_by(IngestRun.dataset)
         .subquery()
     )
-    return (await db.execute(select(func.min(latest.c.base_date)))).scalar_one()
+    return select(func.min(latest.c.base_date))
+
+
+async def _stores_base_date(db: AsyncSession, categories: list[str]):
+    """`_stores_base_date_query`의 값. 하나도 성공하지 않았으면 None이다."""
+    return (await db.execute(_stores_base_date_query(categories))).scalar_one()
 
 
 async def all_licenses_base_date(db: AsyncSession, sources: list[str]) -> date | None:
@@ -488,29 +495,25 @@ async def _radius_stats(
     try:
         in_radius, _ = _within_radius(lat, lng, radius)
         same_category = (Store.category_id.in_(requested), *in_radius)
-        base_date = await _stores_base_date(db, requested)
-
-        open_count = func.count().filter(Store.status == "open")
-        if base_date is None:
-            opened = closed = 0
-            same_count = (await db.execute(select(open_count).where(*same_category))).scalar_one()
-        else:
-            start = one_year_before(base_date)
-            opened_filter = (Store.licensed_on > start) & (Store.licensed_on <= base_date)
-            closed_filter = (
-                (Store.status == "closed")
-                & (Store.closed_on > start)
-                & (Store.closed_on <= base_date)
+        # 기준일을 따로 읽으면 왕복이 하나 늘어, 같은 문장 안에서 구해 조건에 쓴다(SCRUM-395).
+        # 기준일이 없으면(NULL) 조건이 모두 거짓이라 개업·폐업은 0이고 아래에서 숨긴다. 1년 전
+        # 같은 날은 `one_year_before`처럼 2월 29일이면 2월 28일로 본다(PostgreSQL도 같다).
+        base = _stores_base_date_query(requested).scalar_subquery()
+        start = cast(base - literal_column("interval '1 year'"), Date)
+        opened_filter = (Store.licensed_on > start) & (Store.licensed_on <= base)
+        closed_filter = (
+            (Store.status == "closed") & (Store.closed_on > start) & (Store.closed_on <= base)
+        )
+        same_count, opened, closed, base_date = (
+            await db.execute(
+                select(
+                    func.count().filter(Store.status == "open"),
+                    func.count().filter(opened_filter),
+                    func.count().filter(closed_filter),
+                    base.label("base_date"),
+                ).where(*same_category)
             )
-            same_count, opened, closed = (
-                await db.execute(
-                    select(
-                        open_count,
-                        func.count().filter(opened_filter),
-                        func.count().filter(closed_filter),
-                    ).where(*same_category)
-                )
-            ).one()
+        ).one()
     except SQLAlchemyError:
         raise _database_error() from None
 
@@ -666,17 +669,121 @@ def missing_dong_fields(stats: DongStats) -> list[str]:
     return [name for name in NULLABLE_DONG_FIELDS if getattr(stats, name) is None]
 
 
-async def _latest_quarters(db: AsyncSession) -> dict[str, str]:
-    rows = await db.execute(
-        select(IngestRun.dataset, func.max(IngestRun.base_quarter))
+def _json_rows(query):
+    """행들을 JSON 배열 한 값으로 모아 문장 하나로 여러 표를 읽게 한다(없으면 빈 배열)."""
+    return func.coalesce(query, literal_column("'[]'::json"))
+
+
+async def _quarters_and_mappings(db: AsyncSession, dong_code: str):
+    """자료별 마지막 성공 분기와, 이 행정동의 매핑 전체를 한 문장으로 읽는다(SCRUM-395).
+
+    매핑은 분기에 따라 걸러야 하는데 분기는 이 문장에서 알 수 없어, 이 동의 매핑을 모두 읽고
+    분기가 정해진 뒤 파이썬에서 거른다(한 동의 매핑은 몇 줄이다).
+    """
+    grouped = (
+        select(IngestRun.dataset, func.max(IngestRun.base_quarter).label("quarter"))
         .where(
             IngestRun.status == "succeeded",
             IngestRun.base_quarter.is_not(None),
             IngestRun.dataset.in_((STORE_STATS, SALES, POPULATION)),
         )
         .group_by(IngestRun.dataset)
+        .subquery()
     )
-    return {dataset: quarter for dataset, quarter in rows.tuples()}
+    quarters = select(
+        _json_rows(
+            func.json_agg(
+                func.json_build_object("dataset", grouped.c.dataset, "quarter", grouped.c.quarter)
+            )
+        )
+    ).scalar_subquery()
+    mappings = (
+        select(
+            _json_rows(
+                func.json_agg(
+                    func.json_build_object(
+                        "source_code",
+                        RegionCodeMapping.source_code,
+                        "name",
+                        StatRegion.name,
+                        "relation",
+                        RegionCodeMapping.relation,
+                        "valid_from",
+                        RegionCodeMapping.valid_from,
+                        "valid_to",
+                        RegionCodeMapping.valid_to,
+                    )
+                )
+            )
+        )
+        .select_from(RegionCodeMapping)
+        .join(StatRegion, StatRegion.source_code == RegionCodeMapping.source_code)
+        .where(RegionCodeMapping.dong_code == dong_code)
+        .scalar_subquery()
+    )
+    quarters_json, mappings_json = (await db.execute(select(quarters, mappings))).one()
+    return {row["dataset"]: row["quarter"] for row in quarters_json}, mappings_json
+
+
+async def _dong_values(
+    db: AsyncSession,
+    quarter: str,
+    population_quarter: str | None,
+    codes: list[str],
+    categories: list[str],
+):
+    """점포 통계, 추정매출, 유동인구를 한 문장으로 읽는다(SCRUM-395)."""
+    store_stats = select(
+        _json_rows(
+            func.json_agg(
+                func.json_build_object(
+                    "similar_store_count",
+                    RegionStoreStat.similar_store_count,
+                    "franchise_count",
+                    RegionStoreStat.franchise_count,
+                    "opened_count",
+                    RegionStoreStat.opened_count,
+                    "closed_count",
+                    RegionStoreStat.closed_count,
+                    "open_rate",
+                    RegionStoreStat.open_rate,
+                    "close_rate",
+                    RegionStoreStat.close_rate,
+                )
+            )
+        )
+    ).where(
+        RegionStoreStat.quarter == quarter,
+        RegionStoreStat.source_code.in_(codes),
+        RegionStoreStat.category_id.in_(categories),
+    )
+    sales = select(_json_rows(func.json_agg(RegionSale.raw_sales_amount))).where(
+        RegionSale.quarter == quarter,
+        RegionSale.source_code.in_(codes),
+        RegionSale.category_id.in_(categories),
+    )
+    columns = [store_stats.scalar_subquery(), sales.scalar_subquery()]
+    if population_quarter is not None:
+        population = select(
+            _json_rows(
+                func.json_agg(
+                    func.json_build_object(
+                        "total",
+                        RegionPopulation.total,
+                        "by_time",
+                        RegionPopulation.by_time,
+                        "by_age",
+                        RegionPopulation.by_age,
+                    )
+                )
+            )
+        ).where(
+            RegionPopulation.quarter == population_quarter,
+            RegionPopulation.source_code.in_(codes),
+        )
+        columns.append(population.scalar_subquery())
+    row = (await db.execute(select(*columns))).one()
+    return row[0], row[1], (row[2] if population_quarter is not None else [])
 
 
 def _float(value) -> float | None:
@@ -694,64 +801,42 @@ async def dong_stats(
     나뉜 동(split)은 분동 전 통합 값을 그대로 준다.
     """
     try:
-        quarters = choose_quarters(await _latest_quarters(db), population_suspended)
+        latest, all_mappings = await _quarters_and_mappings(db, dong_code)
+        quarters = choose_quarters(latest, population_suspended)
         if quarters is None:
             return None
         quarter = quarters.quarter
-        mappings = (
-            await db.execute(
-                select(RegionCodeMapping.source_code, StatRegion.name, RegionCodeMapping.relation)
-                .join(StatRegion, StatRegion.source_code == RegionCodeMapping.source_code)
-                .where(
-                    RegionCodeMapping.dong_code == dong_code,
-                    RegionCodeMapping.valid_from <= quarter,
-                    (RegionCodeMapping.valid_to.is_(None))
-                    | (RegionCodeMapping.valid_to >= quarter),
-                )
-                .order_by(RegionCodeMapping.source_code)
-            )
-        ).all()
+        mappings = sorted(
+            (
+                SimpleNamespace(**row)
+                for row in all_mappings
+                if row["valid_from"] <= quarter
+                and (row["valid_to"] is None or row["valid_to"] >= quarter)
+            ),
+            key=lambda row: row.source_code,
+        )
         if not mappings:
             return None
         codes = [row.source_code for row in mappings]
 
+        store_rows, sales, population_rows = await _dong_values(
+            db, quarter, quarters.population_quarter, codes, categories
+        )
         store_stats = [
             StoreStatRow(
-                similar_store_count=row.similar_store_count,
-                franchise_count=row.franchise_count,
-                opened_count=row.opened_count,
-                closed_count=row.closed_count,
-                open_rate=_float(row.open_rate),
-                close_rate=_float(row.close_rate),
+                similar_store_count=row["similar_store_count"],
+                franchise_count=row["franchise_count"],
+                opened_count=row["opened_count"],
+                closed_count=row["closed_count"],
+                open_rate=_float(row["open_rate"]),
+                close_rate=_float(row["close_rate"]),
             )
-            for row in await db.scalars(
-                select(RegionStoreStat).where(
-                    RegionStoreStat.quarter == quarter,
-                    RegionStoreStat.source_code.in_(codes),
-                    RegionStoreStat.category_id.in_(categories),
-                )
-            )
+            for row in store_rows
         ]
-        sales = list(
-            await db.scalars(
-                select(RegionSale.raw_sales_amount).where(
-                    RegionSale.quarter == quarter,
-                    RegionSale.source_code.in_(codes),
-                    RegionSale.category_id.in_(categories),
-                )
-            )
-        )
-        population = []
-        if quarters.population_quarter is not None:
-            population = [
-                PopulationRow(total=row.total, by_time=row.by_time, by_age=row.by_age)
-                for row in await db.scalars(
-                    select(RegionPopulation).where(
-                        RegionPopulation.quarter == quarters.population_quarter,
-                        RegionPopulation.source_code.in_(codes),
-                    )
-                )
-            ]
+        population = [
+            PopulationRow(total=row["total"], by_time=row["by_time"], by_age=row["by_age"])
+            for row in population_rows
+        ]
     except SQLAlchemyError:
         raise _database_error() from None
 
@@ -796,6 +881,39 @@ async def _radius_and_dong_stats(
     return radius_task.result(), dong_task.result()
 
 
+async def _region_and_categories(
+    db: AsyncSession, lat: float, lng: float, categories: list[str]
+) -> tuple[FoundRegion, list[str]]:
+    """서울 안 판정과 업종 확인은 서로 독립이라 세션을 나눠 동시에 실행한다(SCRUM-395).
+
+    오류 우선순위는 그대로다. DB 오류가 먼저, 서울 밖(400)이 그다음, 업종 오류(422)가 마지막이다.
+    그래서 둘의 결과(오류 포함)를 모두 받은 뒤 이 순서로 판단한다.
+    """
+    if not categories:
+        # 비어 있으면 요청 업종이 없는 것이다. 업종 전체로 넓히지 않고 422로 막는다.
+        if await find_region(db, lat, lng) is None:
+            raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+        raise AppError(422, "validation_error", "업종을 한 개 이상 보내야 합니다")
+
+    async def checked_categories(session: AsyncSession) -> list[str]:
+        try:
+            return await requested_categories(session, categories)
+        except SQLAlchemyError:
+            raise _database_error() from None
+
+    async with _side_session(db) as side:
+        region, requested = await asyncio.gather(
+            find_region(db, lat, lng), checked_categories(side), return_exceptions=True
+        )
+    if isinstance(region, BaseException):
+        raise region
+    if region is None:
+        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
+    if isinstance(requested, BaseException):
+        raise requested
+    return region, requested
+
+
 async def get_area_summary(
     db: AsyncSession,
     lat: float,
@@ -810,16 +928,7 @@ async def get_area_summary(
 
     로그인 전에는 행정동 값을 계산하지 않는다. 업종이 여러 개면 선택한 업종 전체를 합산한다.
     """
-    region = await find_region(db, lat, lng)
-    if region is None:
-        raise AppError(400, "out_of_service_area", "서비스 지역(서울) 밖입니다")
-    try:
-        # 비어 있으면 요청 업종이 없는 것이다. 업종 전체로 넓히지 않고 422로 막는다.
-        if not categories:
-            raise AppError(422, "validation_error", "업종을 한 개 이상 보내야 합니다")
-        categories = await requested_categories(db, categories)
-    except SQLAlchemyError:
-        raise _database_error() from None
+    region, categories = await _region_and_categories(db, lat, lng, categories)
     area_region = AreaRegion(
         dong_code=region.dong_code, dong_name=region.dong_name, gu_name=region.gu_name
     )
