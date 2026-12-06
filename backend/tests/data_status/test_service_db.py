@@ -147,3 +147,27 @@ def test_reads_latest_run_success_missing_locations_and_model(database_url, monk
     assert (sales.base_quarter, sales.stale, sales.missing_location_count) == ("20262", False, None)
     assert response.model is not None
     assert (response.model.version, response.model.metrics) == ("v1", {"auc": 0.71})
+
+
+def test_side_session_is_autocommit_read_session_that_closes_cleanly(database_url):
+    # SCRUM-391: 나눠 쓰는 읽기 세션은 자동 커밋이라 BEGIN·ROLLBACK 왕복이 없다.
+    from app.db import side_session
+
+    async def main():
+        engine = create_async_engine(database_url)
+        try:
+            factory = create_session_factory(engine)
+            async with factory() as db, side_session(db) as side:
+                connection = await side.connection()
+                assert connection.sync_connection.connection.driver_connection.autocommit is True
+                assert (await side.execute(text("SELECT 1"))).scalar_one() == 1
+                # 메인 세션은 일반 트랜잭션 그대로다.
+                main_connection = await db.connection()
+                assert (
+                    main_connection.sync_connection.connection.driver_connection.autocommit is False
+                )
+            assert not side.in_transaction()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(main())
