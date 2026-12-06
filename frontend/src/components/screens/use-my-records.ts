@@ -4,11 +4,16 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   appendRecordPage,
+  clampPage,
+  needsMoreForPage,
+  pageCount,
+  pageItems,
   failRecordPage,
   initialRecordPage,
   removeRecords,
   startRecordPage,
   type PageResponse,
+  type RecordPage,
 } from "@/lib/record-pages";
 
 type FetchPage<T> = (options: { limit?: number; cursor?: string }, signal?: AbortSignal) => Promise<PageResponse<T>>;
@@ -79,5 +84,34 @@ export function useRecordPages<T extends { id: string }>(
       setPage(initialRecordPage<T>());
       setRequest((previous) => ({ cursor: null, attempt: previous.attempt + 1 }));
     },
+  };
+}
+
+/**
+ * 받아 둔 기록을 쪽 번호로 나눠 보여 준다. 고른 쪽이 아직 다 오지 않았으면 다음 커서를 이어 받는다.
+ * 지워서 쪽 수가 줄면 마지막 쪽을 보여 준다. `records` 는 useRecordPages 의 반환값이다
+ */
+export function useRecordPagination<T>(records: RecordPage<T> & { loadMore: () => void }, perPage?: number) {
+  const [selected, setSelected] = useState(1);
+  const count = pageCount(records.total, perPage);
+  const page = clampPage(selected, count);
+  const pending = needsMoreForPage(records, page, perPage);
+  const { loading, error, loadMore } = records;
+  const loadMoreRef = useRef(loadMore);
+  useEffect(() => {
+    loadMoreRef.current = loadMore;
+  });
+
+  useEffect(() => {
+    if (pending && !loading && !error) loadMoreRef.current();
+  }, [pending, loading, error]);
+
+  return {
+    page,
+    count,
+    items: pageItems(records.items, page, perPage),
+    /** 그 쪽을 채우는 중이면 true. 목록 자리에 자리 표시를 그린다 */
+    loading: loading || (pending && !error),
+    goTo: (next: number) => setSelected(clampPage(next, count)),
   };
 }

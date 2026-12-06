@@ -2,17 +2,23 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { LoadMoreButton, RecordsState } from "@/components/screens/my-report-screen";
+import { RecordPagination, RecordsState } from "@/components/screens/my-report-screen";
 import { ApiError } from "@/lib/api/errors";
 import { findMock } from "@/lib/api/mock";
 import {
   ALL_PAGE_SIZE,
   appendRecordPage,
+  clampPage,
   failRecordPage,
   hasMoreThan,
   initialRecordPage,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
+  needsMoreForPage,
+  pageCount,
+  pageItems,
+  pageWindow,
+  RECORDS_PER_PAGE,
   recordCountLabel,
   startRecordPage,
   type PageResponse,
@@ -163,15 +169,61 @@ describe("기록 목록 상태별 표시", () => {
     expect(html.indexOf("LIST")).toBeLessThan(html.indexOf('role="alert"'));
   });
 
-  it("더 불러오기는 다음 쪽이 있을 때만, 불러오는 동안은 눌리지 않고, 마지막·오류에서는 사라진다", () => {
-    const button = (records: Parameters<typeof LoadMoreButton>[0]["records"]) =>
-      renderToStaticMarkup(createElement(LoadMoreButton, { records, onLoadMore: noop }));
-    expect(button({ nextCursor: "20", loading: false, error: null })).toContain("더 불러오기");
-    const loading = button({ nextCursor: "20", loading: true, error: null });
-    expect(loading).toMatch(/^<button[^>]*disabled=""/);
-    expect(loading).toContain('data-mini-mascot="hop"');
-    expect(loading).toMatch(/<\/svg>불러오는 중…/);
-    expect(button({ nextCursor: null, loading: false, error: null })).toBe("");
-    expect(button({ nextCursor: "20", loading: false, error: "server" })).toBe("");
+  it("쪽 번호는 두 쪽 이상일 때만 그리고, 지금 쪽을 표시하며 처음·끝에서는 이전·다음을 막는다", () => {
+    const nav = (page: number, count: number) =>
+      renderToStaticMarkup(createElement(RecordPagination, { page, count, onChange: noop }));
+    expect(nav(1, 1)).toBe("");
+    const first = nav(1, 3);
+    expect(first).toContain('aria-label="목록 쪽 이동"');
+    expect(first).toMatch(/aria-label="이전 쪽"[^>]*disabled=""|disabled=""[^>]*aria-label="이전 쪽"/);
+    expect(first).toMatch(/aria-current="page"[^>]*>1</);
+    expect(nav(3, 3)).toMatch(/disabled=""[^>]*aria-label="다음 쪽"|aria-label="다음 쪽"[^>]*disabled=""/);
+  });
+});
+
+describe("전체 보기 쪽 번호", () => {
+  const loaded = (count: number, next: string | null, total: number) =>
+    appendRecordPage(
+      initialRecordPage<Item>(),
+      page(
+        Array.from({ length: count }, (_, i) => String(i)),
+        next,
+        total,
+      ),
+    );
+
+  it("한 쪽에 5개씩, 0건·모를 때도 1쪽이다", () => {
+    expect(RECORDS_PER_PAGE).toBe(5);
+    expect(pageCount(null)).toBe(1);
+    expect(pageCount(0)).toBe(1);
+    expect(pageCount(5)).toBe(1);
+    expect(pageCount(6)).toBe(2);
+    expect(pageCount(23)).toBe(5);
+  });
+
+  it("고른 쪽을 쪽 수 안으로 맞춘다(지워서 쪽이 줄면 마지막 쪽)", () => {
+    expect(clampPage(0, 3)).toBe(1);
+    expect(clampPage(4, 3)).toBe(3);
+    expect(clampPage(2, 3)).toBe(2);
+  });
+
+  it("그 쪽의 항목만 잘라 보여 준다", () => {
+    const state = loaded(12, null, 12);
+    expect(pageItems(state.items, 1).map((i) => i.id)).toEqual(["0", "1", "2", "3", "4"]);
+    expect(pageItems(state.items, 3).map((i) => i.id)).toEqual(["10", "11"]);
+  });
+
+  it("받아 둔 것으로 그 쪽을 못 채우고 다음 커서가 있을 때만 더 받는다", () => {
+    const state = loaded(20, "20", 43);
+    expect(needsMoreForPage(state, 4)).toBe(false);
+    expect(needsMoreForPage(state, 5)).toBe(true);
+    expect(needsMoreForPage(loaded(20, null, 20), 5)).toBe(false);
+  });
+
+  it("쪽 번호는 지금 쪽 둘레로 최대 5개, 처음·끝에 닿으면 반대쪽으로 채운다", () => {
+    expect(pageWindow(1, 3)).toEqual([1, 2, 3]);
+    expect(pageWindow(1, 9)).toEqual([1, 2, 3, 4, 5]);
+    expect(pageWindow(5, 9)).toEqual([3, 4, 5, 6, 7]);
+    expect(pageWindow(9, 9)).toEqual([5, 6, 7, 8, 9]);
   });
 });
