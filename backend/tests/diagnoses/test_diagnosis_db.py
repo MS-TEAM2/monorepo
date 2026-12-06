@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from pyproj import Transformer
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
 
 from ai_core.ingest.coords import SOURCE_CRS, locate
@@ -492,3 +492,30 @@ def test_no_location_history_until_every_license_source_succeeds(database_url, l
 
     assert query.location_history is None
     assert created.data_basis.stores is None
+
+
+def test_list_total_is_correct_past_the_last_page_and_costs_one_statement(database_url):
+    # SCRUM-396: 전체 개수를 목록과 같은 문장으로 읽는다. 마지막 쪽을 지난 빈 쪽도 개수가 맞다.
+    ids = [create(database_url).id for _ in range(3)]
+    execute(database_url, "UPDATE diagnoses SET created_at = '2026-11-30T00:00:00Z'")
+    cursor = service.encode_cursor(datetime(2026, 11, 29, tzinfo=UTC), min(ids))
+
+    past_end = listing(database_url, cursor=cursor)
+
+    assert (past_end.items, past_end.next_cursor, past_end.total) == ([], None, 3)
+
+    statements = []
+
+    async def count_statements(db):
+        sync_engine = db.bind.sync_engine
+        listener = lambda *args: statements.append(args[2])  # noqa: E731
+        event.listen(sync_engine, "before_cursor_execute", listener)
+        try:
+            return await service.list_diagnoses(db, OWNER, 20, None)
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", listener)
+
+    page = run(database_url, count_statements)
+
+    assert page.total == 3
+    assert len(statements) == 1
