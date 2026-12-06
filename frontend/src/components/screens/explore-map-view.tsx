@@ -1142,14 +1142,10 @@ export function ExploreMapView({
       {layers.stores && mapData.loading && (
         // 매장을 받는 동안 지도를 흐리게 덮고 마스코트와 움직이는 점을 보여 준다. 다 받으면 걷혀 매장이 뜬다.
         // 캐시된 조건은 loading 이 false 라 이 표시가 뜨지 않는다. 그래서 기다리지 않고 핀이 바뀌는 즉시 보여 준다(SCRUM-374).
-        // 조건 패널(z-30, entry-modal)보다 아래·지도 버튼(z-20)보다 위에 두어 패널은 흐려지지 않는다.
-        // 넓은 화면에서 사이드 패널이 펼쳐져 있으면 마스코트를 패널 오른쪽 지도 한가운데에 둔다(접으면 패널이 inert 가 된다)
-        <div
-          className={cn(
-            "absolute inset-0 z-[25] flex items-center justify-center bg-white/20 backdrop-blur-sm",
-            "side:group-has-[[data-coach=explore-panel]:not([inert])]/explore:pl-[clamp(340px,28%,400px)]",
-          )}
-        >
+        // 화면 전체(조건 패널·하단 시트 포함)를 70% 흰 막으로 덮고, 마스코트는 그 위 정가운데에 둔다.
+        // 패널이 흰색이라 20%로는 덮인 줄 모르고 마스코트 글자가 패널 글자와 섞여서 70%로 짙게 덮는다.
+        // 패널보다 앞(z-40)이라 시트에 가려지지 않는다. 받는 동안에는 지도와 패널을 누를 수 없다
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/70 backdrop-blur-sm">
           <MascotLoader instant motion="walk" message="매장을 불러오는 중이에요…" />
         </div>
       )}

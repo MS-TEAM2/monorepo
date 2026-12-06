@@ -50,6 +50,40 @@ export function remainingEntries(
   return group ? group.items.filter(({ entry }) => !done[entry.id]).map(({ entry }) => entry) : [];
 }
 
+/**
+ * 다시 들어왔을 때 이어서 할 자리: 남은 항목이 있는 가장 앞 시기와 그 시기의 첫 빈 칸.
+ * 체크는 순서대로 하지 않으므로 "마지막으로 체크한 칸 다음"이 아니라 "가장 앞의 빈 칸"을 고른다. 다 끝냈으면 null
+ */
+export function resumeTarget(
+  groups: readonly ChecklistGroup[],
+  done: Readonly<Record<string, boolean>>,
+): { groupIndex: number; entryId: string } | null {
+  for (const [groupIndex, group] of groups.entries()) {
+    const first = remainingEntries(group, done)[0];
+    if (first) return { groupIndex, entryId: first.id };
+  }
+  return null;
+}
+
+/**
+ * 지금 시기 말고 아직 남은 항목이 있는 시기. 뒤쪽 시기를 먼저 보고, 뒤에 없으면 앞쪽에서 가장 앞 시기를 고른다.
+ * 예: 2단계를 다 채웠는데 1단계에 2개가 남고 3단계는 끝났으면 1단계(남은 2개). 모두 끝났으면 null
+ */
+export function nextOpenGroup(
+  groups: readonly ChecklistGroup[],
+  done: Readonly<Record<string, boolean>>,
+  current: number,
+): { index: number; phase: ChecklistPhase; remaining: number } | null {
+  const order = [...groups.keys()]
+    .filter((index) => index > current)
+    .concat([...groups.keys()].filter((index) => index < current));
+  for (const index of order) {
+    const remaining = remainingEntries(groups[index], done).length;
+    if (remaining > 0) return { index, phase: groups[index].phase, remaining };
+  }
+  return null;
+}
+
 export const PHASE_NUDGE_KEY = "jcs.checklist.phase-nudge.v1";
 
 export type NudgeStorage = Pick<Storage, "getItem" | "setItem">;

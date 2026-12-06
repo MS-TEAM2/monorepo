@@ -10,7 +10,6 @@ import { useContractRecords } from "@/components/screens/use-contract-records";
 import { MascotSpinner } from "@/components/mascot";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listContracts, type ContractListItem } from "@/lib/api/contracts";
-import { isMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import {
   CONTRACT_STATUS_LABELS,
@@ -18,8 +17,9 @@ import {
   findProcessingContract,
   type ContractListState,
 } from "@/lib/contract-records";
-import { daysLeft, formatRecordTime } from "@/lib/my-report-view";
+import { CONTRACT_RECORDS_PATH, daysLeft, formatRecordTime } from "@/lib/my-report-view";
 import { contractReviewHref } from "@/lib/routes";
+import { isSampleRecord } from "@/lib/sample-records";
 import { cn } from "@/lib/utils";
 
 const STATUS_TONES: Record<ContractListItem["status"], string> = {
@@ -29,11 +29,15 @@ const STATUS_TONES: Record<ContractListItem["status"], string> = {
   failed: "bg-destructive-soft text-destructive-700",
 };
 
-/** S06 진단 없이 들어왔을 때 올리기 위에 두는 내 계약서 검토 기록 (A32) */
+/**
+ * S06 진단 없이 들어왔을 때 올리기 아래에 두는 내 계약서 검토 기록 (A32).
+ * 최신 3개만 보여 주고, 더 있으면 제목 줄 오른쪽 `전체 보기`로 계약서 검토 전체(/contract/records)에 간다.
+ * 마이페이지의 기록 카드와 같은 모양이다
+ */
 export function ContractRecordList() {
   const records = useContractRecords();
   const [now] = useState(() => new Date());
-  return <ContractRecordListView {...records} now={now} sample={isMockMode()} />;
+  return <ContractRecordListView {...records} now={now} />;
 }
 
 export function ContractRecordListView({
@@ -42,22 +46,27 @@ export function ContractRecordListView({
   loading,
   failure,
   now,
-  sample,
-  loadMore,
   retry,
 }: ContractListState & {
   now: Date;
-  sample: boolean;
-  loadMore: () => void;
   retry: () => void;
 }) {
   return (
     <section aria-labelledby="contract-records" className="space-y-3 rounded-3xl border bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
         <h2 id="contract-records" className="text-base font-extrabold text-foreground">
           내 계약서 검토 기록
         </h2>
-        {sample && <SampleDataBadge />}
+        {/* 다음 쪽이 있으면(3개보다 많으면) 아래 `더 보기` 대신 전체 목록 페이지로 보낸다 */}
+        {nextCursor !== null && (
+          <Link
+            href={CONTRACT_RECORDS_PATH}
+            className="-mr-2 ml-auto inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-xl px-2 text-sm font-bold text-ink-600 hover:text-primary"
+          >
+            전체 보기
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Link>
+        )}
       </div>
       <p className="text-xs text-ink-500">최근순이에요. 올린 날부터 30일 동안 보관해요.</p>
 
@@ -82,7 +91,6 @@ export function ContractRecordListView({
           <ContractAction onClick={retry}>다시 불러오기</ContractAction>
         </ContractNotice>
       )}
-      {!loading && !failure && nextCursor !== null && <ContractAction onClick={loadMore}>더 보기</ContractAction>}
     </section>
   );
 }
@@ -132,6 +140,8 @@ function ContractRecordLink({ item, now }: { item: ContractListItem; now: Date }
             {CONTRACT_STATUS_LABELS[item.status]}
           </span>
           <span className="font-bold text-foreground">임대차 계약서{category && ` · ${category}`}</span>
+          {/* 예시 데이터 표시는 목록 제목이 아니라 예시 기록 옆에만 붙인다(마이페이지와 같다, SCRUM-353) */}
+          {isSampleRecord("contract", item.id) && <SampleDataBadge />}
         </span>
         <span className="block text-sm break-words text-ink-600">
           {diagnosis ? diagnosis.address : "진단 연결 없음"}

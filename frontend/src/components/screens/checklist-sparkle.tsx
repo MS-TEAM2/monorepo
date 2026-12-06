@@ -111,13 +111,18 @@ export function SparkleLayer({ bursts }: { bursts: readonly SparkleBurst[] }) {
   );
 }
 
-/** 별이 닿을 때 링이 "통" 하고 커졌다 돌아오고 빛이 번진다. pulse 가 바뀔 때마다 한 번 */
+/**
+ * 별이 닿을 때 링이 "통" 하고 커졌다 돌아오고 빛이 번진다. pulse 가 바뀔 때마다 한 번.
+ * finale 이 바뀌면(모두 끝낸 순간) 링이 크게 튀어 오르고 초록 고리가 세 겹으로 퍼진다
+ */
 export function RingPop({
   pulse,
+  finale = 0,
   target,
   children,
 }: {
   pulse: number;
+  finale?: number;
   /** 별이 날아갈 곳 이름(data-sparkle-target) */
   target: "ring";
   children: ReactNode;
@@ -127,6 +132,10 @@ export function RingPop({
     if (pulse === 0 || !scope.current) return;
     void animate(scope.current, { scale: [1, 1.14, 1] }, { duration: 0.42, ease: "easeOut" });
   }, [pulse, animate, scope]);
+  useEffect(() => {
+    if (finale === 0 || !scope.current) return;
+    void animate(scope.current, { scale: [1, 1.32, 0.94, 1.06, 1] }, { duration: 0.9, ease: "easeOut" });
+  }, [finale, animate, scope]);
   return (
     <span ref={scope} data-sparkle-target={target} className="relative flex shrink-0 items-center justify-center">
       {pulse > 0 && (
@@ -139,6 +148,17 @@ export function RingPop({
           transition={{ duration: 0.6, ease: "easeOut" }}
         />
       )}
+      {finale > 0 &&
+        [0, 0.18, 0.36].map((delay) => (
+          <motion.span
+            key={`${finale}-${delay}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full border-[3px] border-success-500"
+            initial={{ scale: 1, opacity: 0.85 }}
+            animate={{ scale: 2.2, opacity: 0 }}
+            transition={{ duration: 1.1, delay, ease: "easeOut" }}
+          />
+        ))}
       {children}
     </span>
   );

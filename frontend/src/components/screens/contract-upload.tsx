@@ -438,7 +438,11 @@ export function ContractUpload({
         </div>
       )}
 
-      <StickyActions surface="page">
+      {/*
+        화면 묶음 간격(space-y-5, 20px)에 버튼 줄의 흐림 여백(pt-5, 20px)이 더해져 위 내용과 40px 나 떨어져 보였다.
+        위 간격만큼 끌어올려 보이는 간격을 흐림 여백 20px 로 맞춘다. 화면 아래에 붙어 있을 때는 차이가 없다
+      */}
+      <StickyActions surface="page" className="-mt-5">
         {analyzing ? (
           <div className="space-y-2">
             {/* 분석이 끝나기 전에는 누를 수 없다. 끝나면 조건 확인(스텝2)으로 간다 */}

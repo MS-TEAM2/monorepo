@@ -67,7 +67,8 @@ export function MyProfileCard({
         ) : (
           <Skeleton className="h-4 w-40 rounded-md" />
         )}
-        <p className="flex gap-1.5 pt-1 text-xs">
+        {/* 건수 스켈레톤(Skeleton 은 div)이 들어가므로 p 가 아니라 div 로 둔다. p 안의 div 는 HTML 오류다 */}
+        <div className="flex gap-1.5 pt-1 text-xs">
           <a href="#my-diagnoses" className="rounded-full bg-secondary px-2.5 py-1 font-bold text-ink-600">
             진단{" "}
             <span className="text-primary tabular-nums">{diagnosisCount ?? <CountSkeleton label="진단 개수" />}</span>
@@ -76,7 +77,7 @@ export function MyProfileCard({
             계약서{" "}
             <span className="text-primary tabular-nums">{contractCount ?? <CountSkeleton label="계약서 개수" />}</span>
           </a>
-        </p>
+        </div>
       </div>
     </section>
   );

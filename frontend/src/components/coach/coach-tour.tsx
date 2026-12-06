@@ -450,8 +450,24 @@ export function CoachTour({ steps, startIndex = 0, onStepChange, onFinish, onSki
                 ref={nextRef}
                 type="button"
                 onClick={next}
-                className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-5 font-extrabold text-primary-foreground transition-[background-color,scale] hover:bg-primary-hover active:scale-[0.97]"
+                className={cn(
+                  "relative inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-5 font-extrabold text-primary-foreground transition-[background-color,scale] hover:bg-primary-hover active:scale-[0.97]",
+                  !reduce && "animate-[coach-pulse_1.9s_ease-out_infinite]",
+                )}
               >
+                {/* 직접 누를 버튼과 같은 파동을 다음 버튼에도 둔다. 어느 단계든 누를 곳이 한눈에 보이게 한다 */}
+                {!reduce && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-primary animate-[coach-ripple_1.7s_ease-out_infinite]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[inherit] border-2 border-primary animate-[coach-ripple_1.7s_ease-out_0.85s_infinite]"
+                    />
+                  </>
+                )}
                 {step.cta ?? (last ? "시작하기" : "다음")}
                 {!last && !step.cta && <ChevronRight className="size-5" aria-hidden="true" />}
               </button>

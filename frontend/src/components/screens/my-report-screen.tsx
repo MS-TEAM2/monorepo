@@ -612,16 +612,29 @@ function QuickAction({
   );
 }
 
-/** 마이페이지의 창업 진단·계약서 검토 전체 목록 (SCRUM-248). 헤더는 그대로 두고 위에 마이페이지로 돌아가는 링크를 둔다 */
-export function MyReportAllScreen({ kind }: { kind: "diagnoses" | "contracts" }) {
-  return kind === "diagnoses" ? <AllDiagnoses /> : <AllContracts />;
+/** 전체 목록 위쪽의 돌아가기 */
+type AllRecordsBack = { href: string; label: string };
+const BACK_TO_MY: AllRecordsBack = { href: MY_REPORT_PATHS.home, label: "마이페이지" };
+
+/**
+ * 마이페이지의 창업 진단·계약서 검토 전체 목록 (SCRUM-248). 헤더는 그대로 두고 위에 돌아가는 링크를 둔다.
+ * 계약서 탭의 전체 보기(/contract/records)도 같은 화면을 쓰고, 돌아가기만 계약서 검토로 바꾼다
+ */
+export function MyReportAllScreen({
+  kind,
+  back = BACK_TO_MY,
+}: {
+  kind: "diagnoses" | "contracts";
+  back?: AllRecordsBack;
+}) {
+  return kind === "diagnoses" ? <AllDiagnoses back={back} /> : <AllContracts back={back} />;
 }
 
 /**
  * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 `더 불러오기` 로 끝까지 본다.
  * `선택`으로 여러 개를 골라 한 번에 지운다(A39, SCRUM-344). 지워도 받아 둔 쪽과 `더 불러오기`는 이어진다
  */
-function AllDiagnoses() {
+function AllDiagnoses({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
   const records = useRecordPages(listDiagnoses, ALL_PAGE_SIZE, peekDiagnoses);
   // 지운 진단을 화면 상태가 들고 있으면 비운다. 남기면 다시 진단·계약서 올리기가 지운 진단을 가리킨다
@@ -633,6 +646,7 @@ function AllDiagnoses() {
   });
   return (
     <AllRecordsShell
+      back={back}
       icon={<Calculator className="size-5" aria-hidden="true" />}
       title="창업 진단 전체"
       count={recordCountLabel(records)}
@@ -659,12 +673,13 @@ function AllDiagnoses() {
 }
 
 /** 계약서 검토 전체 (A32). 선택 삭제는 A40 이다 */
-function AllContracts() {
+function AllContracts({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newContract, openContractItem } = useRecordActions();
   const records = useRecordPages(listContracts, ALL_PAGE_SIZE, peekContracts);
   const bulk = useBulkDelete({ noun: "계약서", bulkDelete: bulkDeleteContracts, remove: records.remove });
   return (
     <AllRecordsShell
+      back={back}
       icon={<FileText className="size-5" aria-hidden="true" />}
       title="계약서 검토 전체"
       count={recordCountLabel(records)}
@@ -693,12 +708,14 @@ function AllContracts() {
 }
 
 function AllRecordsShell({
+  back,
   icon,
   title,
   count,
   action,
   children,
 }: {
+  back: AllRecordsBack;
   icon: ReactNode;
   title: string;
   count: string | null;
@@ -709,11 +726,11 @@ function AllRecordsShell({
     <PageShell appFooter>
       <div className="mx-auto w-full max-w-xl space-y-4">
         <Link
-          href={MY_REPORT_PATHS.home}
+          href={back.href}
           className="-ml-2 inline-flex min-h-11 items-center gap-0.5 rounded-xl px-2 text-sm font-bold text-ink-600 hover:text-primary"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
-          마이페이지
+          {back.label}
         </Link>
         <ReportSection id="my-all" icon={icon} title={title} count={count} action={action}>
           {children}

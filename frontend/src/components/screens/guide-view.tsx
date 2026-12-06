@@ -63,10 +63,12 @@ import { blockDuringDemo, isDemoRunning } from "@/lib/coach-demo";
 import { checklistSync } from "@/lib/checklist/account";
 import {
   markNudgeSeen,
+  nextOpenGroup,
   nudgeTitle,
   phaseCounts,
   phaseMilestone,
   remainingEntries,
+  resumeTarget,
   shouldNudgeOnLeave,
   type NudgeStorage,
   type PhaseMilestone,
@@ -114,12 +116,41 @@ const categoryNameOf = (id: CategoryId | null) => CATEGORIES.find((c) => c.id ==
 
 /** 모두 끝낸 체크로 마지막 도장이 찍힌 뒤 큰 축하를 띄우기까지(ms). 도장을 먼저 보여 준다 */
 const CELEBRATE_AFTER_STAMP_MS = 1000;
+/** 모두 끝낸 순간: 도장을 본 뒤 맨 위 진행 링으로 올라가기까지(ms) */
+const FINALE_AFTER_STAMP_MS = 900;
+/** 맨 위로 부드럽게 올라가는 시간(ms). 올라간 뒤 링을 100%로 채운다 */
+const FINALE_SCROLL_MS = 650;
+/** 링이 다 차고 초록 고리가 퍼진 뒤 큰 축하를 띄우기까지(ms). 링 채우기(0.7초)와 고리(약 1.4초)를 보여 준다 */
+const FINALE_TO_CELEBRATE_MS = 1400;
 /** 시기 응원 문구를 보여 주는 시간(ms) */
 const HINT_MS = 2800;
 /** 시기를 넘어갈 때의 안내 창에 보여 줄 남은 항목 수. 더 있으면 "외 n개" */
 const NUDGE_LIST_MAX = 4;
 /** 안내 창이 닫히는 시간(ms, 시트 닫힘 애니메이션 200ms + 여유). 이 뒤에 스크롤·포커스를 옮긴다 */
 const SHEET_CLOSE_MS = 260;
+/** 짚어 준 항목의 테두리를 밝혀 두는 시간(ms) */
+const HIGHLIGHT_MS = 1800;
+/** 다시 들어와 이어서 할 칸으로 내려가기까지(ms). 화면이 그려지고 첫 화면 전환이 끝난 뒤 움직인다 */
+const RESUME_DELAY_MS = 350;
+/** 도장이 찍힌 뒤 아래 버튼이 "다음 시기로 갈까요?"로 바뀌기까지(ms). 도장을 먼저 보여 준다 */
+const OFFER_AFTER_STAMP_MS = 700;
+
+/** 진행 링 옆 안내 줄의 응원. 시기 응원(하나 남음·다 채움)과, 다시 들어왔을 때의 이어하기 안내 */
+type ChecklistHint = PhaseMilestone | { kind: "resume"; phase: ChecklistPhase };
+
+/**
+ * 기록으로 다시 들어왔을 때 이어서 할 자리(lib/checklist/phase-nudge 의 resumeTarget).
+ * 체크한 항목이 없거나 다 끝냈거나 둘러보기 중이면 null 이라 지금처럼 첫 시기 맨 위에서 시작한다
+ */
+function initialResume(record: ChecklistRecord | null) {
+  if (!record || record.done.length === 0 || isDemoRunning()) return null;
+  const reportType = reportTypeFor(record.category) ?? record.reportType;
+  if (!reportType) return null;
+  const effective = effectiveConditions(record.category, conditionsFromKeys(record.conditions));
+  const groups = buildChecklistGroups(CHECKLIST.entries, reportType, effective);
+  const target = resumeTarget(groups, Object.fromEntries(record.done.map((id) => [id, true])));
+  return target ? { ...target, phase: groups[target.groupIndex].phase } : null;
+}
 
 /** 이 기기 저장소. 못 쓰는 환경(사생활 보호 모드 등)이면 null */
 function deviceStorage(): NudgeStorage | null {
@@ -151,7 +182,9 @@ export function GuideView({
   // 기록이 있으면 체크리스트부터. 업종을 넘겨받았고 그 업종으로 신고 종류가 정해지면 업종 고르기를 건너뛰고 조건부터 고른다.
   // 카페·패스트푸드처럼 신고 종류를 골라야 하면 업종 단계에서 그 업종을 미리 고른 채로 시작한다
   const [step, setStep] = useState(record ? LAST_STEP : initialCategory && reportTypeFor(initialCategory) ? 1 : 0);
-  const [groupIndex, setGroupIndex] = useState(0);
+  // 다시 들어오면 할 차례인 시기·칸에서 이어 간다(처음 그릴 때 한 번만 정한다)
+  const [resume] = useState(() => initialResume(record));
+  const [groupIndex, setGroupIndex] = useState(resume?.groupIndex ?? 0);
   const [category, setCategory] = useState<CategoryId>(record?.category ?? initialCategory ?? "korean");
   const [chosenReportType, setChosenReportType] = useState<ReportType | null>(record?.reportType ?? null);
   const [conditions, setConditions] = useState<ChecklistConditions>(() => conditionsFromKeys(record?.conditions));
@@ -167,20 +200,28 @@ export function GuideView({
   const [bursts, setBursts] = useState<SparkleBurst[]>([]);
   const burstSeq = useRef(0);
   const [ringPulse, setRingPulse] = useState(0);
+  // 모두 끝낸 순간의 피날레. 맨 위로 올라갈 때까지 링·숫자를 직전 값에 붙잡아 두었다가(ringHold),
+  // 링이 보이면 100%로 채우며 크게 튀게 한다(ringFinale)
+  const [ringHold, setRingHold] = useState<{ count: number; pct: number } | null>(null);
+  const [ringFinale, setRingFinale] = useState(0);
   // 방금 다 채워 도장을 "쾅" 찍을 시기. 이미 끝낸 시기를 다시 볼 때는 찍힌 채로만 보인다
   const [stampPhase, setStampPhase] = useState<ChecklistPhase | null>(null);
   const [listScope, animateList] = useAnimate<HTMLDivElement>();
   // 시기 응원(하나 남음·다 채움), 방금 다 채운 시기(막대 빛), 다음 시기 버튼 두근거림
-  const [hint, setHint] = useState<PhaseMilestone | null>(null);
+  const [hint, setHint] = useState<ChecklistHint | null>(resume && { kind: "resume", phase: resume.phase });
   const [shinePhase, setShinePhase] = useState<ChecklistPhase | null>(null);
   const [nextPulse, setNextPulse] = useState(0);
   const [nextButton, animateNextButton] = useAnimate<HTMLButtonElement>();
+  // 시기를 다 채워 도장이 찍힌 뒤 아래 버튼이 "다음으로 갈까요?"를 묻는 중인지. 누르거나 다른 체크를 하면 끝난다
+  const [offering, setOffering] = useState(false);
   // 시기를 다 채우지 않고 넘어갈 때의 안내 창과, "남은 항목 보기"로 짚어 줄 항목
   const [nudge, setNudge] = useState<PhaseNudge | null>(null);
-  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(resume?.entryId ?? null);
   // 시기를 옮긴 뒤 화면을 어디로 보낼지. id 가 있으면 그 항목(첫 미완료)으로, null 이면 맨 위로.
   // 새 시기 목록이 그려진 뒤에 움직여야 해서 요청만 남기고 아래 효과에서 처리한다
-  const [focusRequest, setFocusRequest] = useState<{ id: string | null; delay: number; seq: number } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ id: string | null; delay: number; seq: number } | null>(
+    resume && { id: resume.entryId, delay: RESUME_DELAY_MS, seq: 0 },
+  );
   const reduceMotion = useReducedMotion();
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const later = useCallback((run: () => void, ms: number) => {
@@ -216,6 +257,17 @@ export function GuideView({
   const safeGroupIndex = Math.min(groupIndex, Math.max(0, groups.length - 1));
   const group = groups[safeGroupIndex];
   const isLastGroup = safeGroupIndex >= groups.length - 1;
+  // 아래 버튼이 갈 곳. 뒤쪽 시기를 먼저, 뒤에 없으면 앞쪽에서 남은 시기(lib/checklist/phase-nudge 의 nextOpenGroup)
+  // 도장 뒤 묻는 중이면 남은 시기, 평소에는 바로 다음 시기, 마지막 시기면 앞쪽에 남은 시기. 갈 곳이 없으면 버튼이 없다
+  const openGroup = nextOpenGroup(groups, done, safeGroupIndex);
+  const nextTarget =
+    offering && openGroup
+      ? openGroup
+      : !isLastGroup && groups[safeGroupIndex + 1]
+        ? { index: safeGroupIndex + 1, phase: groups[safeGroupIndex + 1].phase, remaining: 0 }
+        : openGroup && openGroup.index < safeGroupIndex
+          ? openGroup
+          : null;
   // 지금 보는 시기를 다 채웠으면(링이 채워진 뒤 기준) 도장을 보여 준다
   const groupStamped = !!group && group.items.length > 0 && group.items.every(({ entry }) => shown[entry.id]);
   const canGoNext = step !== 0 || reportType !== null;
@@ -254,6 +306,16 @@ export function GuideView({
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
   }, []);
+
+  // 다시 들어와 이어서 할 칸을 짚었으면 강조와 안내 줄을 잠시 뒤 거둔다
+  useEffect(() => {
+    if (!resume) return;
+    later(
+      () => setHighlightId((current) => (current === resume.entryId ? null : current)),
+      RESUME_DELAY_MS + HIGHLIGHT_MS,
+    );
+    later(() => setHint((current) => (current?.kind === "resume" ? null : current)), RESUME_DELAY_MS + HINT_MS);
+  }, [resume, later]);
 
   // 시기를 옮긴 뒤: 미완료 항목이 있으면 그 첫 항목으로 내려가 체크 칸에 포커스, 없으면 맨 위로.
   // 안내 창을 닫으며 옮길 때는 창이 닫히고 스크롤 잠금이 풀린 뒤에 움직인다(delay)
@@ -335,13 +397,20 @@ export function GuideView({
     setShinePhase(milestone.phase);
     stampPhaseNow(milestone.phase);
     later(() => setShinePhase((current) => (current === milestone.phase ? null : current)), 1600);
-    if (leadsToNext) setNextPulse((count) => count + 1);
+    if (!leadsToNext) return;
+    // 도장을 먼저 보여 준 뒤 아래 버튼이 다음으로 갈지 묻고 두근거린다. 자동으로 넘기지는 않는다
+    later(() => {
+      setOffering(true);
+      setNextPulse((count) => count + 1);
+    }, OFFER_AFTER_STAMP_MS);
   };
   const toggleDone = (id: string, checked: boolean, origin: Point | null = null) => {
     const nextDone = checked ? [...doneIds.filter((d) => d !== id), id] : doneIds.filter((d) => d !== id);
     const nextMap = Object.fromEntries(nextDone.map((d) => [d, true]));
     const milestone = checked ? phaseMilestone(phaseCounts(groups, done), phaseCounts(groups, nextMap)) : null;
-    const leadsToNext = milestone?.phase === group?.phase && !isLastGroup;
+    // 지금 시기를 다 채웠고 아직 남은 시기가 있으면(앞쪽이어도) 다음으로 안내한다
+    const leadsToNext = milestone?.phase === group?.phase && nextOpenGroup(groups, nextMap, safeGroupIndex) !== null;
+    setOffering(false);
     // 이번 체크로 처음 모두 끝냈으면 축하한다. 한 번 보여 주면 기록에 남겨 다시 띄우지 않는다
     const finished = checked && allItems.length > 0 && allItems.every(({ entry }) => nextDone.includes(entry.id));
     const firstFinish = finished && !celebrated;
@@ -352,19 +421,49 @@ export function GuideView({
       updateDone(nextDone);
     }
     // 별이 링에 닿는 순간 링·숫자·막대를 채운다. 모두 끝냈으면 큰 축하가 시기 응원을 대신한다
+    // 모두 끝냈으면 링·숫자만 맨 위로 올라갈 때까지 직전 값에 붙잡아 둔다(막대·도장은 바로 채운다)
+    const held = { count: shownCount, pct: shownPct };
     const arrive = () => {
+      if (firstFinish && !reduceMotion) setRingHold(held);
       setShownIds(latestDone.current);
       if (!checked) return;
       setRingPulse((count) => count + 1);
       haptic("light");
       if (firstFinish) {
-        // 마지막 시기 도장을 먼저 찍고 큰 축하를 띄운다
-        if (milestone?.kind === "complete") stampPhaseNow(milestone.phase);
-        later(() => setCelebrating(true), milestone?.kind === "complete" ? CELEBRATE_AFTER_STAMP_MS : 0);
+        // 마지막 시기 도장을 먼저 찍고, 맨 위로 올라가 링이 100%로 차는 것을 보여 준 뒤 큰 축하를 띄운다
+        const stamped = milestone?.kind === "complete";
+        if (stamped) stampPhaseNow(milestone.phase);
+        if (reduceMotion) {
+          window.scrollTo({ top: 0 });
+          later(() => setCelebrating(true), stamped ? CELEBRATE_AFTER_STAMP_MS : 0);
+        } else {
+          finale(stamped ? FINALE_AFTER_STAMP_MS : 0);
+        }
       } else if (milestone && !finished) cheerPhase(milestone, leadsToNext);
     };
     if (checked && launchSparkle(origin)) later(arrive, SPARKLE_ARRIVE_MS);
     else arrive();
+  };
+  /**
+   * 모두 끝낸 순간의 피날레. 도장을 본 뒤(delay) 진행 링이 화면에 없으면 맨 위로 올라가고,
+   * 링을 100%로 채우며 크게 튀게 한 다음 큰 축하를 띄운다
+   */
+  const finale = (delay: number) => {
+    later(() => {
+      const ring = document.querySelector('[data-sparkle-target="ring"]')?.getBoundingClientRect();
+      // 위쪽 고정 헤더에 가리지 않고 화면 안에 보이면 올라가지 않는다
+      const ringVisible = !!ring && ring.top > 80 && ring.bottom < window.innerHeight;
+      if (!ringVisible) window.scrollTo({ top: 0, behavior: "smooth" });
+      later(
+        () => {
+          setRingHold(null);
+          setRingFinale((count) => count + 1);
+          haptic("medium");
+          later(() => setCelebrating(true), FINALE_TO_CELEBRATE_MS);
+        },
+        ringVisible ? 0 : FINALE_SCROLL_MS,
+      );
+    }, delay);
   };
   /** 체크를 모두 지운다. 축하도 처음부터 다시 받을 수 있다 */
   const resetDone = () => {
@@ -372,6 +471,8 @@ export function GuideView({
     updateDone([], false);
     setShownIds([]);
     setHint(null);
+    setOffering(false);
+    setRingHold(null);
   };
 
   const closeCelebration = useCallback(() => setCelebrating(false), []);
@@ -388,6 +489,7 @@ export function GuideView({
   /** 시기를 옮긴다. 그 시기에 미완료 항목이 있으면 첫 미완료 항목으로, 다 끝냈으면 맨 위로 보낸다 */
   const goGroup = (next: number, delay = 0) => {
     setGroupIndex(next);
+    setOffering(false);
     const firstOpen = remainingEntries(groups[next], done)[0]?.id ?? null;
     setFocusRequest((prev) => ({ id: firstOpen, delay, seq: (prev?.seq ?? 0) + 1 }));
   };
@@ -414,10 +516,24 @@ export function GuideView({
     if (!first) return;
     // 창이 닫히고 스크롤 잠금이 풀린 뒤에 내려간다
     setFocusRequest((prev) => ({ id: first.id, delay: SHEET_CLOSE_MS, seq: (prev?.seq ?? 0) + 1 }));
-    later(() => {
-      setHighlightId(first.id);
-      later(() => setHighlightId((current) => (current === first.id ? null : current)), 1800);
-    }, SHEET_CLOSE_MS);
+    later(() => highlightEntry(first.id), SHEET_CLOSE_MS);
+  };
+  /** 항목의 테두리를 잠깐 밝힌다 */
+  const highlightEntry = (id: string) => {
+    setHighlightId(id);
+    later(() => setHighlightId((current) => (current === id ? null : current)), HIGHLIGHT_MS);
+  };
+  /**
+   * 안내 줄의 "다음 할 일"을 누르면 그 항목으로 간다. 다른 시기에 있으면 그 시기로 옮긴 뒤 내려가 강조한다.
+   * 다음 할 일은 전체에서 가장 앞의 빈 칸이다(안내 줄과 같은 기준)
+   */
+  const jumpToNext = () => {
+    const target = resumeTarget(groups, done);
+    if (!target) return;
+    setGroupIndex(target.groupIndex);
+    setOffering(false);
+    setFocusRequest((prev) => ({ id: target.entryId, delay: 0, seq: (prev?.seq ?? 0) + 1 }));
+    highlightEntry(target.entryId);
   };
   const skipToNext = () => {
     if (!nudge) return;
@@ -606,16 +722,18 @@ export function GuideView({
                 <ChecklistProgress
                   groups={groups}
                   done={shown}
-                  doneCount={shownCount}
+                  doneCount={ringHold?.count ?? shownCount}
                   total={allItems.length}
-                  donePct={shownPct}
+                  donePct={ringHold?.pct ?? shownPct}
                   activeIndex={safeGroupIndex}
                   ringPulse={ringPulse}
+                  ringFinale={ringFinale}
                   hint={hint}
                   shinePhase={shinePhase}
                   showReset={doneCount > 0}
                   onReset={resetDone}
                   onSelectGroup={leaveTo}
+                  onJumpNext={jumpToNext}
                 />
               )}
 
@@ -678,17 +796,21 @@ export function GuideView({
               {canGoNext && <ChevronRight className="size-5" aria-hidden="true" />}
             </button>
           )}
-          {/* 체크리스트 단계에서는 다음 시기로 넘기는 버튼이 화면 아래에 따라다닌다. 마지막 시기면 없다 */}
-          {step === LAST_STEP && group && !isLastGroup && (
-            <button
-              ref={nextButton}
-              type="button"
-              onClick={() => leaveTo(safeGroupIndex + 1)}
-              className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary px-3 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
-            >
-              <span className="truncate">다음 시기: {groups[safeGroupIndex + 1]?.phase}</span>
-              <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
-            </button>
+          {/*
+            체크리스트 단계에서는 다음 시기로 넘기는 버튼이 화면 아래에 따라다닌다.
+            - 평소: 바로 다음 시기. 마지막 시기면 앞쪽에 남은 시기가 있을 때만 그 시기로 안내한다
+            - 지금 시기를 다 채워 도장이 찍힌 뒤(offering): 남은 시기로 "○○으로 갈까요?"를 묻고 파동이 번진다.
+              뒤쪽이 다 끝났으면 앞쪽에 남은 시기로 안내한다. 자동으로 넘기지 않는다
+          */}
+          {step === LAST_STEP && nextTarget && (
+            <NextPhaseButton
+              buttonRef={nextButton}
+              offering={offering}
+              target={nextTarget}
+              current={safeGroupIndex}
+              reduceMotion={!!reduceMotion}
+              onGo={leaveTo}
+            />
           )}
         </StickyActions>
       </section>
@@ -816,6 +938,61 @@ function ChoiceButton({
 }
 
 /**
+ * 체크리스트 아래를 따라다니는 다음 시기 버튼.
+ * - 평소: `다음 시기: 영업신고 전`. 갈 곳이 앞쪽 시기면 `계약 전에 2개 남았어요`
+ * - 도장이 찍힌 뒤(offering): `영업신고 전으로 갈까요?`. 버튼 둘레로 파동이 번진다.
+ *   버튼이 넓어 가이드 다음 버튼의 크기 키우기 파동(coach-ripple)은 옆 `이전` 버튼까지 덮으므로,
+ *   크기와 상관없이 둘레 12px 만 번지는 coach-pulse 를 두 번 엇갈려 쓴다
+ */
+function NextPhaseButton({
+  buttonRef,
+  offering,
+  target,
+  current,
+  reduceMotion,
+  onGo,
+}: {
+  buttonRef: React.RefObject<HTMLButtonElement | null>;
+  offering: boolean;
+  /** 갈 시기와 그 시기에 남은 항목 수 */
+  target: { index: number; phase: ChecklistPhase; remaining: number };
+  /** 지금 보는 시기. 갈 곳이 이보다 앞이면 `남았어요`로 안내한다 */
+  current: number;
+  reduceMotion: boolean;
+  onGo: (index: number) => void;
+}) {
+  const backward = target.index < current;
+  const label = backward
+    ? `${target.phase}에 ${target.remaining}개 남았어요`
+    : offering
+      ? `${target.phase}${particleRo(target.phase)} 갈까요?`
+      : `다음 시기: ${target.phase}`;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      onClick={() => onGo(target.index)}
+      className="relative flex min-h-12 min-w-0 flex-1 items-center justify-center gap-1 rounded-2xl bg-primary px-3 font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
+    >
+      {offering && !reduceMotion && (
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] animate-[coach-pulse_1.7s_ease-out_infinite]"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] animate-[coach-pulse_1.7s_ease-out_0.85s_infinite]"
+          />
+        </>
+      )}
+      <span className="truncate">{label}</span>
+      <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
+    </button>
+  );
+}
+
+/**
  * 체크리스트 진행 (SCRUM-282). 마이페이지 카드와 같은 그라데이션 링·시기별 막대를 쓴다.
  * 시기 막대를 누르면 그 시기의 항목을 본다.
  */
@@ -827,11 +1004,13 @@ function ChecklistProgress({
   donePct,
   activeIndex,
   ringPulse,
+  ringFinale,
   hint,
   shinePhase,
   showReset,
   onReset,
   onSelectGroup,
+  onJumpNext,
 }: {
   groups: ChecklistGroup[];
   done: Record<string, boolean>;
@@ -841,12 +1020,16 @@ function ChecklistProgress({
   activeIndex: number;
   /** 별이 링에 닿을 때마다 늘어난다. 링이 "통" 하고 커졌다 돌아온다 */
   ringPulse: number;
+  /** 모두 끝낸 순간 늘어난다. 링이 크게 튀고 초록 고리가 퍼진다 */
+  ringFinale: number;
   /** 시기 응원. 있으면 "다음 할 일" 줄 자리에 잠깐 보여 준다(자리를 새로 만들지 않아 항목이 밀리지 않는다) */
-  hint: PhaseMilestone | null;
+  hint: ChecklistHint | null;
   shinePhase: ChecklistPhase | null;
   showReset: boolean;
   onReset: () => void;
   onSelectGroup: (index: number) => void;
+  /** "다음 할 일"을 누르면 그 항목으로 간다 */
+  onJumpNext: () => void;
 }) {
   const phases = groups.map((g) => ({
     phase: g.phase,
@@ -858,7 +1041,7 @@ function ChecklistProgress({
   return (
     <div data-coach="guide-progress" className="space-y-3 rounded-2xl bg-secondary p-4">
       <div className="flex items-center gap-4">
-        <RingPop pulse={ringPulse} target="ring">
+        <RingPop pulse={ringPulse} finale={ringFinale} target="ring">
           <ProgressRing percent={donePct} complete={complete} />
         </RingPop>
         <div className="min-w-0 flex-1">
@@ -883,13 +1066,23 @@ function ChecklistProgress({
               <span className="truncate">
                 {hint.kind === "complete"
                   ? `${hint.phase} 단계를 모두 챙겼어요!`
-                  : `1개만 더 하면 ${hint.phase} 단계 완성이에요!`}
+                  : hint.kind === "resume"
+                    ? `이어서 할 차례예요 · ${hint.phase} 단계`
+                    : `1개만 더 하면 ${hint.phase} 단계 완성이에요!`}
               </span>
             </p>
+          ) : complete || !next ? (
+            <p className="truncate text-xs text-ink-500">{complete ? "모두 챙겼어요" : ""}</p>
           ) : (
-            <p className="truncate text-xs text-ink-500">
-              {complete ? "모두 챙겼어요" : next ? `다음 할 일 · ${next}` : ""}
-            </p>
+            // 누르면 그 항목으로 내려가 강조한다. 누를 수 있게 보이도록 화살표와 밑줄을 단다
+            <button
+              type="button"
+              onClick={onJumpNext}
+              className="-my-1 flex max-w-full min-w-0 items-center gap-0.5 py-1 text-left text-xs text-ink-500 transition-colors hover:text-primary"
+            >
+              <span className="truncate underline decoration-line-strong underline-offset-2">다음 할 일 · {next}</span>
+              <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </button>
           )}
         </div>
         {showReset && (
@@ -1072,7 +1265,7 @@ function ChecklistRow({
           </span>
           {reasons.length > 0 && (
             <span className="block text-xs font-bold text-success-700">
-              &lsquo;{reasons.join("’, ‘")}&rsquo; 때문에 추가됐어요
+              &lsquo;{reasons.join("’, ‘")}&rsquo;라서 꼭 해야 해요
             </span>
           )}
         </label>

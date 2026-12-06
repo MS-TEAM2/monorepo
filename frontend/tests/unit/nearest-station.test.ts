@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SAMPLE_PLACES } from "@/lib/address/sample-places";
 import { ApiError } from "@/lib/api/errors";
@@ -6,7 +6,14 @@ import type { NearestStation } from "@/lib/api/stations";
 import { NEIGHBORHOODS } from "@/lib/mock/startup/data";
 import { sampleNearestStation } from "@/lib/mock/stations";
 import type { Store } from "@/lib/mock/startup/types";
-import { loadNearestStationLine, nearestStationLine, stationLabel, stationQueryPoint } from "@/lib/nearest-station";
+import {
+  clearNearestStationCache,
+  loadNearestStation,
+  nearestStationLine,
+  peekNearestStation,
+  stationLabel,
+  stationQueryPoint,
+} from "@/lib/nearest-station";
 
 const CITY_HALL: NearestStation = { name: "시청", lines: ["1호선", "2호선"], distance_m: 230, walk_minutes: 4 };
 
@@ -82,31 +89,62 @@ describe("stationQueryPoint", () => {
   });
 });
 
-describe("loadNearestStationLine", () => {
+describe("loadNearestStation", () => {
   const point = { lat: 37.566, lng: 126.978 };
+
+  beforeEach(() => clearNearestStationCache());
 
   it("응답의 역을 한 줄로 바꾸고 좌표와 취소 신호를 넘긴다", async () => {
     const fetchStation = vi.fn().mockResolvedValue({ station: CITY_HALL });
     const signal = new AbortController().signal;
 
-    await expect(loadNearestStationLine(point, { signal, fetchStation })).resolves.toMatchObject({
-      text: "시청역 · 230m · 도보 약 4분",
+    await expect(loadNearestStation(point, { signal, fetchStation })).resolves.toMatchObject({
+      status: "found",
+      line: { text: "시청역 · 230m · 도보 약 4분" },
     });
     expect(fetchStation).toHaveBeenCalledWith(point, signal);
   });
 
-  it("역이 없으면(null) 숨긴다", async () => {
+  it("역이 없으면(null) 역 없음이다", async () => {
     const fetchStation = vi.fn().mockResolvedValue({ station: null });
-    await expect(loadNearestStationLine(point, { fetchStation })).resolves.toBeNull();
+    await expect(loadNearestStation(point, { fetchStation })).resolves.toEqual({ status: "none" });
   });
 
   it.each([
     ["서울 밖 400", new ApiError("validation", 400, "out_of_service_area")],
     ["서버 503", new ApiError("server", 503, "service_unavailable")],
     ["취소", new DOMException("aborted", "AbortError")],
-  ])("%s 이면 오류 없이 숨긴다", async (_, error) => {
+  ])("%s 이면 오류 없이 실패로 끝낸다", async (_, error) => {
     const fetchStation = vi.fn().mockRejectedValue(error);
-    await expect(loadNearestStationLine(point, { fetchStation })).resolves.toBeNull();
+    await expect(loadNearestStation(point, { fetchStation })).resolves.toEqual({ status: "failed" });
+  });
+
+  it("한 번 불러온 좌표는 기억해 두고 다시 부르지 않는다", async () => {
+    const fetchStation = vi.fn().mockResolvedValue({ station: CITY_HALL });
+    expect(peekNearestStation(point)).toBeUndefined();
+
+    const first = await loadNearestStation(point, { fetchStation });
+    expect(peekNearestStation(point)).toEqual(first);
+    await expect(loadNearestStation(point, { fetchStation })).resolves.toEqual(first);
+    expect(fetchStation).toHaveBeenCalledTimes(1);
+  });
+
+  it("역 없음도 기억한다", async () => {
+    const fetchStation = vi.fn().mockResolvedValue({ station: null });
+    await loadNearestStation(point, { fetchStation });
+    await loadNearestStation(point, { fetchStation });
+    expect(fetchStation).toHaveBeenCalledTimes(1);
+  });
+
+  it("실패는 기억하지 않아 다음에 다시 부른다", async () => {
+    const fetchStation = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError("server", 503, "service_unavailable"))
+      .mockResolvedValueOnce({ station: CITY_HALL });
+    await expect(loadNearestStation(point, { fetchStation })).resolves.toEqual({ status: "failed" });
+    expect(peekNearestStation(point)).toBeUndefined();
+    await expect(loadNearestStation(point, { fetchStation })).resolves.toMatchObject({ status: "found" });
+    expect(fetchStation).toHaveBeenCalledTimes(2);
   });
 });
 

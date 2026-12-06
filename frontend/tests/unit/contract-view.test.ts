@@ -7,32 +7,10 @@ import { ContractView } from "@/components/screens/contract-view";
 import { appliedFromFields } from "@/lib/contract-terms";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { SAMPLE_DIAGNOSIS_ID } from "@/lib/mock/diagnoses";
-import { CATEGORIES, createContractFields, INITIAL_FORM, NEIGHBORHOODS } from "@/lib/mock/startup/data";
-import type { CostParams } from "@/lib/mock/startup/types";
-
-const COSTS: CostParams = {
-  rentKrw: 2_500_000,
-  maintenanceKrw: 300_000,
-  rentVatSeparate: false,
-  laborKrw: 3_000_000,
-  otherFixedKrw: 1_200_000,
-  variableCostRatePct: 40,
-  expectedSalesKrw: 16_500_000,
-  keyMoneyKrw: 30_000_000,
-  facilityCostKrw: 45_000_000,
-  annualEscalationPct: 5,
-  exitMonth: 12,
-  remainingObligationMonths: 12,
-  penaltyKrw: 5_000_000,
-  restorationKrw: 10_000_000,
-  penaltyOverlapsRent: false,
-};
+import { createContractFields } from "@/lib/mock/startup/data";
 
 /** 예시 계약서를 모두 확인해 반영한 결과 화면 */
 function renderResult(draft: ContractDraft | null, endDate = "2028-12-31", stage: "upload" | "result" = "result") {
-  const [neighborhood] = NEIGHBORHOODS;
-  const [category] = CATEGORIES;
-  if (!neighborhood || !category) throw new Error("예시 동·업종이 없다");
   const fields = createContractFields().map((field) => ({
     ...field,
     ok: true,
@@ -40,10 +18,6 @@ function renderResult(draft: ContractDraft | null, endDate = "2028-12-31", stage
   }));
   return renderToStaticMarkup(
     createElement(ContractView, {
-      neighborhood,
-      category,
-      formState: INITIAL_FORM,
-      buildCostParams: () => COSTS,
       contractStage: stage,
       setContractStage: vi.fn(),
       contractFields: fields,
@@ -59,19 +33,8 @@ function renderResult(draft: ContractDraft | null, endDate = "2028-12-31", stage
   ).replaceAll("<!-- -->", "");
 }
 
-/** texts 가 html 에 모두 있고 이 순서로 나오는지 본다 */
-function expectInOrder(html: string, texts: string[]) {
-  const positions = texts.map((text) => html.indexOf(text));
-  expect(positions).not.toContain(-1);
-  expect(positions).toEqual([...positions].sort((a, b) => a - b));
-}
-
-/** 비교표에서 `계약 기간` 줄만 잘라 낸다 */
-const periodRow = (html: string) => html.slice(html.indexOf(">계약 기간<"), html.indexOf(">중도해지 위약금<"));
-
 const NO_LINK: ContractDraft = { files: [], diagnosisId: null, contractId: null };
 const LINKED: ContractDraft = { ...NO_LINK, diagnosisId: SAMPLE_DIAGNOSIS_ID };
-const COMPARISON_TEXTS = ["내 입력과 계약서 조건 비교", "손익 전후 변화", "손익분기 매출", "계산 가정"];
 
 describe("계약서 결과 미리보기 (SCRUM-372)", () => {
   it("올리기 단계 제목 옆에 결과 미리보기를 두고, 아래의 예시 계약서 둘러보기 링크는 없다", () => {
@@ -109,80 +72,51 @@ describe("진단 결과 버튼", () => {
   });
 });
 
-describe("S08 예시 결과 화면", () => {
-  it("연결이 없으면 화면의 선택값 대신 연결 없음을 상단에 보여 준다", () => {
-    const html = renderResult(NO_LINK);
+describe("S08 결과 미리보기 화면", () => {
+  /** 실제 결과 화면(contract-server-result)과 같은 순서 */
+  const RESULT_ORDER = [
+    "예시 진단",
+    "내 진단 입력과 계약서 조건의 차이",
+    "손익 전후 변화",
+    "손익분기 매출",
+    "계산 가정",
+    "보증금을 돌려받지 못하면 손실이 더 커질 수 있어요",
+    "생존확률은 바뀌지 않아요",
+    "종료 조건 바꿔 다시 계산",
+    "꼭 확인할 조항",
+  ];
 
-    expect(html).toContain("진단 연결 없음");
-    expect(html).not.toContain("진단 기준</p>");
-  });
-
-  it("마이페이지에서 열면 그렇게 알린다", () => {
-    expect(renderResult(null)).toContain("마이페이지에서 다시 연 결과예요");
-  });
-
-  it("연결한 진단이 있으면 조건 차이 → 손익 → 가정·보증금 안내 순서다", () => {
-    const html = renderResult(LINKED);
-    const positions = [
-      ...COMPARISON_TEXTS,
-      "보증금을 돌려받지 못하면 손실이 더 커질 수 있어요",
-      "생존확률은 바뀌지 않아요",
-      "꼭 확인할 조항",
-    ].map((text) => html.indexOf(text));
+  it.each([
+    ["진단을 연결한 미리보기", LINKED],
+    ["진단을 연결하지 않은 미리보기", NO_LINK],
+    ["마이페이지에서 연 결과", null],
+  ])("%s도 실제 결과 화면과 같은 순서로 모두 보여 준다", (_name, draft) => {
+    const html = renderResult(draft);
+    const positions = RESULT_ORDER.map((text) => html.indexOf(text));
 
     expect(positions).not.toContain(-1);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(html).toContain("예시 진단에 예시 계약서 조건을 반영한 결과예요");
+    expect(html).not.toContain("전후 비교를 보여 주지 않아요");
   });
 
-  it.each([
-    ["진단에 연결되지 않은 계약", NO_LINK, "진단에 연결되지 않은 계약이에요"],
-    ["마이페이지에서 다시 연 결과", null, "진단 연결을 확인할 수 없어요"],
-  ])("%s은 전후 비교를 숨기고 조항은 보여 준다", (_name, draft, reason) => {
-    const html = renderResult(draft);
-
-    expect(html).toContain(reason);
-    expect(html).toContain("꼭 확인할 조항");
-    for (const hidden of COMPARISON_TEXTS) expect(html).not.toContain(hidden);
-  });
-
-  it("조건 비교는 실제 결과 화면과 같은 항목·내 입력·계약서 표이고 화살표가 없다 (SCRUM-313)", () => {
+  it("종료 조건 카드는 보여 주기만 하고 누를 수 없다", () => {
     const html = renderResult(LINKED);
-    const table = html.slice(html.indexOf("내 입력과 계약서 조건 비교"), html.indexOf("손익 전후 변화"));
+    const exit = html.slice(html.indexOf("미리보기에서는 종료 조건을 바꿀 수 없어요"), html.indexOf("꼭 확인할 조항"));
+
+    expect(exit).toContain("inert");
+    expect(exit).toContain('aria-hidden="true"');
+    expect(exit).toMatch(/<fieldset[^>]*disabled/);
+    expect(exit).toContain("다시 계산하기");
+  });
+
+  it("조건 차이 표에 예시 계약서의 보증금·월세가 들어간다", () => {
+    const html = renderResult(LINKED);
+    const table = html.slice(html.indexOf("내 진단 입력과 계약서 조건의 차이"), html.indexOf("손익 전후 변화"));
 
     expect(table).toContain("<table");
-    expect(table).not.toContain("lucide-arrow-right");
-    expectInOrder(table, [
-      ">항목</th>",
-      ">내 입력</th>",
-      ">계약서</th>",
-      ">보증금</th>",
-      ">월세</th>",
-      ">원상복구비</th>",
-    ]);
-    expect(table.match(/<th scope="row"/g)).toHaveLength(8);
-  });
-
-  it("예시 표는 계약서 칸에 차이 배지를 두고, 같은 값은 강조하지 않는다", () => {
-    const row = periodRow(renderResult(LINKED));
-
-    expect(row).toMatch(
-      /<td class="[^"]*text-foreground[^"]*">2년<span.*?2028-12-31<\/span><\/span><span[^>]*bg-muted[^>]*>같음<\/span>/,
-    );
-    expect(periodRow(renderResult(LINKED, "2029-01-15"))).toMatch(
-      /<td class="[^"]*text-primary[^"]*">2년 .*?<\/span><span[^>]*bg-warning-soft[^>]*>다름<\/span>/,
-    );
-  });
-
-  it("계약 기간은 개월 수가 같으면 같음으로 비교한다", () => {
-    const row = periodRow(renderResult(LINKED));
-
-    expect(row).toContain(
-      '2년<span class="mt-0.5 block text-xs font-normal text-ink-500"><span class="whitespace-nowrap">2027-01-01 ~</span> <span class="whitespace-nowrap">2028-12-31</span></span>',
-    );
-    expect(row).toContain("같음");
-  });
-
-  it.each(["2027-12-31", "2029-01-15"])("종료일이 %s 이면 다름으로 비교한다", (endDate) => {
-    expect(periodRow(renderResult(LINKED, endDate))).toContain("다름");
+    expect(table).toContain("보증금");
+    expect(table).toContain("5,000만원");
+    expect(table).toContain("300만원");
   });
 });

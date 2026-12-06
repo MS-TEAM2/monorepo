@@ -251,15 +251,13 @@ describe("A32 예시 응답", () => {
 });
 
 describe("기록 목록 화면", () => {
-  const render = (state: Partial<ContractListState>, sample = false) =>
+  const render = (state: Partial<ContractListState>) =>
     renderToStaticMarkup(
       createElement(ContractRecordListView, {
         ...INITIAL_CONTRACT_LIST,
         loading: false,
         ...state,
         now: new Date("2026-12-01T00:00:00Z"),
-        sample,
-        loadMore: vi.fn(),
         retry: vi.fn(),
       }),
     ).replaceAll("<!-- -->", "");
@@ -302,11 +300,17 @@ describe("기록 목록 화면", () => {
     expect(html).not.toContain("아직 검토한 계약서가 없어요");
   });
 
-  it("다음 쪽이 있으면 더 보기를, 예시 응답이면 예시 표시를 둔다", () => {
-    const html = render({ items: [item("ct_1")], nextCursor: "3" }, true);
+  it("3개보다 많으면 더 보기 대신 제목 줄에 계약서 검토 전체로 가는 전체 보기를 둔다", () => {
+    const html = render({ items: [item("ct_1")], nextCursor: "3" });
 
-    expect(html).toContain("더 보기");
-    expect(html).toContain("예시 데이터");
+    expect(html).toContain("전체 보기");
+    expect(html).toContain('href="/contract/records"');
+    expect(html).not.toContain("더 보기");
+    expect(html.indexOf("전체 보기")).toBeLessThan(html.indexOf('href="/contract/review'));
+  });
+
+  it("3개 이하면 전체 보기를 두지 않는다", () => {
+    expect(render({ items: [item("ct_1")], nextCursor: null })).not.toContain("전체 보기");
   });
 
   it("삭제까지 남은 날수는 0 아래로 내려가지 않는다", () => {
