@@ -2,8 +2,6 @@
 A07 행정동 지표와 요약은 SCRUM-113에서 구현했다. 로그인 전 제한은 SCRUM-183."""
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -13,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.data_status.models import IngestRun
+from app.db import side_session as _side_session
 from app.diagnoses.calculations import round_half_away
 from app.errors import AppError
 from app.explore.calculations import distance_meters, walk_minutes
@@ -320,6 +319,39 @@ def _store_item(row, status: str) -> StoreItem:
     )
 
 
+async def _open_stores_and_base_date(
+    db: AsyncSession, conditions, distance, limit: int, requested: list[str]
+):
+    """영업 중 업종별 수, 영업 중 매장 목록, 조회 기준일은 서로 독립이라 세션을 나눠 동시에
+    실행한다(SCRUM-391). 한쪽이 실패하면 나머지를 취소하고 그 오류를 그대로 올린다.
+    """
+
+    async def count_by_category(session: AsyncSession) -> dict:
+        result = await session.execute(
+            select(Store.category_id, func.count()).where(*conditions).group_by(Store.category_id)
+        )
+        return dict(result.all())
+
+    async def open_rows(session: AsyncSession):
+        result = await session.execute(
+            select(*_store_columns(distance))
+            .where(*conditions)
+            .order_by(distance, Store.source, Store.management_no)
+            .limit(limit)
+        )
+        return result.all()
+
+    try:
+        async with _side_session(db) as side1, _side_session(db) as side2:
+            async with asyncio.TaskGroup() as group:
+                counted_task = group.create_task(count_by_category(side1))
+                rows_task = group.create_task(open_rows(db))
+                base_task = group.create_task(_stores_base_date(side2, requested))
+    except BaseExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return counted_task.result(), rows_task.result(), base_task.result()
+
+
 async def list_stores(
     db: AsyncSession,
     lat: float,
@@ -348,24 +380,9 @@ async def list_stores(
         requested = await requested_categories(db, categories)
         conditions = (Store.status == "open", Store.category_id.in_(requested), *in_area)
 
-        counted = dict(
-            (
-                await db.execute(
-                    select(Store.category_id, func.count())
-                    .where(*conditions)
-                    .group_by(Store.category_id)
-                )
-            ).all()
+        counted, rows, base_date = await _open_stores_and_base_date(
+            db, conditions, distance, limit, requested
         )
-        rows = (
-            await db.execute(
-                select(*_store_columns(distance))
-                .where(*conditions)
-                .order_by(distance, Store.source, Store.management_no)
-                .limit(limit)
-            )
-        ).all()
-        base_date = await _stores_base_date(db, requested)
 
         closed_rows = []
         opened_count = closed_count = 0
@@ -745,13 +762,6 @@ async def dong_stats(
             same_quarter=quarters.population_quarter == quarter,
         ),
     )
-
-
-@asynccontextmanager
-async def _side_session(db: AsyncSession) -> AsyncIterator[AsyncSession]:
-    """같은 엔진에 붙는 세션을 하나 더 연다. 세션 하나를 동시에 쓸 수 없어서 나눠 쓴다."""
-    async with AsyncSession(bind=db.bind, expire_on_commit=False) as session:
-        yield session
 
 
 async def _radius_and_dong_stats(

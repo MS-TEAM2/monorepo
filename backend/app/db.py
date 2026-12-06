@@ -1,5 +1,6 @@
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 
 from sqlalchemy import event, exc
 from sqlalchemy.ext.asyncio import (
@@ -103,3 +104,15 @@ def create_engine(url: str) -> AsyncEngine:
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     # 커밋 뒤 속성을 읽을 때 숨은 쿼리가 나가면 비동기에서 오류가 나므로 만료시키지 않는다.
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@asynccontextmanager
+async def side_session(db: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """같은 엔진에 붙는 읽기 전용 세션을 하나 더 연다(SCRUM-358, 391).
+
+    세션 하나를 동시에 쓸 수 없어서 독립인 조회를 나눠 실행할 때 쓴다. 자동 커밋 연결이라
+    BEGIN·ROLLBACK 왕복이 없고, 쓰기에는 쓰지 않는다. 세션을 닫을 때 왕복이 쌓이지 않는다.
+    """
+    async with AsyncSession(bind=db.bind, expire_on_commit=False) as session:
+        await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        yield session

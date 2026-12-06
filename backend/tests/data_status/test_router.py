@@ -1,5 +1,6 @@
 """데이터 상태 API 명세(A24)와 조회 결과를 응답으로 만드는 규칙."""
 
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
@@ -167,16 +168,41 @@ class FakeResult:
 
 
 class FakeDb:
-    """service가 부르는 순서: 마지막 수집, 마지막 성공, 좌표 누락 수, 활성 모델."""
+    """service가 부르는 조회를 문장 내용으로 가려 값을 준다.
 
-    def __init__(self, *results):
-        self.results = list(results)
+    조회는 세션을 나눠 동시에 실행되므로 부르는 순서에 기대지 않는다. 인자는 마지막 수집,
+    마지막 성공, 좌표 누락 수, 활성 모델이며 앞의 둘은 한 문장(`kind` 열)으로 합쳐 준다.
+    """
+
+    def __init__(self, last_runs, successes, missing, model):
+        self.runs = [SimpleNamespace(kind="last", **vars(row)) for row in last_runs] + [
+            SimpleNamespace(kind="success", **vars(row)) for row in successes
+        ]
+        self.missing = missing
+        self.model = model
 
     async def execute(self, statement):
-        result = self.results.pop(0)
-        if isinstance(result, Exception):
-            raise result
-        return FakeResult(result)
+        text = str(statement)
+        if "ingest_runs" in text:
+            value = self.runs
+        elif "model_versions" in text:
+            value = self.model
+        else:
+            value = self.missing
+        if isinstance(value, Exception):
+            raise value
+        return FakeResult(value)
+
+
+@pytest.fixture(autouse=True)
+def shared_side_session(monkeypatch):
+    """나눠 쓰는 세션 자리에도 같은 가짜 DB를 넣는다."""
+
+    @asynccontextmanager
+    async def side_session(db):
+        yield db
+
+    monkeypatch.setattr(service, "_side_session", side_session)
 
 
 @pytest.fixture
@@ -307,7 +333,7 @@ def test_today_is_seoul_date():
 
 
 def test_database_error_is_503(client, use_db):
-    use_db(SQLAlchemyError("secret-database-detail"))
+    use_db([], [], SQLAlchemyError("secret-database-detail"), None)
 
     response = client.get(URL)
 
