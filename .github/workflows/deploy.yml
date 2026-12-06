@@ -206,3 +206,17 @@ jobs:
         run: |
           python3 backend/deploy/survival_model.py activate --job "$ACTIVATE_JOB" \
             --resource-group "$RESOURCE_GROUP" --image "$IMAGE"
+
+      # 정기 알림 잡은 API와 같은 이미지를 쓴다. 갱신하지 않으면 옛 알림 문구가 계속 나간다 (SCRUM-388).
+      # AZURE_REMINDER_JOB 이 없으면 Job을 만들기 전이라 건너뛴다. 예약 실행만 쓰므로 여기서 실행하지 않는다.
+      - name: 정기 알림 잡 이미지 갱신
+        env:
+          REMINDER_JOB: ${{ vars.AZURE_REMINDER_JOB }}
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          if [[ -z "$REMINDER_JOB" ]]; then
+            echo "::warning::AZURE_REMINDER_JOB 이 없어 정기 알림 잡 이미지를 갱신하지 않습니다. 수동으로 갱신했는지 확인하세요"
+          else
+            az containerapp job update --name "$REMINDER_JOB" --resource-group "$RESOURCE_GROUP" \
+              --image "$IMAGE" -o none
+          fi
