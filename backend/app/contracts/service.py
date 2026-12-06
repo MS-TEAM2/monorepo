@@ -11,7 +11,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -58,6 +58,7 @@ from app.contracts.schemas import (
     ContractTermChange,
     ContractTermsUpdateRequest,
 )
+from app.db import side_session
 from app.diagnoses.calculations import (
     ContractExitTerms,
     ExitInput,
@@ -1019,9 +1020,36 @@ async def _application(db: AsyncSession, contract_id: uuid.UUID) -> ContractAppl
     )
 
 
+async def _terms_and_law_check(
+    db: AsyncSession, contract: models.Contract
+) -> tuple[list[ContractTerm], ContractLawCheck | None]:
+    return await _terms(db, contract.id), await _law_check(db, contract)
+
+
 async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetailResponse:
     analyzed = contract.status in ANALYZED
-    diagnosis_id = await _linked_diagnosis(db, contract)
+    # 연결된 진단, 조건, 위험 특약, 법령 확인, 계약 반영 결과는 서로 독립이라 세션을 나눠 동시에
+    # 읽는다(SCRUM-399). DB가 다른 지역이라 차례로 읽으면 왕복이 쌓인다. 처리 중·실패 계약은
+    # 조건과 특약을 읽지 않는다. 계약 반영 결과는 진단을 볼 수 없으면 쓰지 않으므로 먼저 읽어 두고
+    # 버린다. 한쪽이 실패하면 나머지를 취소하고 그 오류를 그대로 올린다.
+    try:
+        async with AsyncExitStack() as stack:
+            application_db = await stack.enter_async_context(side_session(db))
+            sessions = (
+                [await stack.enter_async_context(side_session(db)) for _ in range(2)]
+                if analyzed
+                else []
+            )
+            async with asyncio.TaskGroup() as group:
+                diagnosis_task = group.create_task(_linked_diagnosis(db, contract))
+                application_task = group.create_task(_application(application_db, contract.id))
+                if analyzed:
+                    terms_task = group.create_task(_terms_and_law_check(sessions[0], contract))
+                    findings_task = group.create_task(_findings(sessions[1], contract.id))
+    except BaseExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    diagnosis_id = diagnosis_task.result()
+    terms, law_check = terms_task.result() if analyzed else ([], None)
     return ContractDetailResponse(
         id=contract.id,
         diagnosis_id=diagnosis_id,
@@ -1030,12 +1058,12 @@ async def _detail(db: AsyncSession, contract: models.Contract) -> ContractDetail
         step=contract.step if contract.status == "processing" else None,
         original_deleted=contract.original_deleted_at is not None,
         # 처리 중과 실패에는 빈 배열이다.
-        terms=await _terms(db, contract.id) if analyzed else [],
-        findings=await _findings(db, contract.id) if analyzed else [],
-        law_check=await _law_check(db, contract) if analyzed else None,
+        terms=terms,
+        findings=findings_task.result() if analyzed else [],
+        law_check=law_check,
         judgments=_judgments(contract) if analyzed else None,
         # 비교에는 진단 입력이 들어 있어, 진단을 볼 수 없으면 삭제 전이라도 주지 않는다.
-        application=None if diagnosis_id is None else await _application(db, contract.id),
+        application=None if diagnosis_id is None else application_task.result(),
         error_code=contract.error_code,
         created_at=contract.created_at,
         expires_at=contract.expires_at,

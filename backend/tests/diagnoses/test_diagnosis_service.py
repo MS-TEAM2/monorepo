@@ -4,6 +4,7 @@ import base64
 import logging
 import threading
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -150,6 +151,17 @@ def setup(model=None, *results) -> FakeDb:
     app.dependency_overrides[get_login_user] = lambda: LoginUser(USER_ID, uuid.uuid4(), True)
     app.dependency_overrides[get_survival_model] = lambda: model
     return db
+
+
+@pytest.fixture(autouse=True)
+def shared_side_session(monkeypatch):
+    """나눠 쓰는 읽기 세션 자리에도 같은 가짜 DB를 넣는다(SCRUM-399)."""
+
+    @asynccontextmanager
+    async def side_session(db):
+        yield db
+
+    monkeypatch.setattr(service, "side_session", side_session)
 
 
 @pytest.fixture(autouse=True)
@@ -537,7 +549,8 @@ def test_invalid_cursor_is_422(client, cursor):
 
 def test_other_users_or_missing_diagnosis_is_404(client):
     # 소유·삭제 요청·만료 조건이 한 쿼리에 있어 결과가 없다. 조건 자체는 DB 테스트에서 확인한다.
-    setup(None, [])
+    # 상세는 진단과 연결 계약을 동시에 읽어 둘 다 결과를 준비한다.
+    setup(None, [], [])
 
     response = client.get(DETAIL, headers=AUTH)
 
