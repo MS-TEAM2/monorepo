@@ -35,6 +35,7 @@ from ai_core.survival.features import (
 from app.config import settings
 from app.contracts.models import Contract
 from app.data_status.service import seoul_today
+from app.db import side_session
 from app.diagnoses.calculations import (
     ExitInput,
     LossResult,
@@ -604,6 +605,14 @@ async def list_diagnoses(
     )
 
 
+async def _first_row(db: AsyncSession, query):
+    return (await db.execute(query)).one_or_none()
+
+
+async def _all_rows(db: AsyncSession, query):
+    return (await db.execute(query)).all()
+
+
 async def get_diagnosis(
     db: AsyncSession, user_id: UUID, diagnosis_id: UUID
 ) -> DiagnosisDetailResponse:
@@ -636,10 +645,18 @@ async def get_diagnosis(
         .order_by(Contract.created_at.desc(), Contract.id.desc())
     )
     try:
-        row = (await db.execute(query)).one_or_none()
+        # 진단과 연결된 계약은 서로 독립이라 세션을 나눠 동시에 읽는다(SCRUM-399). 진단이 없으면
+        # 계약 조회 결과는 버린다. 한쪽이 실패하면 다른 쪽을 취소하고 그 오류를 그대로 올린다.
+        try:
+            async with side_session(db) as side, asyncio.TaskGroup() as group:
+                row_task = group.create_task(_first_row(db, query))
+                contracts_task = group.create_task(_all_rows(side, contracts_query))
+        except BaseExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        row = row_task.result()
         if row is None:
             raise _not_found()
-        contracts = (await db.execute(contracts_query)).all()
+        contracts = contracts_task.result()
     except SQLAlchemyError:
         raise _database_error() from None
 
