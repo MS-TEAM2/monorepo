@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 
 from ai_core.predict import load_model
 from app.access_log import AccessLogMiddleware, configure_access_log
@@ -23,6 +24,8 @@ from app.system.router import router as system_router
 from app.users.router import router as users_router
 
 API_PREFIX = "/api/v1"
+GZIP_MINIMUM_SIZE = 1024
+GZIP_LEVEL = 5
 
 configure_access_log()
 
@@ -63,6 +66,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 큰 응답(A05 주변 매장은 수백 KB)을 `Accept-Encoding: gzip` 요청에만 압축한다(SCRUM-392). 작은
+# 응답은 압축 이득이 적어 그대로 보낸다. 압축은 이벤트 루프에서 하므로 수준을 중간으로 둔다.
+app.add_middleware(GZipMiddleware, minimum_size=GZIP_MINIMUM_SIZE, compresslevel=GZIP_LEVEL)
 # 마지막에 더한 미들웨어가 가장 바깥이라 CORS 사전 요청까지 기록한다.
 app.add_middleware(AccessLogMiddleware)
 register_error_handlers(app)
