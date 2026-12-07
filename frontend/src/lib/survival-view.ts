@@ -159,33 +159,18 @@ export function baselineDiff(row: SurvivalRow): number | null {
 }
 
 /**
- * 1년과 앞세운 연차 사이에 얼마나 줄어드는지. 받은 두 값의 차이만 말하고 외부 통계는 쓰지 않는다.
- * 두 값이 없거나 같은 연차면 null.
- */
-export function survivalDropNote(view: SurvivalView): string | null {
-  const year1 = firstYearRow(view);
-  const headline = headlineRow(view);
-  if (!year1 || !headline || year1.year !== 1 || headline.year <= 1) return null;
-  const drop = Math.round((year1.prob - headline.prob) * 10) / 10;
-  if (drop <= 0) return null;
-  return `1년엔 ${year1.prob}%가 영업을 이어 가지만 ${headline.year}년이 되면 ${headline.prob}%로 ${drop}%p 줄어요. 오래 버틸 수 있는지는 ${headline.year}년 값으로 보세요.`;
-}
-
-/**
  * S05 한 줄 결론의 생존 문장. 확정 예측이나 계약 권유·만류로 읽히지 않게 쓴다 (R3).
- * 3년 값을 기준으로 말한다. 면적을 넣었는데도 기준선이면 자리 이력이 없어서다(R6).
+ * 3년 값을 기준으로 말한다. 기준선 값이면 왜 기준선인지(자료 없음·면적 없음) 대신
+ * 서울 같은 업종 기준이라는 사실과 값만 말한다(R6). 면적 안내는 다음 행동 문구가 맡는다.
  */
-export function survivalSummary(view: SurvivalView, areaProvided: boolean): string {
+export function survivalSummary(view: SurvivalView): string {
   if (view.status === "loading") return "생존 결과를 불러오고 있어요.";
   if (view.status === "not_run") return "생존확률은 진단하기를 누르면 계산해요.";
   if (view.status === "unavailable") return "생존확률은 자료가 부족해 보여 드리지 않아요.";
   const headline = headlineRow(view);
   const diff = headline ? baselineDiff(headline) : null;
-  if (!headline || diff === null) {
-    return areaProvided
-      ? "이 자리의 이력 자료가 없어 생존확률은 서울 같은 업종 기준으로 보여 드려요."
-      : "면적을 넣지 않아 생존확률은 서울 같은 업종 기준으로 보여 드려요.";
-  }
+  if (!headline) return "생존확률은 서울 같은 업종 기준으로 보여 드려요.";
+  if (diff === null) return `서울 같은 업종 기준 ${headline.year}년 생존추정은 ${headline.prob.toFixed(1)}%예요.`;
   const label = `이 위치 조건의 ${headline.year}년 생존추정은 서울 같은 업종`;
   if (Math.abs(diff) < 1) return `${label}과 비슷해요.`;
   return `${label}보다 ${diff > 0 ? "높아요" : "낮아요"}.`;

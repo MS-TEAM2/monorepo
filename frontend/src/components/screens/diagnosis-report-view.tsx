@@ -17,7 +17,6 @@ import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/start
 import {
   baselineDiff,
   headlineRow,
-  survivalDropNote,
   survivalSummary,
   type FactorView,
   type SurvivalRow,
@@ -259,7 +258,7 @@ function buildConclusion({ areaProvided, report }: { areaProvided: boolean; repo
         : !profit.hasExpectedSales
           ? "예상 월매출을 넣으면 월손익과 손익분기 월세도 볼 수 있어요."
           : "계약서 조건까지 넣어 손익을 다시 확인해 보세요.";
-  return { summary: `${survivalSummary(survival, areaProvided)} ${profitText}`, next };
+  return { summary: `${survivalSummary(survival)} ${profitText}`, next };
 }
 
 function SurvivalPanel({ survival }: { survival: SurvivalView }) {
@@ -294,8 +293,6 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
   const hasRange = rows.some((r) => r.low !== null && r.high !== null);
   const hasBaselineMark = rows.some((r) => !r.usesBaseline && r.baseline !== null);
   const headline = headlineRow(survival);
-  const headlineDiff = headline ? baselineDiff(headline) : null;
-  const dropNote = survivalDropNote(survival);
   const rangeNote = [
     intervalLevelPct !== null ? `범위는 ${intervalLevelPct}% 구간이에요.` : null,
     sampleSize !== null ? `근거 표본 ${sampleSize.toLocaleString("ko-KR")}건.` : null,
@@ -308,33 +305,7 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
         data-coach="report-survival"
         className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm"
       >
-        {headline && (
-          // 1년은 대개 높아 차이가 잘 드러나지 않으므로 3년을 먼저 크게 보여 준다
-          <div className="rounded-2xl bg-primary-soft p-4">
-            <div className="flex items-end justify-between gap-3 tabular-nums">
-              <div>
-                <h3 className="text-sm font-extrabold text-primary">{headline.year}년 생존확률</h3>
-                <p className="mt-0.5 text-4xl font-extrabold text-primary">
-                  <AnimatedPercent value={headline.prob} />
-                </p>
-              </div>
-              <p className="text-right text-xs text-ink-500">
-                {headlineDiff === null ? (
-                  "서울 같은 업종 기준"
-                ) : (
-                  <>
-                    서울 같은 업종 {headline.baseline}%
-                    <span className="mt-0.5 block text-sm font-bold text-ink-700">
-                      {formatDiff(headlineDiff)}%p {headlineDiff >= 0 ? "높아요" : "낮아요"}
-                    </span>
-                  </>
-                )}
-              </p>
-            </div>
-            {dropNote && <p className="mt-2 text-sm text-ink-600">{dropNote}</p>}
-          </div>
-        )}
-        <h4 className="text-sm font-bold text-ink-700">연도별 변화</h4>
+        <h3 className="font-extrabold text-foreground">{headline?.year ?? 3}년 생존확률</h3>
         <SurvivalChart rows={rows} highlightYear={headline?.year ?? null} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500" aria-label="막대 읽는 법">
           <li className="flex items-center gap-1.5">
@@ -361,7 +332,7 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
             {rangeNote && <span className="mt-0.5 block text-xs text-ink-400">{rangeNote}</span>}
             {headline?.usesBaseline && (
               <span className="mt-0.5 block text-xs text-ink-400">
-                지금은 {headline.year}년이 서울 업종 단위 결과라 다른 자리와 생존확률로 비교하기 어려워요.
+                {headline.year}년 값은 서울 같은 업종 전체 통계로 계산했어요.
               </span>
             )}
           </span>
