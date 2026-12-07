@@ -18,6 +18,7 @@ function render(hasSelection: boolean, formState = INITIAL_FORM): string {
       formState,
       onChangeForm: () => {},
       onBackToMap: () => {},
+      onChangePlace: () => {},
       onPreviewResult: () => {},
       onRunDiagnosis: () => {},
       isRunning: false,
@@ -26,10 +27,11 @@ function render(hasSelection: boolean, formState = INITIAL_FORM): string {
 }
 
 describe("DiagnosisInputView 탐색 정보 단계", () => {
-  it("상권지도에서 고르지 않고 오면 지도로 안내하고 면적·다음을 숨긴다", () => {
+  it("상권지도에서 고르지 않고 오면 상권·업종 고르기 창으로 안내하고 면적·다음을 숨긴다", () => {
     const markup = render(false);
 
-    expect(markup).toContain("상권지도에서 고르기");
+    expect(markup).toMatch(/aria-haspopup="dialog"[^>]*>.*상권·업종 고르기/);
+    expect(markup).not.toContain("상권지도에서 고르기");
     expect(markup).not.toContain("매장 면적");
     expect(markup).not.toContain("다음");
     expect(markup).not.toContain("진단할 주소");
@@ -41,7 +43,11 @@ describe("DiagnosisInputView 탐색 정보 단계", () => {
     expect(markup).toContain(`${neighborhood.name} · ${category.label}`);
     expect(markup).toContain("매장 면적");
     expect(markup).toContain("변경");
-    expect(markup).not.toContain("상권지도에서 고르기");
+    expect(markup).not.toContain("상권·업종 고르기");
+  });
+
+  it("`변경`은 지도로 가지 않고 조건 변경 창을 연다", () => {
+    expect(render(true)).toMatch(/aria-haspopup="dialog"[^>]*>\s*변경/);
   });
 
   it("제목 옆에 결과 미리보기 버튼을 둔다 (SCRUM-253)", () => {
