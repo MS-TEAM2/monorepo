@@ -12,6 +12,7 @@ import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
+import { DiagnosisLoading } from "@/components/screens/diagnosis-loading";
 import { DiagnosisReportEmpty } from "@/components/screens/diagnosis-report-empty";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
@@ -556,9 +557,7 @@ function DiagnosisOpenNotice({
   return (
     <div className="mx-auto max-w-xl space-y-3">
       {errorKind === null ? (
-        <p role="status" className="rounded-3xl border border-border bg-card p-5 text-sm text-ink-500 shadow-sm">
-          진단 결과를 불러오고 있어요.
-        </p>
+        <DiagnosisLoading />
       ) : (
         <>
           <ErrorNotice kind={errorKind} context="이 진단 결과를 열지 못했어요." onRetry={onRetry} onLogin={onLogin} />
