@@ -2,7 +2,7 @@
  * 예시 응답(더미) 등록소 (스펙 specs/fe-foundation R8).
  * 실제 API가 준비되기 전에는 화면 티켓이 여기에 예시 응답을 등록하고, API 클라이언트가 실제 요청 대신 돌려준다.
  * 등록하지 않은 주소는 실제 서버로 간다. 실제 API로 바꿀 때는 NEXT_PUBLIC_API_MODE=live 로 빌드한다.
- * 예시 응답을 그린 화면은 SampleDataBadge·SampleDataNotice 로 `예시 데이터`를 표시한다.
+ * 예시 응답을 그린 화면은 SampleDataNotice 로 `예시 데이터`를 표시한다.
  */
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

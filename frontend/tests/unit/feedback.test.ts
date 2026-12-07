@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ErrorNotice } from "@/components/feedback/error-notice";
-import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
+import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ApiError, ERROR_COPY, errorKindFromStatus, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 
 const noop = () => {};
@@ -63,8 +63,7 @@ describe("ErrorNotice", () => {
 });
 
 describe("예시 데이터 표시", () => {
-  it("배지와 안내에 '예시 데이터'가 보인다", () => {
-    expect(renderToStaticMarkup(createElement(SampleDataBadge))).toContain("예시 데이터");
+  it("안내에 '예시 데이터'가 보인다", () => {
     const notice = renderToStaticMarkup(createElement(SampleDataNotice));
     expect(notice).toContain("예시 데이터");
     expect(notice).toContain('role="note"');

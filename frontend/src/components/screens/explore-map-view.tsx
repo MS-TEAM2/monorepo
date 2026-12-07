@@ -1144,9 +1144,20 @@ export function ExploreMapView({
         // 캐시된 조건은 loading 이 false 라 이 표시가 뜨지 않는다. 그래서 기다리지 않고 핀이 바뀌는 즉시 보여 준다(SCRUM-374).
         // 화면 전체(조건 패널·하단 시트 포함)를 70% 흰 막으로 덮고, 마스코트는 그 위 정가운데에 둔다.
         // 패널이 흰색이라 20%로는 덮인 줄 모르고 마스코트 글자가 패널 글자와 섞여서 70%로 짙게 덮는다.
-        // 패널보다 앞(z-40)이라 시트에 가려지지 않는다. 받는 동안에는 지도와 패널을 누를 수 없다
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/70 backdrop-blur-sm">
-          <MascotLoader instant motion="walk" message="매장을 불러오는 중이에요…" />
+        // 앱·좁은 화면: 패널보다 앞(z-40)이라 시트에 가려지지 않는다. 받는 동안에는 지도와 시트를 누를 수 없다.
+        // 넓은 화면 웹: 지도만 덮는다. 지도 위 버튼(z-20)보다 앞, 조건 패널·접기 탭(z-30)보다 뒤(z-25)라
+        // 받는 동안에도 조건을 보고 고칠 수 있다. 마스코트는 보이는 지도(패널 오른쪽)의 가운데로 패널 폭의 절반만큼 옮기고,
+        // 패널을 접으면 되돌린다(길게 누르기 안내와 같은 방식)
+        <div className="absolute inset-0 z-40 bg-white/70 backdrop-blur-sm side:z-[25]">
+          <div
+            className={cn(
+              "absolute inset-0 flex items-center justify-center",
+              "side:translate-x-[clamp(170px,14%,200px)] side:transition-transform side:duration-300 side:ease-out motion-reduce:transition-none",
+              "side:group-has-[[data-side-collapsed]]/explore:translate-x-0",
+            )}
+          >
+            <MascotLoader instant motion="walk" message="매장을 불러오는 중이에요…" />
+          </div>
         </div>
       )}
       {/* 사용법 안내가 `지도를 길게 눌러 보세요`를 짚는 자리. 눈에 보이지 않고 누름을 가로채지 않는다 */}
@@ -1568,7 +1579,7 @@ export function ExploreMapView({
             layers.stores && "side:top-[68px]",
           )}
         >
-          네이버지도를 불러오지 못해 예시 지도를 보여 줘요
+          네이버지도를 불러오지 못해 간단한 지도로 보여 줘요
         </span>
       )}
       {layers.stores && (

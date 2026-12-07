@@ -43,7 +43,7 @@ export function locateMessage(kind: LocateResult["kind"]): string | null {
     case "found":
       return null;
     case "outside":
-      return "지금 위치 근처는 예시 지도에 없어요. 예시 상권 6곳 중에서 골라 주세요.";
+      return "지금 위치 근처는 아직 분석을 지원하지 않아요.";
     case "failed":
       return "현재 위치를 가져오지 못했어요. 위치 권한을 확인하거나 동 이름으로 찾아 주세요.";
     case "unsupported":

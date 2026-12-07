@@ -31,7 +31,6 @@ import {
 } from "react";
 import { AddressCandidates, candidateId } from "@/components/address-candidates";
 import { useSheetDrag } from "@/hooks/use-sheet-drag";
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Mascot } from "@/components/mascot";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -273,8 +272,7 @@ export function splitSeoulCandidates<T extends Pick<GeocodeResult, "address">>(
   return { seoul, outsideCount: items.length - seoul.length };
 }
 
-export const SAMPLE_MAP_OUTSIDE_MESSAGE =
-  "이 위치는 아직 예시 지도에 없어요. 예시 상권 6곳 근처의 주소나 상호를 골라 주세요.";
+export const SAMPLE_MAP_OUTSIDE_MESSAGE = "지금 위치 근처는 아직 분석을 지원하지 않아요.";
 export const AREA_SEARCH_FAILED_MESSAGE =
   "지금은 주소 검색을 쓸 수 없어요. 지도를 길게 누르거나 현재 위치로 골라 주세요.";
 
@@ -398,7 +396,7 @@ function SampleAreaSearch({
             검색하지 못했어요. 잠시 뒤 다시 입력해 주세요.
           </p>
         ) : state.items.length === 0 ? (
-          <p className="text-sm text-ink-500">찾는 상권이 없어요. 지금은 예시 상권 6곳만 검색돼요.</p>
+          <p className="text-sm text-ink-500">찾는 상권이 없어요. 지금은 분석할 수 있는 상권 6곳만 검색돼요.</p>
         ) : (
           <ul
             aria-label="상권 검색 결과"
@@ -756,10 +754,7 @@ function AreaSearchStep({
 
   const idle = (
     <div className="space-y-2 sheet:space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-ink-500">추천 상권</span>
-        <SampleDataBadge className="sheet:py-0" />
-      </div>
+      <span className="block text-xs font-bold text-ink-500">추천 상권</span>
       <div className="grid grid-cols-3 gap-2 sheet:gap-1.5">{NEIGHBORHOODS.map(chip)}</div>
     </div>
   );

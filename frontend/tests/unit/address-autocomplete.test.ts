@@ -60,7 +60,7 @@ describe("검색 후보를 예시 지도 위치로 (시작 선택 창)", () => {
         kind: "sample_outside",
       },
     );
-    expect(SAMPLE_MAP_OUTSIDE_MESSAGE).toContain("예시");
+    expect(SAMPLE_MAP_OUTSIDE_MESSAGE).toBe("지금 위치 근처는 아직 분석을 지원하지 않아요.");
   });
 });
 

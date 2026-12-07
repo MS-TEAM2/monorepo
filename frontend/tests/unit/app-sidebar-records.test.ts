@@ -48,15 +48,11 @@ describe("사이드바 분석기록 (SCRUM-284)", () => {
     expect(recordHref(confirmed!)).not.toBe(recordHref(review!).replace("c-needs_review", "c-confirmed"));
   });
 
-  it("목록·빈 목록, 예시 기록 항목에만 예시 표시 (SCRUM-353)", () => {
+  it("목록·빈 목록, 예시 기록에도 예시 데이터 배지를 붙이지 않는다", () => {
     const entries = recentRecords([DIAGNOSIS, { ...DIAGNOSIS, id: SAMPLE_DIAGNOSIS_ID, dong_name: "서교동" }], []);
     const html = renderToStaticMarkup(createElement(SidebarRecordList, { entries, onOpen: () => {} }));
     expect(html).toContain("진단: 공덕동 카페");
-    // 예시 모드(기본)에서 미리 넣은 예시 진단 한 건에만 붙는다
-    expect(html.match(/예시 데이터/g)).toHaveLength(1);
-    expect(
-      renderToStaticMarkup(createElement(SidebarRecordList, { entries, onOpen: () => {}, isSample: () => false })),
-    ).not.toContain("예시 데이터");
+    expect(html).not.toContain("예시 데이터");
     expect(renderToStaticMarkup(createElement(SidebarRecordList, { entries: [], onOpen: () => {} }))).toContain(
       "아직 분석기록이 없어요",
     );

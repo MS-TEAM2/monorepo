@@ -1,23 +1,9 @@
 import type { ReactNode } from "react";
 import { FlaskConical } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export const SAMPLE_DATA_LABEL = "예시 데이터";
-
-/**
- * 예시 응답으로 그린 값 옆에 붙이는 배지 (스펙 R8).
- * 실제 API로 바꾸면 이 배지를 빼면 된다. 예시 값을 실제처럼 보이게 두지 않는다.
- */
-export function SampleDataBadge({ className }: { className?: string }) {
-  return (
-    <Badge variant="coral-soft" className={className} data-sample-data="">
-      <FlaskConical aria-hidden="true" />
-      {SAMPLE_DATA_LABEL}
-    </Badge>
-  );
-}
 
 /** 화면이나 카드 전체가 예시 응답일 때 위에 두는 안내 */
 export function SampleDataNotice({ children, className }: { children?: ReactNode; className?: string }) {

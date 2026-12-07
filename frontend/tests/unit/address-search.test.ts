@@ -57,10 +57,10 @@ describe("주소 선택", () => {
 });
 
 describe("AddressSearch", () => {
-  it("입력칸·검색 버튼·예시 데이터 표시를 그린다", () => {
+  it("입력칸·검색 버튼을 그리고 예시 데이터 배지는 붙이지 않는다", () => {
     const markup = renderToStaticMarkup(createElement(AddressSearch, { onSelect: () => {} }));
     expect(markup).toContain('role="search"');
     expect(markup).toContain("주소 검색");
-    expect(markup).toContain("예시 데이터");
+    expect(markup).not.toContain("예시 데이터");
   });
 });

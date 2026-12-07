@@ -329,7 +329,6 @@ describe("S06 화면", () => {
       createElement(DiagnosisTarget, {
         status,
         diagnosis: status === "ready" ? SAMPLE_DIAGNOSIS_DETAIL : null,
-        sample: false,
         onRetry: vi.fn(),
         onUnlink: vi.fn(),
       }),

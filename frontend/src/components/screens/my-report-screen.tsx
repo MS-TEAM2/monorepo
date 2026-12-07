@@ -14,7 +14,6 @@ import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 
 import { ErrorNotice } from "@/components/feedback/error-notice";
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { notify } from "@/components/feedback/toast";
 import { MyAccountMenu, MyProfileCard } from "@/components/screens/my-account-menu";
 import { MyChecklistCard } from "@/components/screens/my-checklist-card";
@@ -54,7 +53,6 @@ import {
 } from "@/lib/record-pages";
 import { isSelectionFull } from "@/lib/record-selection";
 import { reportHref } from "@/lib/routes";
-import { isSampleRecord } from "@/lib/sample-records";
 import { cn } from "@/lib/utils";
 
 const CONTRACT_STATUS: Record<ContractListItem["status"], { label: string; tone: string }> = {
@@ -229,7 +227,6 @@ function DiagnosisList({
                 <span>
                   {item.dong_name} · {categoryLabel(item.category_id)}
                 </span>
-                {isSampleRecord("diagnosis", item.id) && <SampleDataBadge />}
               </p>
               {!select && (
                 <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />
@@ -273,7 +270,6 @@ function ContractList({
                     임대차 계약서
                     {item.diagnosis && ` · ${categoryLabel(item.diagnosis.category_id)}`}
                   </span>
-                  {isSampleRecord("contract", item.id) && <SampleDataBadge />}
                 </p>
                 {!select && (
                   <ChevronRight className="size-4 shrink-0 text-ink-400 group-hover:text-primary" aria-hidden="true" />

@@ -329,7 +329,7 @@ export function ExploreScreen() {
       if (result.kind === "outside") {
         fly();
         notify.info("지도를 내 위치로 옮겼어요", {
-          description: "이 근처는 아직 예시 지도에 없어 분석은 예시 상권 6곳에서 할 수 있어요.",
+          description: "이 근처는 아직 분석을 지원하지 않아요. 지금은 상권 6곳에서 분석할 수 있어요.",
         });
         return;
       }
