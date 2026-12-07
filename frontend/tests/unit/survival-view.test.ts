@@ -4,7 +4,14 @@ import { createDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { toDiagnosisCreateRequest } from "@/lib/diagnosis-costs";
 import { EXAMPLE_FORM, INITIAL_FORM } from "@/lib/mock/startup/data";
 import { saveSession, type SessionStorageLike } from "@/lib/session";
-import { firstYearRow, survivalSummary, toSurvivalView, type SurvivalView } from "@/lib/survival-view";
+import {
+  firstYearRow,
+  headlineRow,
+  survivalDropNote,
+  survivalSummary,
+  toSurvivalView,
+  type SurvivalView,
+} from "@/lib/survival-view";
 
 type Survival = DiagnosisDetail["survival"];
 
@@ -43,6 +50,40 @@ const MODEL: Survival = {
   interval_level: 0.95,
   sample_size: 1200,
   reason: null,
+};
+
+/** 1·2·3년 모두 위치 조건 모델 값 */
+const LOCATION: Survival = {
+  ...MODEL,
+  points: [
+    {
+      month: 12,
+      method: "logistic",
+      scope: "location_category",
+      probability: 0.949,
+      lower: 0.94,
+      upper: 0.957,
+      baseline: 0.868,
+    },
+    {
+      month: 24,
+      method: "logistic",
+      scope: "location_category",
+      probability: 0.846,
+      lower: 0.831,
+      upper: 0.86,
+      baseline: 0.726,
+    },
+    {
+      month: 36,
+      method: "logistic",
+      scope: "location_category",
+      probability: 0.704,
+      lower: 0.674,
+      upper: 0.734,
+      baseline: 0.604,
+    },
+  ],
 };
 
 const BASELINE_ONLY: Survival = {
@@ -147,8 +188,8 @@ describe("생존 결과 변환 (R1·R5·R6)", () => {
 
 describe("한 줄 결론의 생존 문장 (R3)", () => {
   const views: [SurvivalView, boolean][] = [
-    [toSurvivalView(MODEL, []), true],
-    [toSurvivalView({ ...MODEL, points: [{ ...MODEL.points[1]!, probability: 0.7 }] }, []), true],
+    [toSurvivalView(LOCATION, []), true],
+    [toSurvivalView({ ...LOCATION, points: [{ ...LOCATION.points[2]!, probability: 0.55 }] }, []), true],
     [toSurvivalView(BASELINE_ONLY, []), false],
     [toSurvivalView(BASELINE_ONLY, []), true],
     [toSurvivalView(unavailable("insufficient_data"), []), true],
@@ -156,9 +197,9 @@ describe("한 줄 결론의 생존 문장 (R3)", () => {
     [{ status: "loading" }, true],
   ];
 
-  it("기준선이면 기준선임을, 모델이면 서울 같은 업종과 비교만 말한다", () => {
-    expect(survivalSummary(views[0]![0], true)).toBe("이 위치 조건의 1년 생존추정은 서울 같은 업종보다 높아요.");
-    expect(survivalSummary(views[1]![0], true)).toBe("이 위치 조건의 1년 생존추정은 서울 같은 업종보다 낮아요.");
+  it("기준선이면 기준선임을, 모델이면 3년 값을 서울 같은 업종과 비교만 말한다", () => {
+    expect(survivalSummary(views[0]![0], true)).toBe("이 위치 조건의 3년 생존추정은 서울 같은 업종보다 높아요.");
+    expect(survivalSummary(views[1]![0], true)).toBe("이 위치 조건의 3년 생존추정은 서울 같은 업종보다 낮아요.");
     expect(survivalSummary(views[2]![0], false)).toContain("면적을 넣지 않아");
     expect(survivalSummary(views[3]![0], true)).toContain("자리의 이력 자료가 없어");
     expect(survivalSummary(views[4]![0], true)).toContain("자료가 부족해");
@@ -168,6 +209,24 @@ describe("한 줄 결론의 생존 문장 (R3)", () => {
     for (const [view, area] of views) {
       expect(survivalSummary(view, area)).not.toMatch(/계약하세요|하지 마세요|망해요|성공해요|확실/);
     }
+  });
+
+  it("3년이 서울 업종 기준선이면 1년이 위치 모델이어도 기준선이라고 말한다", () => {
+    expect(survivalSummary(toSurvivalView(MODEL, []), true)).toContain("자리의 이력 자료가 없어");
+  });
+
+  it("앞세우는 값은 3년이고, 3년이 없으면 가장 긴 기간 값이다", () => {
+    expect(headlineRow(toSurvivalView(MODEL, []))?.year).toBe(3);
+    expect(headlineRow(toSurvivalView(BASELINE_ONLY, []))?.year).toBe(1);
+    expect(headlineRow({ status: "loading" })).toBeNull();
+  });
+
+  it("1년에서 3년 사이에 줄어든 폭을 받은 값으로만 말한다", () => {
+    expect(survivalDropNote(toSurvivalView(LOCATION, []))).toBe(
+      "1년엔 94.9%가 영업을 이어 가지만 3년이 되면 70.4%로 24.5%p 줄어요. 오래 버틸 수 있는지는 3년 값으로 보세요.",
+    );
+    expect(survivalDropNote(toSurvivalView(BASELINE_ONLY, []))).toBeNull();
+    expect(survivalDropNote({ status: "not_run" })).toBeNull();
   });
 
   it("1년 값이 없으면 첫 값을, 결과가 없으면 null 을 준다", () => {

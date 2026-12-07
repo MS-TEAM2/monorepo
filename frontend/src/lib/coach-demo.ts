@@ -77,7 +77,7 @@ const REPORT_STEPS: DemoStep[] = [
     path: DEMO_PREVIEW_PATH,
     target: "report-summary",
     title: "한눈에 보는 결론",
-    body: "1년 생존 추정과 손익분기 매출 같은 핵심 숫자를 맨 위에서 먼저 알려 줘요.",
+    body: "3년 생존 추정과 손익분기 매출 같은 핵심 숫자를 맨 위에서 먼저 알려 줘요.",
     placement: "auto",
     waitMs: 4000,
   },
@@ -86,7 +86,7 @@ const REPORT_STEPS: DemoStep[] = [
     path: DEMO_PREVIEW_PATH,
     target: "report-survival",
     title: "생존 가능성",
-    body: "1·2·3년 생존확률을 막대로 보여 주고, 생존에 영향을 준 위험 요인과 긍정 요인도 함께 알려 줘요.",
+    body: "3년 생존확률을 먼저 보여 주고, 1·2·3년 변화와 생존에 영향을 준 위험 요인·긍정 요인도 함께 알려 줘요.",
     placement: "auto",
   },
   {

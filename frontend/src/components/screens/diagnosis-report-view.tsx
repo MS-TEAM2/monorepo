@@ -15,7 +15,9 @@ import { MascotSpinner } from "@/components/mascot";
 import { formatMan, formatManAmount } from "@/lib/mock/startup/calc";
 import type { Category, FormState, Neighborhood, Report } from "@/lib/mock/startup/types";
 import {
-  firstYearRow,
+  baselineDiff,
+  headlineRow,
+  survivalDropNote,
   survivalSummary,
   type FactorView,
   type SurvivalRow,
@@ -77,7 +79,7 @@ export function DiagnosisReportView({
   onGoGuide,
 }: DiagnosisReportViewProps) {
   const { profit } = report;
-  const year1 = firstYearRow(report.survival);
+  const headline = headlineRow(report.survival);
   const conclusion = buildConclusion({ areaProvided, report });
   const inApp = useAppInfo() !== null;
 
@@ -101,15 +103,15 @@ export function DiagnosisReportView({
         {changedSelection && <ChangedSelectionNotice {...changedSelection} />}
         <dl className="mt-4 grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl bg-secondary p-3.5">
-            <dt className="text-sm text-ink-500">1년 생존추정</dt>
-            {year1 ? (
+            <dt className="text-sm text-ink-500">{headline?.year ?? 3}년 생존추정</dt>
+            {headline ? (
               <>
                 <dd className="mt-1 text-2xl font-extrabold text-foreground tabular-nums">
                   <span className="marker">
-                    <AnimatedPercent value={year1.prob} />
+                    <AnimatedPercent value={headline.prob} />
                   </span>
                 </dd>
-                <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(year1)}</dd>
+                <dd className="text-xs text-ink-400 tabular-nums">{baselineCompare(headline)}</dd>
               </>
             ) : (
               <>
@@ -227,12 +229,14 @@ const SURVIVAL_STATUS_LABEL: Record<SurvivalView["status"], string> = {
   not_run: "진단 전",
 };
 
-/** 1년 값 아래 비교 문구. 기준선 값이면 비교하지 않는다 */
+/** 3년 값 아래 비교 문구. 기준선 값이면 비교하지 않는다 */
 function baselineCompare(row: SurvivalRow): string {
-  if (row.usesBaseline || row.baseline === null) return "서울 같은 업종 기준";
-  const diff = Math.round((row.prob - row.baseline) * 10) / 10;
-  return `서울 같은 업종 ${row.baseline}% (${diff >= 0 ? `+${diff}` : diff}%p)`;
+  const diff = baselineDiff(row);
+  if (diff === null) return "서울 같은 업종 기준";
+  return `서울 같은 업종 ${row.baseline}% (${formatDiff(diff)}%p)`;
 }
+
+const formatDiff = (diff: number): string => (diff >= 0 ? `+${diff}` : `${diff}`);
 
 /** S05 한 줄 결론과 다음 행동. 계약하라·말라고 단정하지 않는다 (스펙 R3). */
 function buildConclusion({ areaProvided, report }: { areaProvided: boolean; report: Report }): {
@@ -251,7 +255,7 @@ function buildConclusion({ areaProvided, report }: { areaProvided: boolean; repo
     survival.status === "not_run"
       ? "진단 입력에서 진단하기를 누르면 생존확률도 볼 수 있어요."
       : survival.status === "available" && !areaProvided
-        ? "면적을 넣으면 위치 조건을 반영한 1년 생존확률을 볼 수 있어요."
+        ? "면적을 넣으면 위치 조건을 반영한 3년 생존확률을 볼 수 있어요."
         : !profit.hasExpectedSales
           ? "예상 월매출을 넣으면 월손익과 손익분기 월세도 볼 수 있어요."
           : "계약서 조건까지 넣어 손익을 다시 확인해 보세요.";
@@ -263,7 +267,7 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
     return (
       <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-sm" aria-live="polite">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
+          <h3 className="font-extrabold text-foreground">3년 생존확률</h3>
           {survival.status === "loading" ? (
             <span role="img" aria-label="불러오는 중">
               <MascotSpinner motion="lights" className="size-5" />
@@ -289,7 +293,9 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
   const { rows, intervalLevelPct, sampleSize, riskFactors, positiveFactors } = survival;
   const hasRange = rows.some((r) => r.low !== null && r.high !== null);
   const hasBaselineMark = rows.some((r) => !r.usesBaseline && r.baseline !== null);
-  const year1UsesBaseline = rows.some((r) => r.year === 1 && r.usesBaseline);
+  const headline = headlineRow(survival);
+  const headlineDiff = headline ? baselineDiff(headline) : null;
+  const dropNote = survivalDropNote(survival);
   const rangeNote = [
     intervalLevelPct !== null ? `범위는 ${intervalLevelPct}% 구간이에요.` : null,
     sampleSize !== null ? `근거 표본 ${sampleSize.toLocaleString("ko-KR")}건.` : null,
@@ -302,8 +308,34 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
         data-coach="report-survival"
         className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm"
       >
-        <h3 className="font-extrabold text-foreground">1·2·3년 생존확률</h3>
-        <SurvivalChart rows={rows} />
+        {headline && (
+          // 1년은 대개 높아 차이가 잘 드러나지 않으므로 3년을 먼저 크게 보여 준다
+          <div className="rounded-2xl bg-primary-soft p-4">
+            <div className="flex items-end justify-between gap-3 tabular-nums">
+              <div>
+                <h3 className="text-sm font-extrabold text-primary">{headline.year}년 생존확률</h3>
+                <p className="mt-0.5 text-4xl font-extrabold text-primary">
+                  <AnimatedPercent value={headline.prob} />
+                </p>
+              </div>
+              <p className="text-right text-xs text-ink-500">
+                {headlineDiff === null ? (
+                  "서울 같은 업종 기준"
+                ) : (
+                  <>
+                    서울 같은 업종 {headline.baseline}%
+                    <span className="mt-0.5 block text-sm font-bold text-ink-700">
+                      {formatDiff(headlineDiff)}%p {headlineDiff >= 0 ? "높아요" : "낮아요"}
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+            {dropNote && <p className="mt-2 text-sm text-ink-600">{dropNote}</p>}
+          </div>
+        )}
+        <h4 className="text-sm font-bold text-ink-700">연도별 변화</h4>
+        <SurvivalChart rows={rows} highlightYear={headline?.year ?? null} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500" aria-label="막대 읽는 법">
           <li className="flex items-center gap-1.5">
             <span className="h-2 w-4 rounded-full bg-primary" aria-hidden="true" />
@@ -327,9 +359,9 @@ function SurvivalPanel({ survival }: { survival: SurvivalView }) {
           <span>
             같은 업종 통계로 낸 추정이고, 특정 가게의 확정 예측이 아니에요. 월세는 생존확률에 쓰지 않아요.
             {rangeNote && <span className="mt-0.5 block text-xs text-ink-400">{rangeNote}</span>}
-            {year1UsesBaseline && (
+            {headline?.usesBaseline && (
               <span className="mt-0.5 block text-xs text-ink-400">
-                지금은 1년도 서울 업종 단위 결과라 다른 자리와 생존확률로 비교하기 어려워요.
+                지금은 {headline.year}년이 서울 업종 단위 결과라 다른 자리와 생존확률로 비교하기 어려워요.
               </span>
             )}
           </span>

@@ -7,19 +7,46 @@ import { cn } from "@/lib/utils";
 const STAGGER_MS = 140;
 const BAR_MS = 900;
 
-/** 1·2·3년 생존확률 막대. 줄마다 차례로 차오르고, 범위·기준선이 뒤따라 나타난다. */
-export function SurvivalChart({ rows }: { rows: readonly SurvivalRow[] }) {
+/**
+ * 1·2·3년 생존확률 막대. 줄마다 차례로 차오르고, 범위·기준선이 뒤따라 나타난다.
+ * highlightYear 줄은 테두리·진한 막대로 앞세우고, 나머지는 숫자와 막대를 한 단계 낮춘다.
+ */
+export function SurvivalChart({
+  rows,
+  highlightYear = null,
+}: {
+  rows: readonly SurvivalRow[];
+  highlightYear?: number | null;
+}) {
   const entered = useEntered();
   return (
-    <ul className="space-y-5">
+    <ul className="space-y-4">
       {rows.map((row, index) => (
-        <SurvivalBar key={row.year} row={row} delay={index * STAGGER_MS} entered={entered} />
+        <SurvivalBar
+          key={row.year}
+          row={row}
+          delay={index * STAGGER_MS}
+          entered={entered}
+          emphasis={highlightYear === null ? "normal" : row.year === highlightYear ? "strong" : "muted"}
+        />
       ))}
     </ul>
   );
 }
 
-function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number; entered: boolean }) {
+type Emphasis = "normal" | "strong" | "muted";
+
+function SurvivalBar({
+  row,
+  delay,
+  entered,
+  emphasis,
+}: {
+  row: SurvivalRow;
+  delay: number;
+  entered: boolean;
+  emphasis: Emphasis;
+}) {
   const shown = useCountUp(row.prob, { delay });
   const transition = (property: string, extraDelay = 0, ms = BAR_MS) => ({
     transitionProperty: property,
@@ -31,18 +58,43 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
   return (
     <li
       data-motion=""
-      className={cn("space-y-2", entered ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0")}
+      className={cn(
+        "space-y-2",
+        emphasis === "strong" && "-mx-3 rounded-2xl border border-brand-200 p-3",
+        entered ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
+      )}
       style={transition("opacity, transform", 0, 500)}
     >
       <div className="flex items-baseline justify-between tabular-nums">
-        <span className="text-sm font-bold text-ink-700">{row.year}년</span>
-        <span className="text-2xl font-extrabold text-primary" aria-label={`${row.prob}%`}>
+        <span
+          className={cn(
+            "flex items-center gap-1.5 text-sm font-bold",
+            emphasis === "muted" ? "text-ink-500" : "text-ink-700",
+          )}
+        >
+          {row.year}년
+          {emphasis === "strong" && (
+            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] leading-none font-bold text-primary-foreground">
+              핵심
+            </span>
+          )}
+        </span>
+        <span
+          className={cn("font-extrabold text-primary", emphasis === "muted" ? "text-lg opacity-70" : "text-2xl")}
+          aria-label={`${row.prob}%`}
+        >
           {shown.toFixed(1)}
-          <span className="ml-0.5 text-base">%</span>
+          <span className={cn("ml-0.5", emphasis === "muted" ? "text-sm" : "text-base")}>%</span>
         </span>
       </div>
 
-      <div className="relative h-3.5 rounded-full bg-muted" aria-hidden="true">
+      <div
+        className={cn(
+          "relative rounded-full bg-muted",
+          emphasis === "muted" ? "h-2.5" : emphasis === "strong" ? "h-4" : "h-3.5",
+        )}
+        aria-hidden="true"
+      >
         {/* 범위 띠: 막대가 거의 다 찬 뒤 옆으로 퍼진다. 범위가 없으면 그리지 않는다 */}
         {row.low !== null && row.high !== null && (
           <div
@@ -61,7 +113,10 @@ function SurvivalBar({ row, delay, entered }: { row: SurvivalRow; delay: number;
         {/* 값 막대 */}
         <div
           data-motion=""
-          className="absolute inset-y-0.5 left-0.5 rounded-full bg-primary"
+          className={cn(
+            "absolute inset-y-0.5 left-0.5 rounded-full",
+            emphasis === "muted" ? "bg-primary/45" : "bg-primary",
+          )}
           style={{ width: entered ? `calc(${row.prob}% - 2px)` : "0%", ...transition("width") }}
         />
         {/* 서울 같은 업종 기준선: 위에서 내려와 꽂힌다 */}
