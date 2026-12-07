@@ -31,7 +31,6 @@ import {
 } from "react";
 import { AddressCandidates, candidateId } from "@/components/address-candidates";
 import { useSheetDrag } from "@/hooks/use-sheet-drag";
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Mascot } from "@/components/mascot";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -395,7 +394,7 @@ function SampleAreaSearch({
             검색하지 못했어요. 잠시 뒤 다시 입력해 주세요.
           </p>
         ) : state.items.length === 0 ? (
-          <p className="text-sm text-ink-500">찾는 상권이 없어요. 지금은 예시 상권 6곳만 검색돼요.</p>
+          <p className="text-sm text-ink-500">찾는 상권이 없어요. 지금은 분석할 수 있는 상권 6곳만 검색돼요.</p>
         ) : (
           <ul
             aria-label="상권 검색 결과"
@@ -753,10 +752,7 @@ function AreaSearchStep({
 
   const idle = (
     <div className="space-y-2 sheet:space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-ink-500">추천 상권</span>
-        <SampleDataBadge className="sheet:py-0" />
-      </div>
+      <span className="block text-xs font-bold text-ink-500">추천 상권</span>
       <div className="grid grid-cols-3 gap-2 sheet:gap-1.5">{NEIGHBORHOODS.map(chip)}</div>
     </div>
   );

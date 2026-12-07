@@ -36,9 +36,6 @@ const SAMPLE_OTHER_DIAGNOSIS_LIST_ITEM: DiagnosisListItem = {
   expires_at: "2026-12-20T00:00:00Z",
 };
 
-/** 목록(A10)에 처음부터 들어 있는 예시 진단. 화면은 이 기록에만 `예시 데이터` 를 붙인다 (SCRUM-353) */
-export const SAMPLE_DIAGNOSIS_LIST_IDS: readonly string[] = [SAMPLE_DIAGNOSIS_ID, SAMPLE_OTHER_DIAGNOSIS_ID];
-
 // A10: 로그인 필요. 예시 진단 2건이 있다고 보고, 이 탭에서 진단하기(A09)로 만든 진단을 최신순으로 앞에 둔다.
 // 커서는 예시에서만 쓰는 건너뛸 개수다
 defineMock("GET", "/api/v1/diagnoses", ({ authenticated, query }) => {

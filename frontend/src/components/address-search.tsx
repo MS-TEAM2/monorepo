@@ -5,7 +5,6 @@ import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { AddressCandidates, candidateId } from "@/components/address-candidates";
 import { ErrorNotice } from "@/components/feedback/error-notice";
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MascotSpinner } from "@/components/mascot";
@@ -103,12 +102,9 @@ export function AddressSearch({ onSelect, defaultQuery = "", label = "주소 검
   return (
     <div className="flex flex-col gap-3">
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-2" role="search">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor={inputId} className="text-sm font-bold text-foreground">
-            {label}
-          </label>
-          {geocoder.isSample && <SampleDataBadge />}
-        </div>
+        <label htmlFor={inputId} className="text-sm font-bold text-foreground">
+          {label}
+        </label>
         <div className="flex gap-2">
           <Input
             id={inputId}

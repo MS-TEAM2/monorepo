@@ -4,7 +4,6 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { SampleDataBadge } from "@/components/feedback/sample-data";
 import { CONTRACT_ACTION_CLASS, ContractAction, ContractNotice } from "@/components/screens/contract-frame";
 import { useContractRecords } from "@/components/screens/use-contract-records";
 import { MascotSpinner } from "@/components/mascot";
@@ -19,7 +18,6 @@ import {
 } from "@/lib/contract-records";
 import { CONTRACT_RECORDS_PATH, daysLeft, formatRecordTime } from "@/lib/my-report-view";
 import { contractReviewHref } from "@/lib/routes";
-import { isSampleRecord } from "@/lib/sample-records";
 import { cn } from "@/lib/utils";
 
 const STATUS_TONES: Record<ContractListItem["status"], string> = {
@@ -140,8 +138,6 @@ function ContractRecordLink({ item, now }: { item: ContractListItem; now: Date }
             {CONTRACT_STATUS_LABELS[item.status]}
           </span>
           <span className="font-bold text-foreground">임대차 계약서{category && ` · ${category}`}</span>
-          {/* 예시 데이터 표시는 목록 제목이 아니라 예시 기록 옆에만 붙인다(마이페이지와 같다, SCRUM-353) */}
-          {isSampleRecord("contract", item.id) && <SampleDataBadge />}
         </span>
         <span className="block text-sm break-words text-ink-600">
           {diagnosis ? diagnosis.address : "진단 연결 없음"}

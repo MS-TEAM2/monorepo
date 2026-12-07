@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode 
 
 import { GuestPreviewNote } from "@/components/auth/guest-preview-note";
 import { useRequireLogin } from "@/components/auth/login-required";
-import { SampleDataBadge, SampleDataNotice } from "@/components/feedback/sample-data";
+import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { alertAt, notify } from "@/components/feedback/toast";
 import { ContractScan } from "@/components/illustrations";
 import { CheckCircle } from "@/components/screens/check-circle";
@@ -20,7 +20,6 @@ import { MascotSpinner } from "@/components/mascot";
 import { createContract } from "@/lib/api/contracts";
 import { getDiagnosis, type DiagnosisDetail } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
-import { isDiagnosisMockMode } from "@/lib/api/mock";
 import { categoryLabel } from "@/lib/categories";
 import {
   CONTRACT_CONSENT_REFUSAL,
@@ -281,7 +280,6 @@ export function ContractUpload({
       <DiagnosisTarget
         status={link}
         diagnosis={current?.detail ?? null}
-        sample={isDiagnosisMockMode()}
         onRetry={() => {
           setLoaded(null);
           setAttempt((count) => count + 1);
@@ -634,13 +632,11 @@ function ConsentRow({
 export function DiagnosisTarget({
   status,
   diagnosis,
-  sample,
   onRetry,
   onUnlink,
 }: {
   status: DiagnosisLinkStatus;
   diagnosis: DiagnosisDetail | null;
-  sample: boolean;
   onRetry: () => void;
   onUnlink: () => void;
 }) {
@@ -656,10 +652,7 @@ export function DiagnosisTarget({
   if (status === "ready" && diagnosis) {
     return (
       <section aria-label="연결할 진단" className="space-y-1 rounded-2xl border border-brand-200 bg-primary-soft p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-bold text-primary">이 진단에 연결해요</h2>
-          {sample && <SampleDataBadge />}
-        </div>
+        <h2 className="text-xs font-bold text-primary">이 진단에 연결해요</h2>
         <p className="font-extrabold text-foreground">{diagnosis.address}</p>
         <p className="text-sm text-ink-600">
           {categoryLabel(diagnosis.category_id)} · 입력 월세 {formatMan(diagnosis.costs.monthly_rent)} (부가세{" "}
