@@ -114,7 +114,7 @@ type Result =
 /**
  * 마이페이지 맨 아래 계정 메뉴. 자주 쓰지 않고 되돌릴 수 없는 동작이라 작게 둔다.
  * 로그아웃은 한 줄 메뉴, 데이터 삭제·회원 탈퇴는 회색 글자 버튼이고, 누르면 확인 창을 띄운다.
- * 동작과 결과 문구는 계정 화면(AccountSection·DeleteMyData)과 같다 (A02·A29·A30).
+ * 결과 문구는 about-data 의 DeletionResult·WithdrawResult 를 함께 쓴다 (A02·A29·A30).
  */
 export function MyAccountMenu({
   onCleared,

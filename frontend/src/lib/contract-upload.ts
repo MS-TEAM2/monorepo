@@ -69,6 +69,32 @@ export function linkableDiagnosisId(linkId: string | null, status: DiagnosisLink
 }
 
 /**
+ * 사용자가 X 로 연결을 끊은 진단. 탭을 옮겼다 와도 계약서 탭은 마지막 주소(`?diagnosis=`)를 다시 열어
+ * 끊은 연결이 되살아나므로, 이 탭(메모리)에서는 다시 잇지 않는다. 새로 진단하거나 진단 결과에서 `계약서 검토`로
+ * 다시 넘어오면 다시 잇는다(allowDiagnosisLink).
+ * 새로고침하면 비워진다(저장소에 쓰지 않는다)
+ */
+const unlinkedDiagnoses = new Set<string>();
+
+export function forgetDiagnosisLink(diagnosisId: string): void {
+  unlinkedDiagnoses.add(diagnosisId);
+}
+
+/** 진단 결과에서 `계약서 검토`로 직접 넘어오면 전에 끊은 진단이라도 다시 잇는다 */
+export function allowDiagnosisLink(diagnosisId: string): void {
+  unlinkedDiagnoses.delete(diagnosisId);
+}
+
+export function isDiagnosisLinkForgotten(diagnosisId: string): boolean {
+  return unlinkedDiagnoses.has(diagnosisId);
+}
+
+/** 테스트용: 끊은 연결 기억을 비운다 */
+export function resetForgottenDiagnosisLinks(): void {
+  unlinkedDiagnoses.clear();
+}
+
+/**
  * 계약 화면의 `진단 결과`가 여는 진단. 없으면 null.
  * 올리기 단계는 지금 연결하려는 진단이고, 그 뒤는 올릴 때 연결한 진단이다.
  */

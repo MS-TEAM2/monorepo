@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { Calculator, ChevronLeft, CircleAlert, ClipboardList, Eye, TriangleAlert } from "lucide-react";
@@ -15,6 +15,7 @@ import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
 import { DiagnosisLoading } from "@/components/screens/diagnosis-loading";
 import { DiagnosisReportEmpty } from "@/components/screens/diagnosis-report-empty";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
+import { DiagnosisDeleteButton } from "@/components/screens/diagnosis-delete";
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
 import { EntryModal, type StepId } from "@/components/screens/entry-modal";
 import { ExploreMapView } from "@/components/screens/explore-map-view";
@@ -23,6 +24,7 @@ import { GuideView } from "@/components/screens/guide-view";
 import { DiagnosisGuestIntro } from "@/components/screens/diagnosis-guest-intro";
 import { PageShell } from "@/components/screens/page-shell";
 import { useStartup } from "@/components/screens/startup-provider";
+import { useFromRecords } from "@/components/screens/use-from-records";
 import { useGoScreen } from "@/components/screens/use-go-screen";
 import { useRentSimulation } from "@/components/screens/use-rent-simulation";
 import {
@@ -62,6 +64,8 @@ import {
   sameChecklistRecord,
 } from "@/lib/checklist/account";
 import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
+import { allowDiagnosisLink } from "@/lib/contract-upload";
+import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
 import { useSessionStatus } from "@/lib/use-session";
 
@@ -582,6 +586,8 @@ export function DiagnosisReportScreen() {
     () => "",
   );
   const requestedId = parseReportQuery(new URLSearchParams(search))?.id ?? null;
+  const fromRecords = useFromRecords();
+  const router = useRouter();
   // 진단에 쓴 입력값 보기 (읽기 전용, SCRUM-247)
   const [inputsOpen, setInputsOpen] = useState(false);
   // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다
@@ -612,7 +618,7 @@ export function DiagnosisReportScreen() {
   // 주소의 진단을 열기 전이나 열지 못했을 때는 보관 중인 다른 결과를 보여 주지 않는다
   if (idToOpen !== null) {
     return (
-      <PageShell back={{ fallbackHref: "/diagnose" }}>
+      <PageShell back={{ fallbackHref: "/diagnose", label: "처음으로" }}>
         <DiagnosisOpenNotice
           errorKind={failureKind}
           onRetry={() => {
@@ -630,14 +636,26 @@ export function DiagnosisReportScreen() {
   // 진단하거나 보관한 진단을 열면 diagnosedForm 이 채워진다
   if (!report || s.diagnosedForm === null) {
     return (
-      <PageShell back={{ fallbackHref: "/diagnose" }}>
+      <PageShell back={{ fallbackHref: "/diagnose", label: "처음으로" }}>
         <DiagnosisReportEmpty onPickOnMap={() => go("map")} />
       </PageShell>
     );
   }
 
+  // 기록 목록에서 연 진단이면 오른쪽 위에 휴지통을 둔다. 지우면 진단 전체 목록으로 돌아가고 화면 상태의 진단을 비운다
+  const deletableId = fromRecords && requestedId !== null && requestedId === matchedDiagnosisId ? requestedId : null;
+  const deleteAction = deletableId && (
+    <DiagnosisDeleteButton
+      diagnosisId={deletableId}
+      onDeleted={() => {
+        router.replace(MY_REPORT_PATHS.diagnoses);
+        s.forgetDiagnoses([deletableId]);
+      }}
+    />
+  );
+
   return (
-    <PageShell back={{ fallbackHref: "/diagnose" }}>
+    <PageShell back={{ fallbackHref: "/diagnose", label: "처음으로", action: deleteAction }}>
       {report && (
         <DiagnosisReportView
           // 제목은 진단 때 위치·업종이다. 지도에서 바꿨으면 지금 고른 값과 다시 진단하기를 안내한다 (SCRUM-242)
@@ -659,8 +677,12 @@ export function DiagnosisReportScreen() {
           isSliderSyncing={rentSimulation.syncing}
           onViewInputs={() => setInputsOpen(true)}
           canViewInputs={s.diagnosedForm !== null}
-          // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다
-          onGoContract={() => navigate(contractHref(matchedDiagnosisId))}
+          // 지금 위치·업종과 다른 진단은 넘기지 않고 연결 없이 계약 화면으로 간다.
+          // 계약서 화면에서 이 진단의 연결을 끊었더라도 여기서 넘어가면 다시 잇는다
+          onGoContract={() => {
+            if (matchedDiagnosisId) allowDiagnosisLink(matchedDiagnosisId);
+            navigate(contractHref(matchedDiagnosisId));
+          }}
           // 진단한 업종을 넘긴다. 체크리스트 기록이 있으면 체크리스트 화면이 기록을 먼저 보여 준다 (SCRUM-166)
           onGoGuide={() => navigate(guideHref(isCategoryId(s.category.id) ? s.category.id : undefined))}
         />
@@ -745,7 +767,7 @@ export function DiagnosisPreviewScreen() {
   // 로그인 없이 열리는 화면이다 (SCRUM-325). 진단 입력(S04)은 로그인해야 쓸 수 있어 버튼이 로그인 창을 띄운다
   const guest = useSessionStatus() !== "logged_in";
   return (
-    <PageShell back={{ fallbackHref: "/diagnose" }}>
+    <PageShell back={{ fallbackHref: "/diagnose", label: "처음으로" }}>
       <div className="mx-auto max-w-xl space-y-4">
         <div
           role="note"

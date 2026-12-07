@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BulkDeleteBar, SelectToggle } from "@/components/screens/record-bulk-delete";
+import { RecordDeleteTools } from "@/components/screens/record-bulk-delete";
 import type { BulkDeleteResponse } from "@/lib/api/diagnoses";
 import { ApiError } from "@/lib/api/errors";
 import { findMock } from "@/lib/api/mock";
@@ -14,6 +14,9 @@ import {
   BULK_DELETE_MAX,
   bulkDeleteFailure,
   bulkDeleteNotice,
+  chunkIds,
+  deleteAllNotice,
+  deleteAllRecords,
   isSelectionFull,
   removedIds,
   toggleSelection,
@@ -190,65 +193,131 @@ describe("지운 진단을 화면 상태가 들고 있는지 (SCRUM-344)", () =>
 
 describe("선택 삭제 화면 (SCRUM-344)", () => {
   const noop = () => {};
-  const bar = (overrides: Partial<Parameters<typeof BulkDeleteBar>[0]["state"]> = {}) =>
+  type ToolsState = Parameters<typeof RecordDeleteTools>[0]["state"];
+  /** selected 로 고른 수·최대 여부를 정한다. 전체 선택은 all·count 를 직접 넘긴다 */
+  const tools = (
+    { selected = new Set<string>(), ...overrides }: Partial<ToolsState> & { selected?: Selection } = {},
+    hasItems = true,
+  ) =>
     renderToStaticMarkup(
-      createElement(BulkDeleteBar, {
+      createElement(RecordDeleteTools, {
         state: {
           noun: "진단",
           selecting: true,
-          selected: new Set<string>(),
+          all: false,
+          count: selected.size,
+          full: isSelectionFull(selected),
           confirming: false,
           pending: false,
           error: null,
-          clear: noop,
+          start: noop,
+          close: noop,
+          toggleAll: noop,
           setConfirming: noop,
           run: noop,
           ...overrides,
         },
+        hasItems,
         onLogin: noop,
       }),
     );
 
-  it("선택 모드가 아니면 아래 줄을 그리지 않는다", () => {
-    expect(bar({ selecting: false })).toBe("");
+  it("선택 삭제는 기록이 있을 때만, 누르면 전체 선택·삭제·취소가 된다", () => {
+    expect(tools({ selecting: false }, false)).toBe("");
+    const idle = tools({ selecting: false });
+    expect(idle).toContain("선택 삭제");
+    expect(idle).not.toContain("전체 선택");
+    const selecting = tools();
+    expectInOrder(selecting, ["전체 선택", "삭제", "취소"]);
+    expect(tools({ all: true, count: 3 })).toContain("전체 해제");
   });
 
-  it("고른 수를 보여 주고, 하나도 안 골랐으면 선택 해제·삭제를 막는다", () => {
-    const none = bar();
-    expect(none).toContain("0개 선택");
-    expect(none.match(/disabled=""/g)).toHaveLength(2);
-    const some = bar({ selected: new Set(["a", "b"]) });
-    expect(some).toContain("2개 선택");
+  it("하나도 안 골랐으면 삭제를 막고, 고르면 수를 함께 보여 준다", () => {
+    expect(tools().match(/disabled=""/g)).toHaveLength(1);
+    const some = tools({ selected: new Set(["a", "b"]) });
+    expect(some).toContain("삭제(2)");
     expect(some).not.toContain('disabled=""');
   });
 
   it(`${BULK_DELETE_MAX}개를 고르면 더 고를 수 없다고 알린다`, () => {
-    expect(bar({ selected: new Set(ids(49)) })).not.toContain("50개까지");
-    expect(bar({ selected: new Set(ids(50)) })).toContain("한 번에 50개까지 지울 수 있어요");
+    expect(tools({ selected: new Set(ids(49)) })).not.toContain("50개까지");
+    expect(tools({ selected: new Set(ids(50)) })).toContain("한 번에 50개까지 지울 수 있어요");
   });
 
   it("삭제하는 동안은 버튼을 막고 진행을 보여 준다", () => {
-    const html = bar({ selected: new Set(["a"]), pending: true });
+    const html = tools({ selected: new Set(["a"]), pending: true });
     expect(html).toContain("삭제하는 중…");
-    expect(html.match(/disabled=""/g)).toHaveLength(2);
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
   });
 
   it("실패하면 고른 수를 그대로 두고 오류 안내(다시 시도)를 보여 준다", () => {
-    const html = bar({ selected: new Set(["a", "b"]), error: "server" });
+    const html = tools({ selected: new Set(["a", "b"]), error: "server" });
     expect(html).toContain('role="alert"');
     expect(html).toContain("고른 기록은 그대로예요.");
     expect(html).toContain("다시 시도");
-    expect(html).toContain("2개 선택");
-    expect(bar({ selected: new Set(["a"]), error: "unauthorized" })).toContain('data-error-kind="unauthorized"');
+    expect(html).toContain("삭제(2)");
+    expect(tools({ selected: new Set(["a"]), error: "unauthorized" })).toContain('data-error-kind="unauthorized"');
   });
 
-  it("선택 버튼은 기록이 있을 때만, 선택 모드에서는 취소", () => {
-    const toggle = (selecting: boolean, hasItems: boolean) =>
-      renderToStaticMarkup(
-        createElement(SelectToggle, { state: { selecting, pending: false, start: noop, close: noop }, hasItems }),
-      );
-    expect(toggle(false, false)).toBe("");
-    expect(toggle(false, true)).toContain("선택");
-    expect(toggle(true, true)).toContain("취소");
+  it("전체 선택이면 전체 개수로 삭제하고 최대 안내를 띄우지 않는다", () => {
+    const html = tools({ all: true, count: 120, full: false });
+    expect(html).toContain("삭제(120)");
+    expect(html).not.toContain("50개까지");
+  });
+});
+
+/** 글자가 이 순서로 나오는지 */
+function expectInOrder(html: string, parts: readonly string[]) {
+  const positions = parts.map((part) => html.indexOf(part));
+  expect(positions.every((position) => position >= 0)).toBe(true);
+  expect([...positions].sort((x, y) => x - y)).toEqual(positions);
+}
+
+describe("전체 삭제", () => {
+  const ids = (count: number, from = 0) => Array.from({ length: count }, (_, index) => `id${from + index}`);
+  /** 커서로 나눠 주는 목록. 한 번에 limit 개 */
+  const listOf = (all: string[]) =>
+    vi.fn(async ({ limit = 100, cursor }: { limit?: number; cursor?: string }) => {
+      const start = Number(cursor ?? 0);
+      const end = start + limit;
+      return {
+        items: all.slice(start, end).map((id) => ({ id })),
+        next_cursor: end < all.length ? String(end) : null,
+        total: all.length,
+      };
+    });
+
+  it("ID 를 50개씩 나눈다", () => {
+    expect(chunkIds(ids(120)).map((chunk) => chunk.length)).toEqual([50, 50, 20]);
+    expect(chunkIds([])).toEqual([]);
+  });
+
+  it("목록을 끝까지 모아 50개씩 차례로 지운다", async () => {
+    const list = listOf(ids(130));
+    const bulkDelete = vi.fn(async (chunk: string[]) => response({ deleted_ids: chunk }));
+    const result = await deleteAllRecords(list, bulkDelete);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(bulkDelete.mock.calls.map(([chunk]) => chunk.length)).toEqual([50, 50, 30]);
+    expect(result).toEqual({ removed: ids(130), error: null });
+    expect(deleteAllNotice(result, "진단")).toEqual({ kind: "success", title: "진단 130개를 모두 삭제했어요" });
+  });
+
+  it("중간에 실패하면 멈추고 그때까지 지운 것만 돌려준다", async () => {
+    const failure = new ApiError("server", 503, null);
+    const bulkDelete = vi
+      .fn<(chunk: string[]) => Promise<BulkDeleteResponse>>()
+      .mockResolvedValueOnce(response({ deleted_ids: ids(50) }))
+      .mockRejectedValueOnce(failure);
+    const result = await deleteAllRecords(listOf(ids(80)), bulkDelete);
+    expect(result.removed).toEqual(ids(50));
+    expect(result.error).toBe(failure);
+    expect(deleteAllNotice(result, "계약서")).toMatchObject({ kind: "error", title: "계약서 50개만 삭제했어요" });
+  });
+
+  it("목록을 받지 못하면 아무것도 지우지 않는다", async () => {
+    const bulkDelete = vi.fn();
+    const result = await deleteAllRecords(() => Promise.reject(new ApiError("server", 503, null)), bulkDelete);
+    expect(bulkDelete).not.toHaveBeenCalled();
+    expect(deleteAllNotice(result, "진단")).toMatchObject({ kind: "error", title: "삭제하지 못했어요" });
   });
 });

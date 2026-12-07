@@ -73,11 +73,28 @@ export function parseDiagnoseQuery(query: QueryInput): DiagnoseQuery | null {
   return { lat, lng, category, address };
 }
 
+/**
+ * 기록 목록(마이페이지·전체 보기·사이드바·계약서 기록)에서 눌러 연 기록인지. 이때만 결과 화면 오른쪽 위에 휴지통을 둔다.
+ * 진단하거나 계약서를 올린 흐름에서 바로 연 결과에는 붙이지 않는다
+ */
+export type RecordOrigin = { fromRecords?: boolean };
+
+const FROM_KEY = "from";
+const FROM_RECORDS = "records";
+
+function originParams(origin?: RecordOrigin): Record<string, string> {
+  return origin?.fromRecords ? { [FROM_KEY]: FROM_RECORDS } : {};
+}
+
+export function parseFromRecords(query: QueryInput): boolean {
+  return query.get(FROM_KEY) === FROM_RECORDS;
+}
+
 // S05 진단 결과, S09 → S05, S06 → S05: id. 진단을 모르면 null 을 넘긴다
-export function reportHref(diagnosisId: string | null): string {
+export function reportHref(diagnosisId: string | null, origin?: RecordOrigin): string {
   if (diagnosisId === null) return "/report";
   assertId(diagnosisId, "진단 ID");
-  return withQuery("/report", { id: diagnosisId });
+  return withQuery("/report", { id: diagnosisId, ...originParams(origin) });
 }
 
 export function parseReportQuery(query: QueryInput): { id: string } | null {
@@ -98,14 +115,14 @@ export function parseContractQuery(query: QueryInput): { diagnosisId: string | n
 }
 
 // S06 → S07 → S08: id (계약 ID)
-export function contractReviewHref(contractId: string): string {
+export function contractReviewHref(contractId: string, origin?: RecordOrigin): string {
   assertId(contractId, "계약 ID");
-  return withQuery("/contract/review", { id: contractId });
+  return withQuery("/contract/review", { id: contractId, ...originParams(origin) });
 }
 
-export function contractResultHref(contractId: string): string {
+export function contractResultHref(contractId: string, origin?: RecordOrigin): string {
   assertId(contractId, "계약 ID");
-  return withQuery("/contract/result", { id: contractId });
+  return withQuery("/contract/result", { id: contractId, ...originParams(origin) });
 }
 
 export function parseContractIdQuery(query: QueryInput): { contractId: string } | null {

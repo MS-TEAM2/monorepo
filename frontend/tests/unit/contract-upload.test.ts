@@ -22,7 +22,11 @@ import {
   addContractFiles,
   buildContractForm,
   canSubmitContract,
+  allowDiagnosisLink,
+  forgetDiagnosisLink,
+  isDiagnosisLinkForgotten,
   linkableDiagnosisId,
+  resetForgottenDiagnosisLinks,
   MAX_FILE_BYTES,
   MAX_TOTAL_BYTES,
   reportDiagnosisId,
@@ -341,6 +345,27 @@ describe("S06 화면", () => {
     expect(markup).toContain("카페");
     expect(markup).toContain("250만");
     expect(markup).toContain("별도");
+  });
+
+  it("연결한 진단 오른쪽 위에 연결 끊기(X)를 둔다", () => {
+    expect(target("ready")).toContain('aria-label="진단 연결 끊기"');
+    expect(target("loading")).not.toContain("진단 연결 끊기");
+  });
+
+  it("끊은 진단은 이 탭에서 다시 잇지 않고, 다른 진단은 그대로 잇는다", () => {
+    resetForgottenDiagnosisLinks();
+    forgetDiagnosisLink("diag_old");
+    expect(isDiagnosisLinkForgotten("diag_old")).toBe(true);
+    expect(isDiagnosisLinkForgotten("diag_new")).toBe(false);
+    resetForgottenDiagnosisLinks();
+    expect(isDiagnosisLinkForgotten("diag_old")).toBe(false);
+  });
+
+  it("진단 결과에서 계약서 검토로 다시 넘어오면 끊었던 진단도 다시 잇는다", () => {
+    resetForgottenDiagnosisLinks();
+    forgetDiagnosisLink("diag_1");
+    allowDiagnosisLink("diag_1");
+    expect(isDiagnosisLinkForgotten("diag_1")).toBe(false);
   });
 
   it("진단이 없으면 연결 없이 올리기를, 불러오지 못하면 다시 시도도 제공한다", () => {

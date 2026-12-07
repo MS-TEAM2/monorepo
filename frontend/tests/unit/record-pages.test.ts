@@ -10,7 +10,6 @@ import {
   appendRecordPage,
   clampPage,
   failRecordPage,
-  hasMoreThan,
   initialRecordPage,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
@@ -58,12 +57,6 @@ describe("기록 목록 쪽 상태 (SCRUM-249)", () => {
     expect(recordCountLabel(failRecordPage(initialRecordPage<Item>(), new ApiError("server", 503, null)))).toBeNull();
     const loaded = appendRecordPage(initialRecordPage<Item>(), page(["a"], "1", 2));
     expect(recordCountLabel(startRecordPage(loaded))).toBe("2건");
-  });
-
-  it("전체가 보여 준 수보다 많을 때만 더 있다고 본다", () => {
-    expect(hasMoreThan(initialRecordPage<Item>(), 3)).toBe(false);
-    expect(hasMoreThan(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c"], "3", 4)), 3)).toBe(true);
-    expect(hasMoreThan(appendRecordPage(initialRecordPage<Item>(), page(["a", "b", "c"], null)), 3)).toBe(false);
   });
 
   it("마이페이지는 보여 줄 3개만, 전체 보기는 20개씩 받는다", () => {
@@ -196,13 +189,13 @@ describe("전체 보기 쪽 번호", () => {
       ),
     );
 
-  it("한 쪽에 5개씩, 0건·모를 때도 1쪽이다", () => {
-    expect(RECORDS_PER_PAGE).toBe(5);
+  it("한 쪽에 10개씩, 0건·모를 때도 1쪽이다", () => {
+    expect(RECORDS_PER_PAGE).toBe(10);
     expect(pageCount(null)).toBe(1);
     expect(pageCount(0)).toBe(1);
-    expect(pageCount(5)).toBe(1);
-    expect(pageCount(6)).toBe(2);
-    expect(pageCount(23)).toBe(5);
+    expect(pageCount(10)).toBe(1);
+    expect(pageCount(11)).toBe(2);
+    expect(pageCount(23)).toBe(3);
   });
 
   it("고른 쪽을 쪽 수 안으로 맞춘다(지워서 쪽이 줄면 마지막 쪽)", () => {
@@ -213,15 +206,15 @@ describe("전체 보기 쪽 번호", () => {
 
   it("그 쪽의 항목만 잘라 보여 준다", () => {
     const state = loaded(12, null, 12);
-    expect(pageItems(state.items, 1).map((i) => i.id)).toEqual(["0", "1", "2", "3", "4"]);
-    expect(pageItems(state.items, 3).map((i) => i.id)).toEqual(["10", "11"]);
+    expect(pageItems(state.items, 1).map((i) => i.id)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    expect(pageItems(state.items, 2).map((i) => i.id)).toEqual(["10", "11"]);
   });
 
   it("받아 둔 것으로 그 쪽을 못 채우고 다음 커서가 있을 때만 더 받는다", () => {
     const state = loaded(20, "20", 43);
-    expect(needsMoreForPage(state, 4)).toBe(false);
-    expect(needsMoreForPage(state, 5)).toBe(true);
-    expect(needsMoreForPage(loaded(20, null, 20), 5)).toBe(false);
+    expect(needsMoreForPage(state, 2)).toBe(false);
+    expect(needsMoreForPage(state, 3)).toBe(true);
+    expect(needsMoreForPage(loaded(20, null, 20), 3)).toBe(false);
   });
 
   it("쪽 번호는 지금 쪽 둘레로 최대 5개, 처음·끝에 닿으면 반대쪽으로 채운다", () => {

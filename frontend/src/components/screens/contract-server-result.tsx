@@ -10,6 +10,7 @@ import { alertAt, notify } from "@/components/feedback/toast";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { ContractComparison } from "@/components/screens/contract-comparison";
 import { ContractDeleteButton, ContractDeletedView } from "@/components/screens/contract-delete";
+import { useFromRecords } from "@/components/screens/use-from-records";
 import { ContractDiagnosisPicker, type LinkAttempt } from "@/components/screens/contract-diagnosis-picker";
 import { ContractExitForm } from "@/components/screens/contract-exit-form";
 import {
@@ -268,6 +269,7 @@ export function ContractResultContent({
   const [picking, setPicking] = useState(false);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const fromRecords = useFromRecords();
   const diagnosis = useContractDiagnosis(stage === "unlinked" ? null : diagnosisId);
 
   /** 서버의 연결 상태를 화면에 반영한다. 연결이 그대로면 아무것도 바꾸지 않는다 */
@@ -373,7 +375,7 @@ export function ContractResultContent({
   };
 
   const reviewLink = (label: string) => (
-    <Link href={contractReviewHref(detail.id)} className={CONTRACT_ACTION_CLASS}>
+    <Link href={contractReviewHref(detail.id, { fromRecords })} className={CONTRACT_ACTION_CLASS}>
       {label}
     </Link>
   );
@@ -394,7 +396,9 @@ export function ContractResultContent({
       {...RESULT_FRAME}
       title={stage === "unlinked" ? "확인한 계약이에요" : RESULT_FRAME.title}
       description={stage === "not_found" ? undefined : diagnosisHeadline(diagnosis)}
+      // 휴지통은 기록 목록에서 연 경우에만 둔다
       headerAction={
+        fromRecords &&
         stage !== "not_found" && (
           <ContractDeleteButton
             variant="icon"

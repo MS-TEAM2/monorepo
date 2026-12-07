@@ -42,7 +42,7 @@ describe("사이드바 분석기록 (SCRUM-284)", () => {
       [DIAGNOSIS],
       [contract("confirmed"), { ...contract("needs_review"), created_at: "2026-11-29T08:00:00Z" }],
     );
-    expect(recordHref(diagnosis!)).toBe("/report?id=d1");
+    expect(recordHref(diagnosis!)).toBe("/report?id=d1&from=records");
     expect(recordHref(confirmed!)).toContain("c-confirmed");
     expect(recordHref(review!)).toContain("c-needs_review");
     expect(recordHref(confirmed!)).not.toBe(recordHref(review!).replace("c-needs_review", "c-confirmed"));

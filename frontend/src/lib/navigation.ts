@@ -22,7 +22,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // 이름은 팀 합의(2026-11-30)로 `창업 가이드` → `체크리스트`. 하단 탭은 4글자 제한이라 `체크`
   { href: "/guide", label: "체크리스트", shortLabel: "체크", icon: "guide" },
   { href: "/policy", label: "지원정책", shortLabel: "지원정책", icon: "policy" },
-  { href: "/about-data", label: "데이터·한계", shortLabel: "데이터", icon: "data" },
+  { href: "/about-data", label: "데이터 처리규정", shortLabel: "데이터", icon: "data" },
 ];
 
 /**

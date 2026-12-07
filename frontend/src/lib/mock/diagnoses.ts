@@ -225,6 +225,13 @@ defineMock("POST", "/api/v1/diagnoses/bulk-delete", ({ authenticated, body }): B
   );
 });
 
+// A12: 바로 끝난 것(204)으로 답한다. 204 는 본문이 없어 null 로 흉내 낸다. 이후 조회·목록에서 빠진다
+defineMock("DELETE", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => {
+  const { id } = findDiagnosis(authenticated, path);
+  deletedDiagnoses.add(id);
+  return null;
+});
+
 // A11
 defineMock("GET", "/api/v1/diagnoses/{id}", ({ authenticated, path }) => findDiagnosis(authenticated, path));
 

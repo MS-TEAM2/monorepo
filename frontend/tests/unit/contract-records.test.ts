@@ -122,11 +122,11 @@ describe("계약서 화면을 떠났다 돌아올 때의 단계", () => {
 
 describe("다시 열기", () => {
   it.each(["processing", "needs_review", "failed"] as const)("%s 계약은 조건 확인(S07)에서 연다", (status) => {
-    expect(contractRecordHref({ id: "ct_1", status })).toBe("/contract/review?id=ct_1");
+    expect(contractRecordHref({ id: "ct_1", status })).toBe("/contract/review?id=ct_1&from=records");
   });
 
   it("확인을 마친 계약은 반영 결과(S08)에서 연다", () => {
-    expect(contractRecordHref({ id: "ct_1", status: "confirmed" })).toBe("/contract/result?id=ct_1");
+    expect(contractRecordHref({ id: "ct_1", status: "confirmed" })).toBe("/contract/result?id=ct_1&from=records");
   });
 });
 
@@ -276,8 +276,8 @@ describe("기록 목록 화면", () => {
     for (const text of ["확인 완료", "임대차 계약서 · 카페", "서울 마포구 양화로 160", "29일 뒤 삭제"]) {
       expect(html).toContain(text);
     }
-    expect(html).toContain('href="/contract/result?id=ct_1"');
-    expect(html).toContain('href="/contract/review?id=ct_2"');
+    expect(html).toContain('href="/contract/result?id=ct_1&amp;from=records"');
+    expect(html).toContain('href="/contract/review?id=ct_2&amp;from=records"');
     expect(html).toContain("분석 실패");
     expect(html).toContain("진단 연결 없음");
     // 올리기는 바로 위 업로드 칸에서 한다. 기록 목록에는 새로 올리기 버튼을 두지 않는다 (SCRUM-372)

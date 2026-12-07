@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, FileText, ScanLine, Upload, X } from "lucide-react";
+import { Camera, FileText, ScanLine, Unlink, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -15,6 +15,17 @@ import { useAppInfo } from "@/hooks/use-app-info";
 import { AnalysisFailure, AnalysisProgress } from "@/components/screens/contract-progress";
 import { ProcessingContractNotice } from "@/components/screens/contract-record-list";
 import { StickyActions } from "@/components/screens/sticky-actions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogIcon,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useContractDetail } from "@/components/screens/use-contract-detail";
 import { MascotSpinner } from "@/components/mascot";
 import { createContract } from "@/lib/api/contracts";
@@ -34,7 +45,9 @@ import {
   buildContractForm,
   CAMERA_TYPES,
   canSubmitContract,
+  forgetDiagnosisLink,
   formatFileSize,
+  isDiagnosisLinkForgotten,
   linkableDiagnosisId,
   uploadFailure,
   type ContractDraft,
@@ -87,7 +100,9 @@ export function ContractUpload({
   const guest = useSessionStatus() !== "logged_in";
   const { openLogin } = useRequireLogin();
 
-  const linkId = diagnosisId && diagnosisId !== unlinkedId && !guest ? diagnosisId : null;
+  // X 로 끊은 진단은 탭을 옮겼다 와도 다시 잇지 않는다
+  const linkId =
+    diagnosisId && diagnosisId !== unlinkedId && !isDiagnosisLinkForgotten(diagnosisId) && !guest ? diagnosisId : null;
   const current = linkId && loaded?.id === linkId ? loaded : null;
   const link: DiagnosisLinkStatus = linkId ? (current?.status ?? "loading") : "none";
   const linkableId = linkableDiagnosisId(linkId, link);
@@ -284,7 +299,10 @@ export function ContractUpload({
           setLoaded(null);
           setAttempt((count) => count + 1);
         }}
-        onUnlink={() => setUnlinkedId(linkId)}
+        onUnlink={() => {
+          if (linkId) forgetDiagnosisLink(linkId);
+          setUnlinkedId(linkId);
+        }}
       />
 
       {/* 접수하면 같은 화면에서 동의·찍기·고르기 대신 분석 단계를 보여 준다 (SCRUM-380) */}
@@ -640,6 +658,7 @@ export function DiagnosisTarget({
   onRetry: () => void;
   onUnlink: () => void;
 }) {
+  const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   if (status === "none") return null;
   if (status === "loading") {
     return (
@@ -651,13 +670,42 @@ export function DiagnosisTarget({
   }
   if (status === "ready" && diagnosis) {
     return (
-      <section aria-label="연결할 진단" className="space-y-1 rounded-2xl border border-brand-200 bg-primary-soft p-4">
+      // 업종을 바꿔 다시 진단하는 등 이 진단과 상관없는 계약서면 오른쪽 위 X 로 연결을 끊고 연결 없이 올린다
+      <section
+        aria-label="연결할 진단"
+        className="relative space-y-1 rounded-2xl border border-brand-200 bg-primary-soft py-4 pr-12 pl-4"
+      >
         <h2 className="text-xs font-bold text-primary">이 진단에 연결해요</h2>
         <p className="font-extrabold text-foreground">{diagnosis.address}</p>
         <p className="text-sm text-ink-600">
           {categoryLabel(diagnosis.category_id)} · 입력 월세 {formatMan(diagnosis.costs.monthly_rent)} (부가세{" "}
           {diagnosis.costs.rent_vat_included ? "포함" : "별도"})
         </p>
+        <button
+          type="button"
+          onClick={() => setConfirmingUnlink(true)}
+          aria-label="진단 연결 끊기"
+          className="absolute top-1 right-1 flex size-11 items-center justify-center rounded-xl text-ink-500 transition-colors hover:bg-brand-100 hover:text-foreground"
+        >
+          <X className="size-5" aria-hidden="true" />
+        </button>
+        <AlertDialog open={confirmingUnlink} onOpenChange={setConfirmingUnlink}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogIcon>
+                <Unlink />
+              </AlertDialogIcon>
+              <AlertDialogTitle>진단 연결을 끊을까요?</AlertDialogTitle>
+              <AlertDialogDescription>
+                이 계약서는 진단과 연결하지 않고 올려요. 진단 결과에서 계약서 검토로 다시 넘어오면 다시 연결돼요.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>닫기</AlertDialogCancel>
+              <AlertDialogAction onClick={onUnlink}>연결 끊기</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </section>
     );
   }

@@ -13,7 +13,8 @@ import {
   REVIEW_FRAME,
   type ContractFrameProps,
 } from "@/components/screens/contract-frame";
-import { ContractDeletedView } from "@/components/screens/contract-delete";
+import { ContractDeleteButton, ContractDeletedView } from "@/components/screens/contract-delete";
+import { useFromRecords } from "@/components/screens/use-from-records";
 import { ContractClauseButton } from "@/components/screens/contract-clause-list";
 import { ContractPreview } from "@/components/screens/contract-preview";
 import { ContractAnalysisStatus, type AnalysisActions } from "@/components/screens/contract-progress";
@@ -89,7 +90,16 @@ export function ContractServerReview({
       />
     );
   }
-  return <ContractServerTerms key={detail.id} detail={detail} files={files} onUploadNew={onUploadNew} />;
+  return (
+    <ContractServerTerms
+      key={detail.id}
+      detail={detail}
+      files={files}
+      onUploadNew={onUploadNew}
+      onDeleteBusyChange={holdPolling}
+      onDeleted={setDeleted}
+    />
+  );
 }
 
 /** 조회에 실패했을 때. 예시 결과로 자동으로 바꾸지 않는다 */
@@ -125,10 +135,14 @@ export function ContractServerTerms({
   detail,
   files,
   onUploadNew,
+  onDeleteBusyChange,
+  onDeleted,
 }: {
   detail: ContractDetail;
   files: readonly File[];
   onUploadNew: () => void;
+  onDeleteBusyChange: (busy: boolean) => void;
+  onDeleted: (result: ContractDeleted) => void;
 }) {
   // 직접 입력한 계약은 읽어 온 값이 아니라 원문 근거·신뢰도·원문 미리보기가 없다
   const manual = detail.source === "manual";
@@ -139,6 +153,8 @@ export function ContractServerTerms({
   // 읽지 못한 조항을 직접 더하거나 지우면 응답(A16)의 판정으로 바꾼다 (SCRUM-381)
   const [judgments, setJudgments] = useState(detail.judgments);
   const { navigate } = useRequireLogin();
+  const fromRecords = useFromRecords();
+  const [deleting, setDeleting] = useState(false);
   const resaving = detail.status === "confirmed";
   const [error, setError] = useState<FailureMessage | string | null>(null);
   const diagnosis = useContractDiagnosis(detail.diagnosis_id);
@@ -146,7 +162,8 @@ export function ContractServerTerms({
   /** 폼이 검사와 확인 팝업을 마친 조건을 넘긴다. 값이 있는 항목은 모두 확인한 것으로 저장한다 */
   const save = async (confirmed: ContractField[]) => {
     const { body } = buildTermsRequest(confirmed);
-    if (!body) return;
+    // 삭제하는 동안에는 저장하지 않는다
+    if (!body || deleting) return;
     setFields(confirmed);
     setSaving(true);
     setError(null);
@@ -157,7 +174,7 @@ export function ContractServerTerms({
       if (resaving) notify.success("조건 확인을 저장했어요");
       else markContractCelebration(detail.id);
       // 저장은 이 화면의 마지막 단계다. 따로 누르지 않아도 바로 다음 화면(위험 조항·반영 결과)으로 간다
-      navigate(contractResultHref(detail.id));
+      navigate(contractResultHref(detail.id, { fromRecords }));
     } catch (reason) {
       const failure = saveFailure(reason);
       setError(failure);
@@ -168,7 +185,26 @@ export function ContractServerTerms({
   };
 
   return (
-    <ContractFrame {...REVIEW_FRAME} description={diagnosisHeadline(diagnosis)}>
+    <ContractFrame
+      {...REVIEW_FRAME}
+      description={diagnosisHeadline(diagnosis)}
+      // 휴지통은 기록 목록에서 연 경우에만 둔다
+      headerAction={
+        fromRecords && (
+          <ContractDeleteButton
+            variant="icon"
+            contractId={detail.id}
+            status={detail.status}
+            disabled={saving}
+            onBusyChange={(busy) => {
+              setDeleting(busy);
+              onDeleteBusyChange(busy);
+            }}
+            onDeleted={onDeleted}
+          />
+        )
+      }
+    >
       {isMockMode() && <SampleDataNotice>예시 응답으로 그린 계약이에요. 판단에 쓰지 마세요.</SampleDataNotice>}
       {!manual && <ContractPreview source="server" files={files} />}
       {!manual && judgments && (
@@ -205,7 +241,7 @@ export function ContractServerTerms({
             )
           }
           submitLabel="결과보기"
-          submitting={saving}
+          submitting={saving || deleting}
           onSubmit={(confirmed) => void save(confirmed)}
           confirmSave={{ resaving }}
           backLabel="새로 올리기"

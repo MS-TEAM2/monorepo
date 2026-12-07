@@ -2,10 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { AccountSection } from "@/components/about-data/account-section";
-import { DeleteMyData } from "@/components/about-data/delete-my-data";
 import { PageShell } from "@/components/screens/page-shell";
-import { useStartup } from "@/components/screens/startup-provider";
 import { FORMULAS, PRIVACY_NOTES, type Formula } from "@/lib/data-status";
 
 function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -72,14 +69,12 @@ export function FormulaBlock({ formula }: { formula: Formula }) {
 
 /**
  * S11 자료 기준 안내 (Notion 기획서 S11). 계산 방법과 개인정보 처리를 보여 준다.
- * 로그인 전에도 읽을 수 있고, 로그인하면 로그아웃·내 데이터 모두 삭제·회원 탈퇴가 함께 보인다.
+ * 로그인과 관계없이 같은 내용이다. 로그아웃·내 데이터 삭제·회원 탈퇴는 마이페이지 맨 아래(MyAccountMenu)에만 둔다.
  */
 export function AboutScreen() {
-  const { resetAll } = useStartup();
-
   return (
-    <PageShell back={{ fallbackHref: "/saved", label: "마이페이지", wide: true }}>
-      <div className="space-y-5">
+    <PageShell back={{ fallbackHref: "/saved", label: "마이페이지" }}>
+      <div className="mx-auto w-full max-w-xl space-y-5">
         <Card id="formulas" title="계산 방법">
           <div className="space-y-2.5">
             {FORMULAS.map((formula) => (
@@ -91,9 +86,6 @@ export function AboutScreen() {
         <Card id="privacy" title="개인정보 처리">
           <BulletList items={PRIVACY_NOTES} />
         </Card>
-
-        <AccountSection onCleared={resetAll} />
-        <DeleteMyData onCleared={resetAll} />
       </div>
     </PageShell>
   );

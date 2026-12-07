@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { useTabState } from "@/lib/tab-state";
 
+import { BackButton } from "@/components/layout/page-back-button";
 import { alertAt } from "@/components/feedback/toast";
 import { StreetScene } from "@/components/illustrations";
 import { MascotTip } from "@/components/mascot";
@@ -133,6 +134,12 @@ export function DiagnosisInputView({
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
+      {/* 왼쪽 위 뒤로 가기: 앞 단계로, 첫 단계면 상권지도로 돌아간다. 아래 `이전` 버튼과 같은 동작이다 */}
+      <BackButton
+        onClick={page > 0 ? () => setPage(page - 1) : onBackToMap}
+        label={page > 0 ? "이전" : "상권지도"}
+        className="-mb-3"
+      />
       <PageIntro
         eyebrow="창업 진단"
         title="이 자리 진단하기"

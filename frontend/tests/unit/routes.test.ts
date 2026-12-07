@@ -12,6 +12,7 @@ import {
   parseContractIdQuery,
   parseContractQuery,
   parseDiagnoseQuery,
+  parseFromRecords,
   parseGuideQuery,
   parseReportQuery,
   reportHref,
@@ -111,6 +112,25 @@ describe("S06 → S07 → S08", () => {
     expect(pathOf(result)).toBe("/contract/result");
     expect(parseContractIdQuery(queryOf(review))).toEqual({ contractId: "ct_9" });
     expect(parseContractIdQuery(queryOf(result))).toEqual({ contractId: "ct_9" });
+  });
+});
+
+describe("기록 목록에서 연 결과 (from=records)", () => {
+  it("목록에서 열 때만 from=records 를 붙이고 다시 읽는다", () => {
+    for (const href of [
+      reportHref("diag_1", { fromRecords: true }),
+      contractReviewHref("ct_9", { fromRecords: true }),
+      contractResultHref("ct_9", { fromRecords: true }),
+    ]) {
+      expect(parseFromRecords(queryOf(href))).toBe(true);
+    }
+    expect(parseReportQuery(queryOf(reportHref("diag_1", { fromRecords: true })))).toEqual({ id: "diag_1" });
+  });
+
+  it("진단·업로드 흐름에서 바로 연 결과에는 붙이지 않는다", () => {
+    expect(reportHref("diag_1")).toBe("/report?id=diag_1");
+    expect(parseFromRecords(queryOf(contractResultHref("ct_9")))).toBe(false);
+    expect(parseFromRecords(new URLSearchParams({ from: "elsewhere" }))).toBe(false);
   });
 });
 
