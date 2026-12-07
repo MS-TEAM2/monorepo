@@ -300,8 +300,8 @@ describe("기록 목록 화면", () => {
     expect(html).not.toContain("아직 검토한 계약서가 없어요");
   });
 
-  it("3개보다 많으면 더 보기 대신 제목 줄에 계약서 검토 전체로 가는 전체 보기를 둔다", () => {
-    const html = render({ items: [item("ct_1")], nextCursor: "3" });
+  it("기록이 하나만 있어도 더 보기 대신 제목 줄에 계약서 검토 전체로 가는 전체 보기를 둔다", () => {
+    const html = render({ items: [item("ct_1")], nextCursor: null });
 
     expect(html).toContain("전체 보기");
     expect(html).toContain('href="/contract/records"');
@@ -309,8 +309,8 @@ describe("기록 목록 화면", () => {
     expect(html.indexOf("전체 보기")).toBeLessThan(html.indexOf('href="/contract/review'));
   });
 
-  it("3개 이하면 전체 보기를 두지 않는다", () => {
-    expect(render({ items: [item("ct_1")], nextCursor: null })).not.toContain("전체 보기");
+  it("기록이 없으면 전체 보기를 두지 않는다", () => {
+    expect(render({ items: [], nextCursor: null, loading: false })).not.toContain("전체 보기");
   });
 
   it("삭제까지 남은 날수는 0 아래로 내려가지 않는다", () => {

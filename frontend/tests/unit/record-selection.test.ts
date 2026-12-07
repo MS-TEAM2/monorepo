@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { RecordDeleteTools } from "@/components/screens/record-bulk-delete";
 import type { BulkDeleteResponse } from "@/lib/api/diagnoses";
@@ -14,11 +14,9 @@ import {
   BULK_DELETE_MAX,
   bulkDeleteFailure,
   bulkDeleteNotice,
-  chunkIds,
-  deleteAllNotice,
-  deleteAllRecords,
   isSelectionFull,
   removedIds,
+  togglePageSelection,
   toggleSelection,
   type Selection,
 } from "@/lib/record-selection";
@@ -194,7 +192,7 @@ describe("지운 진단을 화면 상태가 들고 있는지 (SCRUM-344)", () =>
 describe("선택 삭제 화면 (SCRUM-344)", () => {
   const noop = () => {};
   type ToolsState = Parameters<typeof RecordDeleteTools>[0]["state"];
-  /** selected 로 고른 수·최대 여부를 정한다. 전체 선택은 all·count 를 직접 넘긴다 */
+  /** selected 로 고른 수·최대 여부를 정한다. 이 쪽을 모두 골랐는지는 all 로 넘긴다 */
   const tools = (
     { selected = new Set<string>(), ...overrides }: Partial<ToolsState> & { selected?: Selection } = {},
     hasItems = true,
@@ -259,10 +257,10 @@ describe("선택 삭제 화면 (SCRUM-344)", () => {
     expect(tools({ selected: new Set(["a"]), error: "unauthorized" })).toContain('data-error-kind="unauthorized"');
   });
 
-  it("전체 선택이면 전체 개수로 삭제하고 최대 안내를 띄우지 않는다", () => {
-    const html = tools({ all: true, count: 120, full: false });
-    expect(html).toContain("삭제(120)");
-    expect(html).not.toContain("50개까지");
+  it("이 쪽을 모두 고르면 고른 수만큼만 삭제한다", () => {
+    const html = tools({ all: true, selected: new Set(ids(10)) });
+    expect(html).toContain("전체 해제");
+    expect(html).toContain("삭제(10)");
   });
 });
 
@@ -273,51 +271,29 @@ function expectInOrder(html: string, parts: readonly string[]) {
   expect([...positions].sort((x, y) => x - y)).toEqual(positions);
 }
 
-describe("전체 삭제", () => {
-  const ids = (count: number, from = 0) => Array.from({ length: count }, (_, index) => `id${from + index}`);
-  /** 커서로 나눠 주는 목록. 한 번에 limit 개 */
-  const listOf = (all: string[]) =>
-    vi.fn(async ({ limit = 100, cursor }: { limit?: number; cursor?: string }) => {
-      const start = Number(cursor ?? 0);
-      const end = start + limit;
-      return {
-        items: all.slice(start, end).map((id) => ({ id })),
-        next_cursor: end < all.length ? String(end) : null,
-        total: all.length,
-      };
-    });
+describe("전체 선택은 보고 있는 쪽만", () => {
+  const page = ["p1", "p2", "p3"];
 
-  it("ID 를 50개씩 나눈다", () => {
-    expect(chunkIds(ids(120)).map((chunk) => chunk.length)).toEqual([50, 50, 20]);
-    expect(chunkIds([])).toEqual([]);
+  it("이 쪽 기록만 고르고 다른 쪽 기록은 고르지 않는다", () => {
+    expect([...togglePageSelection(new Set(), page)]).toEqual(page);
   });
 
-  it("목록을 끝까지 모아 50개씩 차례로 지운다", async () => {
-    const list = listOf(ids(130));
-    const bulkDelete = vi.fn(async (chunk: string[]) => response({ deleted_ids: chunk }));
-    const result = await deleteAllRecords(list, bulkDelete);
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(bulkDelete.mock.calls.map(([chunk]) => chunk.length)).toEqual([50, 50, 30]);
-    expect(result).toEqual({ removed: ids(130), error: null });
-    expect(deleteAllNotice(result, "진단")).toEqual({ kind: "success", title: "진단 130개를 모두 삭제했어요" });
+  it("이 쪽을 모두 골랐으면 이 쪽만 풀고 다른 쪽에서 고른 것은 남긴다", () => {
+    const next = togglePageSelection(new Set(["other", ...page]), page);
+    expect([...next]).toEqual(["other"]);
   });
 
-  it("중간에 실패하면 멈추고 그때까지 지운 것만 돌려준다", async () => {
-    const failure = new ApiError("server", 503, null);
-    const bulkDelete = vi
-      .fn<(chunk: string[]) => Promise<BulkDeleteResponse>>()
-      .mockResolvedValueOnce(response({ deleted_ids: ids(50) }))
-      .mockRejectedValueOnce(failure);
-    const result = await deleteAllRecords(listOf(ids(80)), bulkDelete);
-    expect(result.removed).toEqual(ids(50));
-    expect(result.error).toBe(failure);
-    expect(deleteAllNotice(result, "계약서")).toMatchObject({ kind: "error", title: "계약서 50개만 삭제했어요" });
+  it("일부만 골랐으면 나머지를 더한다", () => {
+    expect([...togglePageSelection(new Set(["p2"]), page)].sort()).toEqual(page);
   });
 
-  it("목록을 받지 못하면 아무것도 지우지 않는다", async () => {
-    const bulkDelete = vi.fn();
-    const result = await deleteAllRecords(() => Promise.reject(new ApiError("server", 503, null)), bulkDelete);
-    expect(bulkDelete).not.toHaveBeenCalled();
-    expect(deleteAllNotice(result, "진단")).toMatchObject({ kind: "error", title: "삭제하지 못했어요" });
+  it(`${BULK_DELETE_MAX}개를 넘겨 고르지 않는다`, () => {
+    const before = new Set(Array.from({ length: 49 }, (_, index) => `x${index}`));
+    expect(togglePageSelection(before, page).size).toBe(BULK_DELETE_MAX);
+  });
+
+  it("쪽에 기록이 없으면 그대로 둔다", () => {
+    const before = new Set(["a"]);
+    expect(togglePageSelection(before, [])).toBe(before);
   });
 });

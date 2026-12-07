@@ -4,7 +4,6 @@
  */
 
 import type { BulkDeleteResponse } from "@/lib/api/diagnoses";
-import type { PageResponse } from "@/lib/record-pages";
 import { ApiError, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 
 /** A39·A40 이 한 번에 받는 최대 수. 더 고르지 못하게 막는다 */
@@ -18,6 +17,24 @@ export function toggleSelection(selection: Selection, id: string): Selection {
   if (next.has(id)) next.delete(id);
   else if (next.size < BULK_DELETE_MAX) next.add(id);
   else return selection;
+  return next;
+}
+
+/**
+ * 전체 선택. 지금 쪽(pageIds)을 모두 골랐으면 이 쪽만 풀고, 아니면 이 쪽 기록을 더한다(최대 수까지).
+ * 다른 쪽에서 고른 것은 건드리지 않는다
+ */
+export function togglePageSelection(selection: Selection, pageIds: readonly string[]): Selection {
+  if (pageIds.length === 0) return selection;
+  const next = new Set(selection);
+  if (pageIds.every((id) => next.has(id))) {
+    for (const id of pageIds) next.delete(id);
+    return next;
+  }
+  for (const id of pageIds) {
+    if (next.size >= BULK_DELETE_MAX) break;
+    next.add(id);
+  }
   return next;
 }
 
@@ -63,61 +80,3 @@ export const BULK_DELETE_CONFIRM: Record<RecordNoun, string> = {
   진단: "되돌릴 수 없어요. 진단과 손익 계산 기록이 지워지고, 연결한 계약서는 연결만 풀려요.",
   계약서: "되돌릴 수 없어요. 분석 중인 계약서는 분석을 취소하고, 연결한 진단은 그대로 남아요.",
 };
-
-/** 전체 삭제에서 ID 를 모을 때 한 번에 받는 수. A10·A32 의 최대값이다 */
-export const DELETE_ALL_LIST_LIMIT = 100;
-
-/** ID 를 A39·A40 이 한 번에 받는 수(BULK_DELETE_MAX)씩 나눈다 */
-export function chunkIds(ids: readonly string[], size: number = BULK_DELETE_MAX): string[][] {
-  const chunks: string[][] = [];
-  for (let start = 0; start < ids.length; start += size) chunks.push(ids.slice(start, start + size));
-  return chunks;
-}
-
-export type DeleteAllResult = {
-  /** 목록에서 뺄(다시 볼 수 없는) ID. 실패해도 그 전까지 지운 것은 들어 있다 */
-  removed: string[];
-  /** 중간에 실패했으면 그 오류. 남은 기록은 그대로다 */
-  error: unknown;
-};
-
-/**
- * 전체 삭제. 진단·계약만 지우는 API 가 없어 목록(A10·A32)으로 모든 ID 를 모은 뒤 선택 삭제(A39·A40)를 50개씩 차례로 부른다.
- * 하나라도 실패하면 멈추고 그때까지 지운 ID 와 오류를 돌려준다. 다시 시도하면 남은 기록만 다시 모아 지운다
- */
-export async function deleteAllRecords(
-  list: (options: { limit?: number; cursor?: string }) => Promise<PageResponse<{ id: string }>>,
-  bulkDelete: (ids: string[]) => Promise<BulkDeleteResponse>,
-): Promise<DeleteAllResult> {
-  const removed: string[] = [];
-  try {
-    const ids: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({ limit: DELETE_ALL_LIST_LIMIT, cursor });
-      ids.push(...page.items.map((item) => item.id));
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor);
-    for (const chunk of chunkIds([...new Set(ids)])) {
-      removed.push(...removedIds(await bulkDelete(chunk)));
-    }
-    return { removed, error: null };
-  } catch (error) {
-    return { removed, error };
-  }
-}
-
-/** 전체 삭제를 마친 뒤 알림 */
-export function deleteAllNotice(
-  result: DeleteAllResult,
-  noun: RecordNoun,
-): { kind: "success" | "error"; title: string; description?: string } {
-  const count = result.removed.length;
-  if (result.error === null) return { kind: "success", title: `${noun} ${count}개를 모두 삭제했어요` };
-  if (count === 0) return { kind: "error", title: "삭제하지 못했어요", description: "기록은 그대로예요." };
-  return {
-    kind: "error",
-    title: `${noun} ${count}개만 삭제했어요`,
-    description: "나머지는 그대로예요. 다시 시도해 주세요.",
-  };
-}
