@@ -25,7 +25,7 @@ describe("shouldPlaySheetHint (하단 창 끌어 올리기 힌트)", () => {
 });
 
 describe("SHEET_HINT_TIMES_MS", () => {
-  it("1.5초 간격으로 두 번 재생한다", () => {
-    expect(SHEET_HINT_TIMES_MS).toEqual([1500, 3000]);
+  it("조용해지고 1초 뒤 한 번, 1.5초 뒤 한 번 더 재생한다", () => {
+    expect(SHEET_HINT_TIMES_MS).toEqual([1000, 2500]);
   });
 });

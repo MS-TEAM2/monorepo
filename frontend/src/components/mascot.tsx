@@ -134,6 +134,7 @@ export function MascotLoader({
     <div
       role="status"
       aria-live="polite"
+      data-mascot-loader=""
       data-loader-delay={instant ? undefined : ""}
       className={cn("flex flex-col items-center gap-3 text-center", className)}
     >

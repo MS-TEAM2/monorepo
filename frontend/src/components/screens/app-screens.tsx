@@ -50,8 +50,9 @@ import {
   type EntryDraft,
 } from "@/lib/entry-draft";
 import { clearExploreResume, parseExploreResume, readExploreResumeRaw, saveExploreResume } from "@/lib/explore-resume";
-import { MAP_HOME_EVENT } from "@/lib/app-mode";
+import { APP_MODE_ATTRIBUTE, MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
+import { defaultStartLocation } from "@/lib/sample-location";
 import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE, pickedCoords, toPinCoords } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
@@ -249,28 +250,41 @@ export function ExploreScreen() {
   });
 
   // 첫 진입에 고른 조건이 없으면 현재 위치와 기본 반경으로 지도를 보여 준다 (SCRUM-219).
-  // 서울 밖이거나 권한이 없으면 아무것도 그리지 않고 패널에서 고르게 둔다
+  // 앱은 위치를 못 얻거나 서울 밖이어도 빈 지도 대신 공덕동으로 띄운다 (SCRUM-407). 웹은 패널에서 고르게 둔다
   useEffect(() => {
     if (latest.current.skip) return;
+    // 앱 모양(`<html data-app>`: 앱 웹뷰·휴대폰 폭·개발 서버 ?app 미리보기)일 때만 기본값을 쓴다
+    const fallbackToDefault = document.documentElement.hasAttribute(APP_MODE_ATTRIBUTE);
     let cancelled = false;
+    const stale = () => cancelled || latest.current.skip;
+    const applyAt = (
+      target: { neighborhood: Neighborhood; pin: Point; coords: { lat: number; lng: number } },
+      found: Neighborhood | null,
+    ) =>
+      latest.current.applySelection({
+        neighborhood: found ?? {
+          ...target.neighborhood,
+          pinAddress: fallbackPinAddress(target.neighborhood),
+          ...toPinCoords(target.coords),
+        },
+        categories: [],
+        radiusM: DEFAULT_RADIUS_M,
+        pinCenter: target.pin,
+      });
     void locateCurrent().then((result) => {
-      if (cancelled || latest.current.skip || result.kind !== "found") return;
+      if (stale()) return;
+      if (result.kind !== "found") {
+        if (fallbackToDefault) applyAt(defaultStartLocation(), null);
+        return;
+      }
       // 관심 상권 이름은 A04 로 찾은 행정동으로 보여 준다. 찾지 못하면 가까운 예시 동 이름을 쓴다
       return lookupRegion(result.neighborhood, result.pin, { coords: result.coords }).then((region) => {
-        if (cancelled || latest.current.skip || region.kind === "outside") return;
-        latest.current.applySelection({
-          neighborhood:
-            region.kind === "found"
-              ? region.neighborhood
-              : {
-                  ...result.neighborhood,
-                  pinAddress: fallbackPinAddress(result.neighborhood),
-                  ...toPinCoords(result.coords),
-                },
-          categories: [],
-          radiusM: DEFAULT_RADIUS_M,
-          pinCenter: result.pin,
-        });
+        if (stale()) return;
+        if (region.kind === "outside") {
+          if (fallbackToDefault) applyAt(defaultStartLocation(), null);
+          return;
+        }
+        applyAt(result, region.kind === "found" ? region.neighborhood : null);
       });
     });
     return () => {

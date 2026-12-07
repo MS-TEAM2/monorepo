@@ -41,3 +41,13 @@ describe("어디서나 가까운 예시 동 기준으로 바꾸기 (SCRUM-406)",
     expect(locateNearSample({ lat: area.lat, lng: area.lng }).neighborhood.dongCode).toBe(area.dongCode);
   });
 });
+
+describe("defaultStartLocation (SCRUM-407)", () => {
+  it("위치를 못 얻었을 때 쓸 기본 위치는 공덕동이다", async () => {
+    const { defaultStartLocation, DEFAULT_START_DONG_CODE } = await import("@/lib/sample-location");
+    const result = defaultStartLocation();
+    expect(result.neighborhood.dongCode).toBe(DEFAULT_START_DONG_CODE);
+    expect(result.neighborhood.shortName).toBe("공덕동");
+    expect(result.coords).toEqual({ lat: result.neighborhood.lat, lng: result.neighborhood.lng });
+  });
+});
