@@ -12,17 +12,23 @@ function distanceM(a: LatLng, b: LatLng): number {
   return Math.sqrt(north * north + east * east);
 }
 
-/**
- * 현재 위치(위경도)를 예시 지도의 동과 핀 위치로 바꾼다. 가장 가까운 예시 동 기준점에서 1.5km 밖이면 null.
- * 실제 지도·행정동 판정(A04)이 붙으면 이 함수 대신 좌표를 그대로 쓴다.
- */
-export function locateInSample(position: LatLng): { neighborhood: Neighborhood; pin: Point } | null {
+function nearestSample(position: LatLng): { neighborhood: Neighborhood; distance: number } {
   let nearest: { neighborhood: Neighborhood; distance: number } | null = null;
   for (const neighborhood of NEIGHBORHOODS) {
     const distance = distanceM(position, neighborhood);
     if (!nearest || distance < nearest.distance) nearest = { neighborhood, distance };
   }
-  if (!nearest || nearest.distance > MAX_DISTANCE_M) return null;
+  if (!nearest) throw new Error("예시 동이 없습니다");
+  return nearest;
+}
+
+/**
+ * 현재 위치(위경도)를 예시 지도의 동과 핀 위치로 바꾼다. 가장 가까운 예시 동 기준점에서 1.5km 밖이면 null.
+ * 예시 응답 모드처럼 예시 동 데이터만 있을 때 쓴다. 실제 데이터로 고를 때는 locateNearSample 을 쓴다.
+ */
+export function locateInSample(position: LatLng): { neighborhood: Neighborhood; pin: Point } | null {
+  const nearest = nearestSample(position);
+  if (nearest.distance > MAX_DISTANCE_M) return null;
   const point = latLngToMapPoint(position, nearest.neighborhood);
   return {
     neighborhood: nearest.neighborhood,
@@ -31,4 +37,14 @@ export function locateInSample(position: LatLng): { neighborhood: Neighborhood; 
       y: Math.min(MAP_SIZE.height - EDGE_PX, Math.max(EDGE_PX, point.y)),
     },
   };
+}
+
+/**
+ * 위경도를 가장 가까운 예시 동 기준의 핀으로 바꾼다. 거리 제한이 없다 (SCRUM-406).
+ * 지도를 길게 눌러 고를 때처럼 예시 동은 좌표 기준점으로만 쓰고, 매장·요약은 핀 좌표로 실제 데이터를 받는다.
+ * 핀을 지도 가장자리로 당기지 않아 핀 위치가 고른 좌표와 같다. 서울인지는 화면이 A04 로 확인한다.
+ */
+export function locateNearSample(position: LatLng): { neighborhood: Neighborhood; pin: Point } {
+  const { neighborhood } = nearestSample(position);
+  return { neighborhood, pin: latLngToMapPoint(position, neighborhood) };
 }

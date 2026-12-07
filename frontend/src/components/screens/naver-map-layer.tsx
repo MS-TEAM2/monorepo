@@ -111,7 +111,7 @@ type Props = {
 
 export type FlyTo = { key: number; lat: number; lng: number };
 export type MapArea = "radius" | "dong";
-/** 내 위치. 위경도는 기기가 준 실제 값이고, point 는 예시 지도(그림 지도) 좌표다. 예시 상권 밖이면 null */
+/** 내 위치. 위경도는 기기가 준 실제 값이고, point 는 예시 지도(그림 지도) 좌표다. 모르면 null */
 export type MyLocation = { key: number; lat: number; lng: number; point: Point | null };
 
 /** 반경 원 ↔ 행정동 경계 전환과 지도 이동에 걸리는 시간(ms) */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { MAP_SIZE, NEIGHBORHOODS } from "@/lib/mock/startup/data";
-import { locateInSample } from "@/lib/sample-location";
+import { latLngToMapPoint } from "@/lib/mock/startup/geo";
+import { locateInSample, locateNearSample } from "@/lib/sample-location";
 
 describe("현재 위치를 예시 지도로 바꾸기 (specs/area-map R2)", () => {
   it("예시 동 기준점이면 그 동의 지도 가운데에 핀을 둔다", () => {
@@ -20,5 +21,23 @@ describe("현재 위치를 예시 지도로 바꾸기 (specs/area-map R2)", () =
 
   it("예시 동에서 멀면 null", () => {
     expect(locateInSample({ lat: 35.1796, lng: 129.0756 })).toBeNull();
+  });
+});
+
+describe("어디서나 가까운 예시 동 기준으로 바꾸기 (SCRUM-406)", () => {
+  it("예시 동에서 멀어도 가장 가까운 예시 동을 기준으로 고른 자리에 핀을 둔다", () => {
+    // 노원구: 예시 상권 6곳 모두에서 1.5km 넘게 떨어진 서울 위치
+    const position = { lat: 37.655, lng: 127.061 };
+    expect(locateInSample(position)).toBeNull();
+    const found = locateNearSample(position);
+    const nearest = NEIGHBORHOODS.find((area) => area.dongCode === found.neighborhood.dongCode)!;
+    // 핀을 지도 가장자리로 당기지 않아야 핀 위치가 고른 좌표와 같다
+    expect(found.pin).toEqual(latLngToMapPoint(position, nearest));
+    expect(found.pin.y).toBeLessThan(0);
+  });
+
+  it("예시 동 근처면 locateInSample 과 같은 동을 고른다", () => {
+    const area = NEIGHBORHOODS[3]!;
+    expect(locateNearSample({ lat: area.lat, lng: area.lng }).neighborhood.dongCode).toBe(area.dongCode);
   });
 });
