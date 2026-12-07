@@ -26,12 +26,12 @@ describe("현재 위치 찾기 (SCRUM-219)", () => {
     if (result.kind === "found") expect(result.neighborhood.dongCode).toBe(area.dongCode);
   });
 
-  it("예시 상권에서 멀면 outside", async () => {
-    // 예시 상권 밖이어도 실제 위치는 돌려줘 지도를 그 자리로 옮길 수 있다
-    expect(await locateCurrent(fakeGeolocation({ lat: 35.1796, lng: 129.0756 }))).toEqual({
-      kind: "outside",
-      coords: { lat: 35.1796, lng: 129.0756 },
-    });
+  it("예시 상권에서 멀어도 그 자리를 돌려준다 (SCRUM-406)", async () => {
+    // 서울인지는 화면이 A04 로 확인한다
+    const coords = { lat: 37.655, lng: 127.061 };
+    const result = await locateCurrent(fakeGeolocation(coords));
+    expect(result.kind).toBe("found");
+    if (result.kind === "found") expect(result.coords).toEqual(coords);
   });
 
   it("권한이 없으면 failed, 위치 기능이 없으면 unsupported", async () => {
@@ -41,6 +41,6 @@ describe("현재 위치 찾기 (SCRUM-219)", () => {
 
   it("찾지 못한 경우에만 안내 문구가 있다", () => {
     expect(locateMessage("found")).toBeNull();
-    for (const kind of ["outside", "failed", "unsupported"] as const) expect(locateMessage(kind)).toBeTruthy();
+    for (const kind of ["failed", "unsupported"] as const) expect(locateMessage(kind)).toBeTruthy();
   });
 });

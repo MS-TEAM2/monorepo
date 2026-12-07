@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isRecommendedPick, locateCandidate, SAMPLE_MAP_OUTSIDE_MESSAGE } from "@/components/screens/entry-modal";
+import { isRecommendedPick, locateCandidate } from "@/components/screens/entry-modal";
 import type { GeocodeResult } from "@/lib/address/geocoder";
 import { candidatesAnnouncement, moveActive } from "@/lib/address/use-autocomplete";
 import { NEIGHBORHOODS } from "@/lib/mock/startup/data";
@@ -49,18 +49,21 @@ describe("검색 후보를 예시 지도 위치로 (시작 선택 창)", () => {
     }
   });
 
-  it("서울 밖이면 outside, 예시 동에서 멀면 sample_outside", () => {
+  it("서울 밖이면 outside", () => {
     expect(
       locateCandidate({ kind: "address", address: "경기 성남시 분당구 판교역로 166", lat: 37.39, lng: 127.11 }),
     ).toEqual({
       kind: "outside",
     });
-    expect(locateCandidate({ kind: "address", address: "서울 노원구 동일로 1414", lat: 37.655, lng: 127.061 })).toEqual(
-      {
-        kind: "sample_outside",
-      },
-    );
-    expect(SAMPLE_MAP_OUTSIDE_MESSAGE).toBe("지금 위치 근처는 아직 분석을 지원하지 않아요.");
+  });
+
+  it("예시 동에서 먼 서울 후보도 그 좌표로 고른다 (SCRUM-406)", () => {
+    const result = locateCandidate({ kind: "address", address: "서울 노원구 동일로 1414", lat: 37.655, lng: 127.061 });
+    expect(result.kind).toBe("found");
+    if (result.kind === "found") {
+      expect(result.location.coords).toEqual({ lat: 37.655, lng: 127.061 });
+      expect(result.location.address).toBe("서울 노원구 동일로 1414");
+    }
   });
 });
 

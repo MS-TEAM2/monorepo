@@ -249,7 +249,7 @@ export function ExploreScreen() {
   });
 
   // 첫 진입에 고른 조건이 없으면 현재 위치와 기본 반경으로 지도를 보여 준다 (SCRUM-219).
-  // 예시 상권 밖이거나 권한이 없으면 아무것도 그리지 않고 패널에서 고르게 둔다
+  // 서울 밖이거나 권한이 없으면 아무것도 그리지 않고 패널에서 고르게 둔다
   useEffect(() => {
     if (latest.current.skip) return;
     let cancelled = false;
@@ -304,7 +304,7 @@ export function ExploreScreen() {
 
   /**
    * 지도 오른쪽 아래 GPS 버튼 (웹·앱 같다). 기기 위치를 받아 지도를 그 자리로 부드럽게 옮기고, 파란 점을 깜빡여 알린다.
-   * 예시 상권 근처면 지금 업종·반경은 두고 관심 상권도 그 자리로 바꾼다. 멀면 지도만 옮기고 안내한다.
+   * 지금 업종·반경은 두고 관심 상권도 그 자리로 바꾼다. 예시 상권에서 멀어도 같다 (SCRUM-406). 서울 밖이면 안내만 한다.
    */
   function locateOnMap() {
     setLocating(true);
@@ -323,16 +323,9 @@ export function ExploreScreen() {
           key: (prev?.key ?? 0) + 1,
           lat,
           lng,
-          point: result.kind === "found" ? result.pin : null,
+          point: result.pin,
         }));
       };
-      if (result.kind === "outside") {
-        fly();
-        notify.info("지도를 내 위치로 옮겼어요", {
-          description: "이 근처는 아직 분석을 지원하지 않아요. 지금은 상권 6곳에서 분석할 수 있어요.",
-        });
-        return;
-      }
       // 동이 바뀌면 지도가 바로 옮겨 가지 않고, 같은 그리기에서 바뀐 flyTo 로 부드럽게 날아간다
       placeAt(result.neighborhood, result.pin, { coords: result.coords, onPlaced: fly });
     });
