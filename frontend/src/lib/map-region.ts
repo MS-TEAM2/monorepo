@@ -170,6 +170,34 @@ export async function lookupRegion(
   };
 }
 
+/** 고른 위치를 관심 상권으로 확정한 결과. 서울 밖이면 outside */
+export type PickedArea = { kind: "placed"; neighborhood: Neighborhood } | { kind: "outside" };
+
+/**
+ * 고른 위치(지도·현재 위치·검색)를 관심 상권으로 확정한다. lookupRegion 결과를 쓰고,
+ * A04 를 부르지 못해도 고른 위치이므로 주소와 좌표를 붙인다 (추천 상권 칩을 켜지 않는다).
+ * 지도 화면과 진단 입력의 조건 변경 창이 함께 쓴다.
+ */
+export async function resolvePickedArea(
+  base: Neighborhood,
+  pin: Point,
+  options: Parameters<typeof lookupRegion>[2] = {},
+): Promise<PickedArea> {
+  const result = await lookupRegion(base, pin, options);
+  if (result.kind === "outside") return { kind: "outside" };
+  if (result.kind === "found") return { kind: "placed", neighborhood: result.neighborhood };
+  const { address, label, coords } = options;
+  return {
+    kind: "placed",
+    neighborhood: {
+      ...base,
+      pinAddress: address ?? fallbackPinAddress(base),
+      pinLabel: label,
+      ...toPinCoords(pickedCoords(base, pin, coords)),
+    },
+  };
+}
+
 /** 관심 상권에 보여 줄 이름. 검색으로 고른 이름이 있으면 그것, 없으면 행정동 이름 */
 export function areaLabel(neighborhood: Pick<Neighborhood, "shortName" | "pinLabel">): string {
   return neighborhood.pinLabel ?? neighborhood.shortName;

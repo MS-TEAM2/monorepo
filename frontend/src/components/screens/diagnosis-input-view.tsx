@@ -22,11 +22,14 @@ type DiagnosisInputViewProps = {
   neighborhood: Neighborhood;
   category: Category;
   radiusM: RadiusM;
-  /** 탐색에서 동·업종을 고르고 왔는지. 아니면 1단계에서 상권지도로 안내한다 */
+  /** 탐색에서 동·업종을 고르고 왔는지. 아니면 1단계에서 상권·업종을 고르는 창으로 안내한다 */
   hasSelection: boolean;
   formState: FormState;
   onChangeForm: (update: (previous: FormState) => FormState) => void;
+  /** 첫 단계에서 뒤로 가기. 상권지도로 돌아간다 */
   onBackToMap: () => void;
+  /** `변경`·`상권·업종 고르기`. 지도로 가지 않고 상권·분석 범위·업종을 고르는 창을 연다 */
+  onChangePlace: () => void;
   /** 예시 결과 미리보기 화면으로 간다 */
   onPreviewResult: () => void;
   onRunDiagnosis: () => void;
@@ -69,6 +72,7 @@ export function DiagnosisInputView({
   formState,
   onChangeForm,
   onBackToMap,
+  onChangePlace,
   onPreviewResult,
   onRunDiagnosis,
   isRunning,
@@ -188,19 +192,20 @@ export function DiagnosisInputView({
                     <div className="space-y-1.5">
                       <p className="text-lg font-extrabold text-foreground">어느 자리를 진단할까요?</p>
                       <p className="text-[15px] text-ink-500">
-                        상권지도에서 동과 업종을 고르면
+                        상권과 업종을 고르면
                         <br />
-                        여기로 돌아와 월 비용부터 이어서 입력해요.
+                        여기서 바로 면적과 월 비용을 이어서 입력해요.
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={onBackToMap}
+                      onClick={onChangePlace}
+                      aria-haspopup="dialog"
                       data-coach="diagnose-main"
                       className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl bg-primary font-extrabold text-primary-foreground transition-colors hover:bg-primary-hover"
                     >
                       <MapPin className="size-5" aria-hidden="true" />
-                      상권지도에서 고르기
+                      상권·업종 고르기
                       <ChevronRight className="size-5" aria-hidden="true" />
                     </button>
                   </div>
@@ -222,7 +227,8 @@ export function DiagnosisInputView({
                     </div>
                     <button
                       type="button"
-                      onClick={onBackToMap}
+                      onClick={onChangePlace}
+                      aria-haspopup="dialog"
                       className="min-h-11 shrink-0 rounded-xl border border-input bg-card px-3 text-sm font-bold text-ink-600 hover:border-brand-light hover:text-brand"
                     >
                       변경

@@ -12,6 +12,7 @@ import { ErrorNotice } from "@/components/feedback/error-notice";
 import { ContractView } from "@/components/screens/contract-view";
 import { DiagnosisInputSummary } from "@/components/screens/diagnosis-input-summary";
 import { DiagnosisInputView } from "@/components/screens/diagnosis-input-view";
+import { DiagnosisPlaceSheet } from "@/components/screens/diagnosis-place-sheet";
 import { DiagnosisLoading } from "@/components/screens/diagnosis-loading";
 import { DiagnosisReportEmpty } from "@/components/screens/diagnosis-report-empty";
 import { DiagnosisProgress, PROGRESS_STEP_MS } from "@/components/screens/diagnosis-progress";
@@ -55,7 +56,13 @@ import { clearExploreResume, parseExploreResume, readExploreResumeRaw, saveExplo
 import { APP_MODE_ATTRIBUTE, MAP_HOME_EVENT } from "@/lib/app-mode";
 import { locateCurrent, locateMessage } from "@/lib/current-location";
 import { defaultStartLocation } from "@/lib/sample-location";
-import { fallbackPinAddress, lookupRegion, OUTSIDE_REGION_MESSAGE, pickedCoords, toPinCoords } from "@/lib/map-region";
+import {
+  fallbackPinAddress,
+  lookupRegion,
+  OUTSIDE_REGION_MESSAGE,
+  resolvePickedArea,
+  toPinCoords,
+} from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
 import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
 import {
@@ -198,23 +205,13 @@ export function ExploreScreen() {
   ) {
     const request = ++regionRequest.current;
     setLocateError(null);
-    void lookupRegion(base, pin, { address, label, coords }).then((result) => {
+    void resolvePickedArea(base, pin, { address, label, coords }).then((result) => {
       if (request !== regionRequest.current) return;
       if (result.kind === "outside") {
         setLocateError(OUTSIDE_REGION_MESSAGE);
         return;
       }
-      const neighborhood =
-        result.kind === "found"
-          ? result.neighborhood
-          : // A04 를 부르지 못해도 고른 위치이므로 주소와 좌표를 붙인다 (추천 상권 칩을 켜지 않는다)
-            {
-              ...base,
-              pinAddress: address ?? fallbackPinAddress(base),
-              pinLabel: label,
-              ...toPinCoords(pickedCoords(base, pin, coords)),
-            };
-      changeRef.current({ neighborhood, pin }, "neighborhood");
+      changeRef.current({ neighborhood: result.neighborhood, pin }, "neighborhood");
       // 핀을 옮기는 그리기와 같은 때에 알려야 지도가 순간 이동하지 않고 움직여 옮겨 간다
       onPlaced?.();
     });
@@ -459,6 +456,8 @@ function DiagnosisInputForm() {
   const [runError, setRunError] = useState<ApiErrorKind | null>(null);
   // 진단하기 직전 최종 확인. 진단한 뒤에는 입력값을 바꿀 수 없다 (SCRUM-247)
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // `변경`: 지도로 돌아가지 않고 이 화면에서 상권·분석 범위·업종을 바꾼다
+  const [placeOpen, setPlaceOpen] = useState(false);
   const runTimer = useRef<number | null>(null);
 
   useEffect(
@@ -545,9 +544,17 @@ function DiagnosisInputForm() {
         formState={s.formState}
         onChangeForm={s.setFormState}
         onBackToMap={() => go("map")}
+        onChangePlace={() => setPlaceOpen(true)}
         onPreviewResult={() => navigate(DIAGNOSIS_PREVIEW_PATH)}
         onRunDiagnosis={() => setConfirmOpen(true)}
         isRunning={isRunning}
+      />
+      <DiagnosisPlaceSheet
+        open={placeOpen}
+        onOpenChange={setPlaceOpen}
+        current={s}
+        firstPick={!s.hasSelection}
+        onApply={s.applySelection}
       />
     </PageShell>
   );

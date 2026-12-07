@@ -65,7 +65,7 @@ import { SHEET_HINT_TIMES_MS, shouldPlaySheetHint } from "@/lib/sheet-hint";
 import { isScreenBusy, QUIET_TICKS_SHORT, whenScreenQuiet } from "@/lib/quiet-screen";
 
 /** 하단 시트(앱·좁은 웹)의 펼친 내용 배율. 칩·글자 크기는 이만큼 나눠 둔다 */
-const SHEET_ZOOM = "sheet:[zoom:0.85]";
+export const SHEET_ZOOM = "sheet:[zoom:0.85]";
 import { cn } from "@/lib/utils";
 
 export type StepId = "neighborhood" | "category" | "radius";
@@ -111,9 +111,9 @@ const STEPS: { id: StepId; label: string }[] = [
 ];
 
 /** SCRUM-191 시안의 선택 칩 (지원정책 분야 칩과 같은 모양) */
-const CHIP = "min-h-11 rounded-full border px-4 text-sm font-bold transition-colors side:min-h-9";
-const CHIP_ON = "border-primary bg-primary text-primary-foreground";
-const CHIP_OFF =
+export const CHIP = "min-h-11 rounded-full border px-4 text-sm font-bold transition-colors side:min-h-9";
+export const CHIP_ON = "border-primary bg-primary text-primary-foreground";
+export const CHIP_OFF =
   "border-input bg-card text-ink-600 hover:border-brand-light sheet:border-line-strong sheet:bg-field sheet:text-foreground";
 /** 추천 상권 칩. 한 줄에 3개씩 두고 구·동을 두 줄로 보여 패널 너비를 채운다 */
 const AREA_CHIP =
@@ -125,10 +125,10 @@ const AREA_CHIP =
  * 하단 시트: 업종 칩은 단계 탭과 같은 굵기의 알약형으로 낮게 두고, 고른 칩은 옅은 바탕 + 테두리 + ✓ 로 가볍게 보여 준다.
  * (여러 개를 고르면 진한 칩이 덩어리로 보여 투박하다)
  */
-const CATEGORY_CHIP_FILL =
+export const CATEGORY_CHIP_FILL =
   "inline-flex items-center justify-center gap-1 whitespace-nowrap sheet:h-[calc(2.25rem/0.85)] sheet:min-h-0 sheet:gap-0.5 sheet:px-0.5 sheet:text-[clamp(calc(11px/0.85),calc(3.4vw/0.85),calc(13px/0.85))] sheet:tracking-tight";
-const CATEGORY_CHIP_ON_SHEET = "sheet:border-primary sheet:bg-primary-soft sheet:text-primary";
-const CATEGORY_CHIP_OFF_SHEET = "sheet:border-line sheet:bg-white";
+export const CATEGORY_CHIP_ON_SHEET = "sheet:border-primary sheet:bg-primary-soft sheet:text-primary";
+export const CATEGORY_CHIP_OFF_SHEET = "sheet:border-line sheet:bg-white";
 
 /**
  * 앱: 펼친 카드 안의 칩·입력칸·버튼을 단계 탭(높이 32px, 글자 13px, 알약형)과 같은 굵기로 맞춘다 (SCRUM-238).
@@ -144,7 +144,7 @@ const APP_SEARCH_INPUT =
   "side:h-10 sheet:h-[calc(2.5rem/0.85)] sheet:min-h-0 sheet:rounded-full sheet:border-line-strong sheet:bg-field sheet:text-[calc(16px/0.85)]";
 
 /** SCRUM-191 시안의 단계 전환 움직임 (진단 입력과 같은 모양) */
-const STEP_MOTION =
+export const STEP_MOTION =
   "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300";
 
 /** 사이드 패널 단계 제목 줄의 높이(px, h-10). 스크롤하면 제목이 이 간격(top-0·top-10·top-20)으로 차례로 위에 붙는다 */
@@ -231,7 +231,7 @@ function toggleCategory(categories: readonly Category[], target: Category): Cate
   return next.length === CATEGORIES.length ? [] : next;
 }
 
-function radiusLabel(radiusM: RadiusM) {
+export function radiusLabel(radiusM: RadiusM) {
   return radiusM >= 1000 ? "1km" : `${radiusM}m`;
 }
 
@@ -592,12 +592,13 @@ function KakaoAreaSearch({
  * 관심 상권 단계. 주소·상호를 검색하거나(카카오, 키가 없으면 예시 동 이름) 현재 위치·지도에서 고른다.
  * 입력 전에는 예시 상권을 바로 고를 수 있게 보여 준다.
  */
-function AreaSearchStep({
+export function AreaSearchStep({
   selected,
   onSelect,
   onLocate,
   picking,
   onPickingChange,
+  mapPick = true,
 }: {
   selected: Neighborhood | null;
   onSelect: (area: Neighborhood) => void;
@@ -605,6 +606,11 @@ function AreaSearchStep({
   onLocate: (location: LocatedArea) => void;
   picking: boolean;
   onPickingChange: (picking: boolean) => void;
+  /**
+   * `지도에서 선택`을 보여 줄지. 지도가 없는 곳(진단 입력의 조건 변경 창)에서는 끈다.
+   * 끄면 하단 시트 모양에서도 그 자리에 `현재 위치`를 둔다 (지도의 GPS 버튼이 없으므로)
+   */
+  mapPick?: boolean;
 }) {
   const geocoder = getGeocoder();
   const inApp = useSheetMode();
@@ -724,7 +730,7 @@ function AreaSearchStep({
 
   const between = (
     <>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cn("grid gap-2", mapPick ? "grid-cols-2" : "grid-cols-1")}>
         <button
           type="button"
           onClick={locate}
@@ -734,20 +740,24 @@ function AreaSearchStep({
           {locating ? <MascotSpinner motion="tilt" /> : <LocateFixed className="size-4" aria-hidden="true" />}
           {locating ? "찾는 중…" : "현재 위치"}
         </button>
-        <button
-          type="button"
-          onClick={() => onPickingChange(true)}
-          className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary transition-colors hover:bg-brand-100 side:min-h-9 side:rounded-full side:text-[13px]"
-        >
-          <Crosshair className="size-4" aria-hidden="true" />
-          지도에서 선택
-        </button>
+        {mapPick && (
+          <button
+            type="button"
+            onClick={() => onPickingChange(true)}
+            className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-brand-200 bg-primary-soft px-3 text-sm font-bold text-primary transition-colors hover:bg-brand-100 side:min-h-9 side:rounded-full side:text-[13px]"
+          >
+            <Crosshair className="size-4" aria-hidden="true" />
+            지도에서 선택
+          </button>
+        )}
       </div>
       {error}
       {/* 사이드 패널: 지도 위에 같은 안내(길게 누르기)가 떠 있어 빼고 높이를 줄인다 */}
-      <p className="text-xs text-ink-400 side:hidden">
-        지도를 길게 눌러도(마우스 왼쪽 버튼·터치) 그 자리를 관심 상권으로 골라요.
-      </p>
+      {mapPick && (
+        <p className="text-xs text-ink-400 side:hidden">
+          지도를 길게 눌러도(마우스 왼쪽 버튼·터치) 그 자리를 관심 상권으로 골라요.
+        </p>
+      )}
     </>
   );
 
@@ -837,15 +847,32 @@ function AreaSearchStep({
             <Search className="size-[calc(1rem/0.85)] shrink-0 text-ink-400" aria-hidden="true" />
             <span className="truncate">{searchedLabel ?? "주소 검색"}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onPickingChange(true)}
-            className="flex h-[calc(2.5rem/0.85)] items-center justify-center gap-1 rounded-full border border-brand-200 bg-primary-soft px-3 text-[calc(13px/0.85)] font-bold whitespace-nowrap text-primary transition-colors hover:bg-brand-100"
-          >
-            <Crosshair className="size-[calc(1rem/0.85)] shrink-0" aria-hidden="true" />
-            <span>지도에서 선택</span>
-          </button>
+          {mapPick ? (
+            <button
+              type="button"
+              onClick={() => onPickingChange(true)}
+              className="flex h-[calc(2.5rem/0.85)] items-center justify-center gap-1 rounded-full border border-brand-200 bg-primary-soft px-3 text-[calc(13px/0.85)] font-bold whitespace-nowrap text-primary transition-colors hover:bg-brand-100"
+            >
+              <Crosshair className="size-[calc(1rem/0.85)] shrink-0" aria-hidden="true" />
+              <span>지도에서 선택</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={locate}
+              disabled={locating}
+              className="flex h-[calc(2.5rem/0.85)] items-center justify-center gap-1 rounded-full border border-brand-200 bg-primary-soft px-3 text-[calc(13px/0.85)] font-bold whitespace-nowrap text-primary transition-colors hover:bg-brand-100 disabled:cursor-wait disabled:opacity-60"
+            >
+              {locating ? (
+                <MascotSpinner motion="tilt" />
+              ) : (
+                <LocateFixed className="size-[calc(1rem/0.85)] shrink-0" aria-hidden="true" />
+              )}
+              <span>{locating ? "찾는 중…" : "현재 위치"}</span>
+            </button>
+          )}
         </div>
+        {!mapPick && error}
         {idle}
 
         <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
