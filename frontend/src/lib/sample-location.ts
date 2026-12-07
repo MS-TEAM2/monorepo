@@ -48,3 +48,17 @@ export function locateNearSample(position: LatLng): { neighborhood: Neighborhood
   const { neighborhood } = nearestSample(position);
   return { neighborhood, pin: latLngToMapPoint(position, neighborhood) };
 }
+
+/** 위치를 얻지 못했을 때 앱이 처음 보여 주는 동. 공덕동 */
+export const DEFAULT_START_DONG_CODE = "11440565";
+
+/**
+ * 첫 진입에 현재 위치를 못 얻거나 서울 밖일 때 지도를 띄울 기본 위치 (SCRUM-407).
+ * 예시 동 기준점(공덕동)에 핀을 두므로 A04 를 부르지 않고도 바로 그릴 수 있다.
+ */
+export function defaultStartLocation(): { neighborhood: Neighborhood; pin: Point; coords: LatLng } {
+  const neighborhood = NEIGHBORHOODS.find((item) => item.dongCode === DEFAULT_START_DONG_CODE) ?? NEIGHBORHOODS[0];
+  if (!neighborhood) throw new Error("예시 동이 없습니다");
+  const coords = { lat: neighborhood.lat, lng: neighborhood.lng };
+  return { neighborhood, pin: latLngToMapPoint(coords, neighborhood), coords };
+}

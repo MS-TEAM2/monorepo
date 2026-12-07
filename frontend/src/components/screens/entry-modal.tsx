@@ -62,6 +62,7 @@ import {
 import { locateNearSample } from "@/lib/sample-location";
 import { DEMO_ATTRIBUTE, isDemoRunning } from "@/lib/coach-demo";
 import { SHEET_HINT_TIMES_MS, shouldPlaySheetHint } from "@/lib/sheet-hint";
+import { isScreenBusy, QUIET_TICKS_SHORT, whenScreenQuiet } from "@/lib/quiet-screen";
 
 /** 하단 시트(앱·좁은 웹)의 펼친 내용 배율. 칩·글자 크기는 이만큼 나눠 둔다 */
 const SHEET_ZOOM = "sheet:[zoom:0.85]";
@@ -1056,10 +1057,29 @@ export function EntryModal({
   });
   // 지도 홈에 들어온 뒤 정해진 때(SHEET_HINT_TIMES_MS)마다 한 번씩 짧게 움직인다. 움직임이 끝나면 표시를 지워 다음 회차를 새로 재생한다
   const [hintOn, setHintOn] = useState(false);
+  // 로딩·약관 동의 같은 다른 창이 모두 내려가 지도만 남으면 1초 뒤 시작한다 (SCRUM-407).
+  // 두 번째 회차 때 다른 창이 떠 있으면 내려갈 때까지 기다린다
   useEffect(() => {
     if (!playHint) return;
-    const timers = SHEET_HINT_TIMES_MS.map((ms) => window.setTimeout(() => setHintOn(true), ms));
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    const cancels: Array<() => void> = [];
+    const play = (index: number) => {
+      const at = SHEET_HINT_TIMES_MS[index];
+      if (at === undefined) return;
+      const fire = () => {
+        setHintOn(true);
+        play(index + 1);
+      };
+      const timer = window.setTimeout(
+        () => {
+          if (isScreenBusy()) cancels.push(whenScreenQuiet(fire, isScreenBusy, QUIET_TICKS_SHORT));
+          else fire();
+        },
+        at - (SHEET_HINT_TIMES_MS[index - 1] ?? 0),
+      );
+      cancels.push(() => window.clearTimeout(timer));
+    };
+    cancels.push(whenScreenQuiet(() => play(0), isScreenBusy, QUIET_TICKS_SHORT));
+    return () => cancels.forEach((cancel) => cancel());
   }, [playHint]);
   function dismissHint() {
     setHintDismissed(true);
