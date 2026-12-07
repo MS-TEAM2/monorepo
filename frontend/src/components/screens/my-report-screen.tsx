@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   CircleHelp,
   FileText,
   Settings,
@@ -22,12 +24,7 @@ import { PageShell } from "@/components/screens/page-shell";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { useStartup } from "@/components/screens/startup-provider";
 import { SCREEN_PATHS } from "@/components/screens/use-go-screen";
-import {
-  BulkDeleteBar,
-  SelectToggle,
-  useBulkDelete,
-  type BulkDeleteState,
-} from "@/components/screens/record-bulk-delete";
+import { RecordDeleteTools, useBulkDelete, type BulkDeleteState } from "@/components/screens/record-bulk-delete";
 import { useRecordPages, useRecordPagination } from "@/components/screens/use-my-records";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,10 +37,9 @@ import { PRIVACY_NOTES } from "@/lib/data-status";
 import { resetCoach } from "@/lib/coach-marks";
 import { MORE_NAV_ITEMS } from "@/lib/navigation";
 import { CATEGORIES } from "@/lib/mock/startup/data";
-import { daysLeft, formatRecordTime, MY_REPORT_PATHS, MY_REPORT_PREVIEW_COUNT } from "@/lib/my-report-view";
+import { daysLeft, formatRecordTime, MY_REPORT_PATHS } from "@/lib/my-report-view";
 import {
   ALL_PAGE_SIZE,
-  hasMoreThan,
   isFirstLoad,
   MY_PAGE_FETCH_LIMIT,
   PAGE_NUMBER_WINDOW_COMPACT,
@@ -51,7 +47,6 @@ import {
   recordCountLabel,
   type RecordPage,
 } from "@/lib/record-pages";
-import { isSelectionFull } from "@/lib/record-selection";
 import { reportHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -72,7 +67,6 @@ function ReportSection({
   title,
   count,
   moreHref,
-  action,
   children,
 }: {
   id: string;
@@ -80,10 +74,8 @@ function ReportSection({
   title: string;
   /** 전체 개수 `3건`. 아직 받지 못했으면 null(숨긴다) */
   count: string | null;
-  /** 최신 몇 개만 보여 줄 때 전체 보기 페이지 주소 (SCRUM-248) */
+  /** 마이페이지에서 전체 보기 페이지 주소 (SCRUM-248). 기록 수와 관계없이 늘 둔다 */
   moreHref?: string;
-  /** 제목 줄 오른쪽 동작(전체 보기의 `선택`). moreHref 와 함께 쓰지 않는다 */
-  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -107,7 +99,6 @@ function ReportSection({
             <ChevronRight className="size-4" aria-hidden="true" />
           </Link>
         )}
-        {action}
       </div>
       {children}
     </section>
@@ -133,12 +124,12 @@ function EmptyState({ message, action, onAction }: { message: string; action: st
 type RecordSelect = { checked: boolean; disabled: boolean; onToggle: () => void };
 
 /** 선택 모드에서 목록이 받는 값 */
-type ListSelect = Pick<BulkDeleteState, "selected" | "toggle">;
+type ListSelect = Pick<BulkDeleteState, "isSelected" | "full" | "toggle">;
 
 function recordSelect(select: ListSelect | undefined, id: string): RecordSelect | undefined {
   if (!select) return undefined;
-  const checked = select.selected.has(id);
-  return { checked, disabled: !checked && isSelectionFull(select.selected), onToggle: () => select.toggle(id) };
+  const checked = select.isSelected(id);
+  return { checked, disabled: !checked && select.full, onToggle: () => select.toggle(id) };
 }
 
 /**
@@ -344,7 +335,9 @@ export function RecordsState({
 
 /**
  * 전체 보기의 쪽 번호. 한 쪽뿐이면 숨긴다. 번호는 지금 쪽 둘레로 PAGE_NUMBER_WINDOW 개(휴대폰 폭은
- * PAGE_NUMBER_WINDOW_COMPACT 개)까지 보여 주고 이전·다음으로 한 쪽씩 옮긴다. 누르는 영역은 44px 이다
+ * PAGE_NUMBER_WINDOW_COMPACT 개)까지 보여 주고, «·» 로 처음·마지막 쪽, ‹·› 로 한 쪽씩 옮긴다.
+ * 누르는 영역은 44px 이다. 375px 카드 안(약 303px)에 7개(308px)를 한 줄로 두려고 휴대폰 폭에서는 사이 간격 없이
+ * 카드 안쪽 여백을 조금 빌린다
  */
 export function RecordPagination({
   page,
@@ -358,15 +351,19 @@ export function RecordPagination({
   if (count <= 1) return null;
   const compact = new Set(pageWindow(page, count, PAGE_NUMBER_WINDOW_COMPACT));
   const step =
-    "inline-flex size-11 items-center justify-center rounded-xl text-sm font-bold tabular-nums transition-colors";
+    "inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold tabular-nums transition-colors";
+  const arrow = cn(step, "text-ink-600 hover:text-primary disabled:text-ink-300");
   return (
-    <nav aria-label="목록 쪽 이동" className="flex items-center justify-center gap-1 pt-1">
+    <nav aria-label="목록 쪽 이동" className="-mx-2 flex items-center justify-center pt-1 sm:mx-0 sm:gap-1">
+      <button type="button" onClick={() => onChange(1)} disabled={page <= 1} aria-label="첫 쪽" className={arrow}>
+        <ChevronsLeft className="size-5" aria-hidden="true" />
+      </button>
       <button
         type="button"
         onClick={() => onChange(page - 1)}
         disabled={page <= 1}
         aria-label="이전 쪽"
-        className={cn(step, "text-ink-600 hover:text-primary disabled:text-ink-300")}
+        className={arrow}
       >
         <ChevronLeft className="size-5" aria-hidden="true" />
       </button>
@@ -393,9 +390,18 @@ export function RecordPagination({
         onClick={() => onChange(page + 1)}
         disabled={page >= count}
         aria-label="다음 쪽"
-        className={cn(step, "text-ink-600 hover:text-primary disabled:text-ink-300")}
+        className={arrow}
       >
         <ChevronRight className="size-5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange(count)}
+        disabled={page >= count}
+        aria-label="마지막 쪽"
+        className={arrow}
+      >
+        <ChevronsRight className="size-5" aria-hidden="true" />
       </button>
     </nav>
   );
@@ -421,7 +427,7 @@ function useRecordActions() {
       navigate(SCREEN_PATHS.contract);
     },
     // 진단은 결과 화면이 A11 로 다시 불러온다(`/report?id=`)
-    openDiagnosisItem: (item: DiagnosisItem) => navigate(reportHref(item.id)),
+    openDiagnosisItem: (item: DiagnosisItem) => navigate(reportHref(item.id, { fromRecords: true })),
     // 계약은 계약서 화면의 기록 흐름과 같다: 확인을 마쳤으면 S08, 아니면 S07
     openContractItem: (item: ContractItem) => navigate(contractRecordHref(item)),
     // 저장된 체크리스트가 있으면 체크리스트 화면이 그 기록부터 연다 (SCRUM-282)
@@ -434,8 +440,8 @@ function useRecordActions() {
  * 위에서부터 프로필(로그인 수단·기록 수) → 바로 시작(새 진단·계약서 검토) → 기록 묶음(최신 3개씩) → 체크리스트(SCRUM-282)
  * → 더 보기·개인정보 처리 → 계정.
  * 로그아웃·데이터 삭제·회원 탈퇴는 자주 쓰지 않고 되돌릴 수 없어 맨 아래에 작게 두고, 누르면 확인 창을 띄운다.
- * 3개보다 많으면 `전체 보기`로 전체 목록 페이지에 간다 (SCRUM-248).
- * 기록은 서버 목록(A10 진단·A32 계약)이다 (SCRUM-249). 보여 줄 최신 3개만 받고, 건수와 `전체 보기` 여부는
+ * `전체 보기`는 기록 수와 관계없이 늘 두고 전체 목록 페이지에 간다(SCRUM-248). 거기서 선택 삭제를 한다.
+ * 기록은 서버 목록(A10 진단·A32 계약)이다 (SCRUM-249). 보여 줄 최신 3개만 받고, 건수는
  * 응답의 전체 개수(`total`)로 정한다 (SCRUM-343, lib/record-pages). 진단·계약서를 보관하는 동작은 각 기능 화면이 맡는다.
  */
 export function MyReportScreen() {
@@ -443,9 +449,6 @@ export function MyReportScreen() {
     useRecordActions();
   const diagnosisRecords = useRecordPages(listDiagnoses, MY_PAGE_FETCH_LIMIT, peekDiagnoses);
   const contractRecords = useRecordPages(listContracts, MY_PAGE_FETCH_LIMIT, peekContracts);
-  // 전체가 3개보다 많으면 전체 보기로 간다
-  const moreDiagnoses = hasMoreThan(diagnosisRecords, MY_REPORT_PREVIEW_COUNT);
-  const moreContracts = hasMoreThan(contractRecords, MY_REPORT_PREVIEW_COUNT);
 
   return (
     <PageShell appFooter>
@@ -457,19 +460,17 @@ export function MyReportScreen() {
           contractCount={recordCountLabel(contractRecords)}
         />
 
-        {/* 자주 하는 일은 위에서 바로 시작한다. 엄지가 닿는 큰 버튼 두 개 */}
+        {/* 자주 하는 일은 위에서 바로 시작한다. 엄지가 닿는 버튼 두 개를 아이콘과 글자 한 줄로 */}
         <div className="grid grid-cols-2 gap-2.5">
           <QuickAction
             icon={<Calculator className="size-5" aria-hidden="true" />}
             label="새로 진단하기"
-            hint="자리·업종·비용"
             onClick={newDiagnosis}
             primary
           />
           <QuickAction
             icon={<FileText className="size-5" aria-hidden="true" />}
             label="계약서 검토"
-            hint="조건·조항 확인"
             onClick={newContract}
           />
         </div>
@@ -480,7 +481,7 @@ export function MyReportScreen() {
             icon={<Calculator className="size-5" aria-hidden="true" />}
             title="창업 진단"
             count={recordCountLabel(diagnosisRecords)}
-            moreHref={moreDiagnoses ? MY_REPORT_PATHS.diagnoses : undefined}
+            moreHref={MY_REPORT_PATHS.diagnoses}
           >
             <RecordsState
               records={diagnosisRecords}
@@ -500,7 +501,7 @@ export function MyReportScreen() {
             icon={<FileText className="size-5" aria-hidden="true" />}
             title="계약서 검토"
             count={recordCountLabel(contractRecords)}
-            moreHref={moreContracts ? MY_REPORT_PATHS.contracts : undefined}
+            moreHref={MY_REPORT_PATHS.contracts}
           >
             <RecordsState
               records={contractRecords}
@@ -610,13 +611,11 @@ export function MyReportScreen() {
 function QuickAction({
   icon,
   label,
-  hint,
   onClick,
   primary = false,
 }: {
   icon: ReactNode;
   label: string;
-  hint: string;
   onClick: () => void;
   primary?: boolean;
 }) {
@@ -625,17 +624,14 @@ function QuickAction({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex min-h-20 flex-col justify-between gap-2 rounded-2xl p-4 text-left transition-[background-color,transform] active:scale-[0.98]",
+        "flex min-h-12 items-center justify-center gap-1.5 rounded-2xl px-4 text-[15px] font-extrabold transition-[background-color,transform] active:scale-[0.98]",
         primary
           ? "bg-primary text-primary-foreground hover:bg-primary-hover"
           : "border border-border bg-card text-foreground hover:border-brand-light",
       )}
     >
-      <span className={cn(!primary && "text-primary")}>{icon}</span>
-      <span>
-        <span className="block text-[15px] leading-tight font-extrabold">{label}</span>
-        <span className={cn("block text-xs", primary ? "opacity-80" : "text-ink-500")}>{hint}</span>
-      </span>
+      <span className={cn("shrink-0", !primary && "text-primary")}>{icon}</span>
+      {label}
     </button>
   );
 }
@@ -665,7 +661,7 @@ function scrollToListTop() {
 
 /**
  * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 두고 RECORDS_PER_PAGE 개씩 쪽 번호로 본다.
- * `선택`으로 여러 개를 골라 한 번에 지운다(A39, SCRUM-344). 지워서 쪽이 줄면 마지막 쪽을 보여 준다
+ * `선택 삭제`로 여러 개를 골라(또는 `전체 선택`으로 모두 골라) 한 번에 지운다(A39, SCRUM-344). 지워서 쪽이 줄면 마지막 쪽을 보여 준다
  */
 function AllDiagnoses({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
@@ -680,6 +676,10 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
     noun: "진단",
     bulkDelete: bulkDeleteDiagnoses,
     remove: records.remove,
+    list: listDiagnoses,
+    reload: records.reload,
+    total: records.total,
+    loadedIds: records.items.map((item) => item.id),
     onDeleted: forgetDiagnoses,
   });
   return (
@@ -688,8 +688,8 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
       icon={<Calculator className="size-5" aria-hidden="true" />}
       title="창업 진단 전체"
       count={recordCountLabel(records)}
-      action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
+      <RecordDeleteTools state={bulk} hasItems={records.items.length > 0} onLogin={openLogin} />
       <RecordsState
         records={{ items: paging.items, loading: paging.loading, error: records.error }}
         context="진단 기록을 불러오지 못했어요."
@@ -705,7 +705,6 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
         />
       </RecordsState>
       <RecordPagination page={paging.page} count={paging.count} onChange={goToPage} />
-      <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
 }
@@ -719,15 +718,23 @@ function AllContracts({ back }: { back: AllRecordsBack }) {
     paging.goTo(next);
     scrollToListTop();
   };
-  const bulk = useBulkDelete({ noun: "계약서", bulkDelete: bulkDeleteContracts, remove: records.remove });
+  const bulk = useBulkDelete({
+    noun: "계약서",
+    bulkDelete: bulkDeleteContracts,
+    remove: records.remove,
+    list: listContracts,
+    reload: records.reload,
+    total: records.total,
+    loadedIds: records.items.map((item) => item.id),
+  });
   return (
     <AllRecordsShell
       back={back}
       icon={<FileText className="size-5" aria-hidden="true" />}
       title="계약서 검토 전체"
       count={recordCountLabel(records)}
-      action={<SelectToggle state={bulk} hasItems={records.items.length > 0} />}
     >
+      <RecordDeleteTools state={bulk} hasItems={records.items.length > 0} onLogin={openLogin} />
       <RecordsState
         records={{ items: paging.items, loading: paging.loading, error: records.error }}
         context="계약서 검토 기록을 불러오지 못했어요."
@@ -745,7 +752,6 @@ function AllContracts({ back }: { back: AllRecordsBack }) {
         />
       </RecordsState>
       <RecordPagination page={paging.page} count={paging.count} onChange={goToPage} />
-      <BulkDeleteBar state={bulk} onLogin={openLogin} />
     </AllRecordsShell>
   );
 }
@@ -755,14 +761,12 @@ function AllRecordsShell({
   icon,
   title,
   count,
-  action,
   children,
 }: {
   back: AllRecordsBack;
   icon: ReactNode;
   title: string;
   count: string | null;
-  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -775,7 +779,7 @@ function AllRecordsShell({
           <ChevronLeft className="size-4" aria-hidden="true" />
           {back.label}
         </Link>
-        <ReportSection id="my-all" icon={icon} title={title} count={count} action={action}>
+        <ReportSection id="my-all" icon={icon} title={title} count={count}>
           {children}
         </ReportSection>
       </div>

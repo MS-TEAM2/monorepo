@@ -35,6 +35,10 @@ import {
 import { createContractFields } from "@/lib/mock/startup/data";
 import type { ContractField } from "@/lib/mock/startup/types";
 
+// 휴지통은 기록 목록에서 연 경우(`from=records`)에만 보인다. 테스트마다 바꾼다
+const origin = vi.hoisted(() => ({ fromRecords: true }));
+vi.mock("@/components/screens/use-from-records", () => ({ useFromRecords: () => origin.fromRecords }));
+
 const apiError = (status: number, code: string | null = null) =>
   new ApiError(errorKindFromStatus(status), status, code);
 
@@ -304,7 +308,7 @@ describe("S08 화면 상태", () => {
     const html = content(sampleContractDetail());
 
     expect(html).toContain("조건 확인을 먼저 마쳐 주세요");
-    expect(html).toContain(`href="/contract/review?id=${SAMPLE_CONTRACT_ID}"`);
+    expect(html).toContain(`href="/contract/review?id=${SAMPLE_CONTRACT_ID}&amp;from=records"`);
     expect(html).not.toContain("전후 비교 보기");
   });
 
@@ -332,6 +336,16 @@ describe("S08 화면 상태", () => {
     expect(html).toMatch(/<button[^>]*border-input[^>]*>(?:(?!<\/button>)[\s\S])*다시 계산하기/);
     expect(html).toContain('aria-label="이 계약 기록 삭제"');
     expect(html).not.toContain(">이 계약 기록 삭제<");
+  });
+
+  it("휴지통은 기록 목록에서 연 경우에만 둔다", () => {
+    specExample();
+    origin.fromRecords = false;
+    try {
+      expect(content(stored())).not.toContain("이 계약 기록 삭제");
+    } finally {
+      origin.fromRecords = true;
+    }
   });
 
   it("진단에 연결되지 않은 계약은 지난 결과가 남아 있어도 비교를 숨긴다", () => {
@@ -381,7 +395,15 @@ describe("S08 화면 상태", () => {
 
 describe("S07 → S08 이동", () => {
   const review = (detail: ContractDetail) =>
-    render(createElement(ContractServerTerms, { detail, files: [], onUploadNew: vi.fn() }));
+    render(
+      createElement(ContractServerTerms, {
+        detail,
+        files: [],
+        onUploadNew: vi.fn(),
+        onDeleteBusyChange: vi.fn(),
+        onDeleted: vi.fn(),
+      }),
+    );
 
   it("저장한 뒤 따로 누르지 않고 바로 이동하므로 반영 결과 링크 버튼을 두지 않는다", () => {
     const html = review(confirm(SAMPLE_CONTRACT_ID));

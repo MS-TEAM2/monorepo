@@ -4,7 +4,7 @@ import type { ContractList, ContractListItem } from "@/lib/api/contracts";
 import { ApiError, ERROR_COPY, toErrorKind } from "@/lib/api/errors";
 import type { FailureMessage } from "@/lib/contract-failure";
 import type { ContractStage } from "@/lib/mock/startup/types";
-import { contractResultHref, contractReviewHref, parseContractQuery } from "@/lib/routes";
+import { contractResultHref, contractReviewHref, parseContractQuery, type RecordOrigin } from "@/lib/routes";
 
 /** 목록에서 한 번에 받는 계약 수. 아래의 올리기 칸이 너무 멀어지지 않게 작게 받는다 */
 export const CONTRACT_PAGE_SIZE = 3;
@@ -48,8 +48,11 @@ export function contractStageAfterNavigation(
 }
 
 /** 기록을 다시 여는 주소. 확인을 마친 계약은 S08, 나머지(분석 중·실패·확인 필요)는 S07 이다 */
-export function contractRecordHref({ id, status }: Pick<ContractListItem, "id" | "status">): string {
-  return status === "confirmed" ? contractResultHref(id) : contractReviewHref(id);
+export function contractRecordHref(
+  { id, status }: Pick<ContractListItem, "id" | "status">,
+  origin: RecordOrigin = { fromRecords: true },
+): string {
+  return status === "confirmed" ? contractResultHref(id, origin) : contractReviewHref(id, origin);
 }
 
 export type ContractListState = {

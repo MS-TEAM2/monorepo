@@ -3,6 +3,7 @@
 import { ChevronLeft, ClipboardCheck, Eye, Landmark, LockKeyhole } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 
+import { BackButton } from "@/components/layout/page-back-button";
 import { useRequireLogin } from "@/components/auth/login-required";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { Reveal } from "@/components/motion";
@@ -140,6 +141,10 @@ export function ContractView({
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
+      {/* 왼쪽 위 뒤로 가기: 예시 계약서의 조건 확인·결과 미리보기에서 올리기 단계로 돌아간다 */}
+      {contractStage !== "upload" && (
+        <BackButton onClick={() => goStage("upload")} label="처음으로" className="-mb-3" />
+      )}
       <PageIntro
         eyebrow="계약서 검토"
         title={title}

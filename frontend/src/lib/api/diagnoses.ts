@@ -1,5 +1,6 @@
 import { apiRequest, peekApiCache } from "./client";
 import type { components } from "./schema";
+import { deletionOutcome, type DeletionOutcome, type DeletionResponse } from "./users";
 
 /** A10 GET /api/v1/diagnoses (docs/api/openapi.yaml). 로그인 필요. 최신순, 마지막 쪽은 next_cursor 가 null */
 export type DiagnosisListItem = components["schemas"]["DiagnosisListItem"];
@@ -30,6 +31,15 @@ export type DiagnosisDetail = components["schemas"]["DiagnosisDetailResponse"];
 
 export const getDiagnosis = (diagnosisId: string, signal?: AbortSignal) =>
   apiRequest<DiagnosisDetail>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}`, { signal });
+
+/**
+ * A12 DELETE /api/v1/diagnoses/{diagnosis_id}. 204 는 바로 끝남, 202 는 남은 정리를 정리 작업이 이어서 한다.
+ * 이후 조회(A11)는 404 이고, 이미 삭제 중이거나 만료·다른 사용자의 진단도 404 다. 연결된 계약은 연결만 풀린다.
+ */
+export const deleteDiagnosis = async (diagnosisId: string): Promise<DeletionOutcome> =>
+  deletionOutcome(
+    await apiRequest<DeletionResponse>(`/api/v1/diagnoses/${encodeURIComponent(diagnosisId)}`, { method: "DELETE" }),
+  );
 
 export type DiagnosisCreateRequest = components["schemas"]["DiagnosisCreateRequest"];
 

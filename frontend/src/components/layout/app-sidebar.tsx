@@ -42,7 +42,7 @@ const SIDEBAR_RECENT = 3;
 
 /** 기록을 누르면 마이페이지와 같이 연다: 진단은 결과 화면(A11), 계약은 계약서 화면의 기록 흐름 */
 export function recordHref(entry: RecordEntry): string {
-  return entry.kind === "diagnosis" ? reportHref(entry.id) : contractRecordHref(entry.item);
+  return entry.kind === "diagnosis" ? reportHref(entry.id, { fromRecords: true }) : contractRecordHref(entry.item);
 }
 
 /**

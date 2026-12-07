@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 
-import { PageBackButton } from "@/components/layout/page-back-button";
+import { backAriaLabel, PageBackButton } from "@/components/layout/page-back-button";
 import { PageShell } from "@/components/screens/page-shell";
 import { PushSettingsCard } from "@/components/screens/push-settings";
 
@@ -21,6 +21,12 @@ describe("설정 화면 푸시 알림 (SCRUM-381)", () => {
 });
 
 describe("하위 화면 뒤로 가기 버튼 (SCRUM-381)", () => {
+  it("버튼 이름에 맞춰 돌아가기 안내를 읽는다", () => {
+    expect(backAriaLabel("이전")).toBe("이전 화면으로 돌아가기");
+    expect(backAriaLabel("처음으로")).toBe("처음으로 돌아가기");
+    expect(backAriaLabel("마이페이지")).toBe("마이페이지(으)로 돌아가기");
+  });
+
   it("이전 화면으로 돌아가는 버튼을 그린다", () => {
     const html = renderToStaticMarkup(<PageBackButton fallbackHref="/contract" />);
     expect(html).toContain('aria-label="이전 화면으로 돌아가기"');

@@ -3,7 +3,7 @@
  * 두 API 모두 최신순이고 `next_cursor` 로 다음 쪽을 받는다(마지막 쪽은 null).
  * 전체 개수는 응답의 `total` 이다. 쪽과 관계없이 같은 값이라 첫 쪽만 받아도 건수를 안다 (SCRUM-343).
  *
- * - 마이페이지: 보여 줄 최신 3개만 받고, 건수와 `전체 보기` 여부는 `total` 로 정한다.
+ * - 마이페이지: 보여 줄 최신 3개만 받고, 건수는 `total` 로 정한다. `전체 보기`는 늘 둔다.
  * - 전체 보기: ALL_PAGE_SIZE 씩 받아 두고 RECORDS_PER_PAGE 개씩 쪽 번호로 나눠 보여 준다.
  *   아직 받지 않은 쪽을 고르면 그 쪽이 찰 때까지 다음 커서를 이어 받는다.
  */
@@ -16,12 +16,12 @@ export const MY_PAGE_FETCH_LIMIT = MY_REPORT_PREVIEW_COUNT;
 /** 전체 보기에서 한 번에 받는 수 */
 export const ALL_PAGE_SIZE = 20;
 /** 전체 보기에서 한 쪽에 보여 주는 수 */
-export const RECORDS_PER_PAGE = 5;
+export const RECORDS_PER_PAGE = 10;
 /** 쪽 번호를 한 번에 몇 개까지 보여 줄지(sm 이상) */
 export const PAGE_NUMBER_WINDOW = 5;
 /**
  * 휴대폰 폭에서 보여 줄 쪽 번호 수. 375px 의 카드 안 폭(약 300px)에 44px 버튼을
- * 이전·다음과 함께 한 줄에 놓으려면 번호는 3개까지다
+ * 처음·이전·다음·마지막과 함께 한 줄에 놓으려면 번호는 3개까지다
  */
 export const PAGE_NUMBER_WINDOW_COMPACT = 3;
 
@@ -78,11 +78,6 @@ export function removeRecords<T extends { id: string }>(state: RecordPage<T>, id
 /** 건수 표시. 받은 수가 아니라 전체 개수(`total`)다. 아직 받지 못했으면(처음 불러오는 중·첫 쪽 실패) null */
 export function recordCountLabel(page: Pick<RecordPage<unknown>, "total">): string | null {
   return page.total === null ? null : `${page.total}건`;
-}
-
-/** 보여 준 것 말고 더 있는지. 마이페이지의 `전체 보기` 를 띄운다 */
-export function hasMoreThan(page: Pick<RecordPage<unknown>, "total">, shown: number): boolean {
-  return page.total !== null && page.total > shown;
 }
 
 /** 처음 불러오는 중인지(받아 둔 항목이 없다). 이때만 자리 표시를 그린다 */

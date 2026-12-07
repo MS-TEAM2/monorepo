@@ -24,6 +24,10 @@ import {
 } from "@/lib/mock/contracts";
 import "@/lib/mock";
 
+// 휴지통은 기록 목록에서 연 경우(`from=records`)에만 보인다. 테스트마다 바꾼다
+const origin = vi.hoisted(() => ({ fromRecords: true }));
+vi.mock("@/components/screens/use-from-records", () => ({ useFromRecords: () => origin.fromRecords }));
+
 const apiError = (status: number) => new ApiError(errorKindFromStatus(status), status);
 
 function mock<T>(method: HttpMethod, path: string, authenticated = true): T {
@@ -153,6 +157,15 @@ describe("분석 중·실패 화면의 계약 삭제 (A19, 스펙 specs/session-
   it.each(["processing", "failed"] as const)("%s 화면에 삭제 버튼을 둔다", (status) => {
     expect(view(unfinished(status))).toContain("이 계약 기록 삭제");
     expect(isUnanalyzed(status)).toBe(true);
+  });
+
+  it("기록 목록에서 연 게 아니면 휴지통을 두지 않는다", () => {
+    origin.fromRecords = false;
+    try {
+      expect(view(unfinished("processing"))).not.toContain("이 계약 기록 삭제");
+    } finally {
+      origin.fromRecords = true;
+    }
   });
 
   it("자동 확인을 멈춘 화면에도 삭제 버튼이 있다", () => {

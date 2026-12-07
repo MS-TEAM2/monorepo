@@ -6,6 +6,7 @@ import { useState } from "react";
 import { SampleDataNotice } from "@/components/feedback/sample-data";
 import { LoadingDots, Mascot } from "@/components/mascot";
 import { ContractDeleteButton } from "@/components/screens/contract-delete";
+import { useFromRecords } from "@/components/screens/use-from-records";
 import { ContractAction, ContractFrame, ContractNotice } from "@/components/screens/contract-frame";
 import { ProgressSteps } from "@/components/screens/diagnosis-progress";
 import type { ContractDetail } from "@/lib/api/contracts";
@@ -42,21 +43,25 @@ export function ContractAnalysisStatus({
 }: AnalysisActions & { detail: ContractDetail; poll: PollState }) {
   const failed = detail.status === "failed";
   const [deleting, setDeleting] = useState(false);
+  const fromRecords = useFromRecords();
   return (
     <ContractFrame
       title={failed ? "분석에 실패했어요" : "계약서를 분석하고 있어요"}
       step={0}
+      // 휴지통은 기록 목록에서 연 경우에만 둔다
       headerAction={
-        <ContractDeleteButton
-          variant="icon"
-          contractId={detail.id}
-          status={detail.status}
-          onBusyChange={(busy) => {
-            setDeleting(busy);
-            onDeleteBusyChange(busy);
-          }}
-          onDeleted={onDeleted}
-        />
+        fromRecords && (
+          <ContractDeleteButton
+            variant="icon"
+            contractId={detail.id}
+            status={detail.status}
+            onBusyChange={(busy) => {
+              setDeleting(busy);
+              onDeleteBusyChange(busy);
+            }}
+            onDeleted={onDeleted}
+          />
+        )
       }
     >
       {isMockMode() && (
