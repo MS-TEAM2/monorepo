@@ -60,7 +60,7 @@ import {
   saveRecentAreas,
   type RecentArea,
 } from "@/lib/recent-area-search";
-import { locateInSample } from "@/lib/sample-location";
+import { locateNearSample } from "@/lib/sample-location";
 import { DEMO_ATTRIBUTE, isDemoRunning } from "@/lib/coach-demo";
 import { SHEET_HINT_TIMES_MS, shouldPlaySheetHint } from "@/lib/sheet-hint";
 
@@ -273,21 +273,18 @@ export function splitSeoulCandidates<T extends Pick<GeocodeResult, "address">>(
   return { seoul, outsideCount: items.length - seoul.length };
 }
 
-export const SAMPLE_MAP_OUTSIDE_MESSAGE =
-  "이 위치는 아직 예시 지도에 없어요. 예시 상권 6곳 근처의 주소나 상호를 골라 주세요.";
 export const AREA_SEARCH_FAILED_MESSAGE =
   "지금은 주소 검색을 쓸 수 없어요. 지도를 길게 누르거나 현재 위치로 골라 주세요.";
 
 /**
- * 검색 후보를 예시 지도의 동·핀으로 바꾼다. 서울 밖 주소면 outside, 예시 동에서 멀면 sample_outside.
- * 서울 여부는 화면이 A04 로 다시 확인한다 (카카오의 행정구역 코드는 쓰지 않는다).
+ * 검색 후보를 가장 가까운 예시 동 기준의 핀으로 바꾼다. 서울 밖 주소면 outside.
+ * 예시 동에서 멀어도 그 좌표로 고른다 (SCRUM-406). 서울 여부는 화면이 A04 로 다시 확인한다 (카카오의 행정구역 코드는 쓰지 않는다).
  */
 export function locateCandidate(
   item: Pick<GeocodeResult, "kind" | "name" | "address" | "lat" | "lng">,
-): { kind: "found"; location: LocatedArea } | { kind: "outside" } | { kind: "sample_outside" } {
+): { kind: "found"; location: LocatedArea } | { kind: "outside" } {
   if (!isSeoulAddress(item.address)) return { kind: "outside" };
-  const found = locateInSample({ lat: item.lat, lng: item.lng });
-  if (!found) return { kind: "sample_outside" };
+  const found = locateNearSample({ lat: item.lat, lng: item.lng });
   return {
     kind: "found",
     location: {
@@ -473,7 +470,7 @@ function KakaoAreaSearch({
       onLocate(result.location);
     } else {
       setClosedQuery(trimmed);
-      setNotice(result.kind === "outside" ? OUTSIDE_REGION_MESSAGE : SAMPLE_MAP_OUTSIDE_MESSAGE);
+      setNotice(OUTSIDE_REGION_MESSAGE);
     }
   }
 
@@ -655,7 +652,7 @@ function AreaSearchStep({
     }
     const result = locateCandidate(entry.place);
     if (result.kind !== "found") {
-      setRecentNotice(result.kind === "outside" ? OUTSIDE_REGION_MESSAGE : SAMPLE_MAP_OUTSIDE_MESSAGE);
+      setRecentNotice(OUTSIDE_REGION_MESSAGE);
       return;
     }
     updateRecent(addRecentArea(recent, entry));
