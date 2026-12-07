@@ -137,21 +137,41 @@ export function firstYearRow(view: SurvivalView): SurvivalRow | null {
   return view.rows.find((r) => r.year === 1) ?? view.rows[0] ?? null;
 }
 
+/** 화면에서 앞세우는 연차. 1년 생존은 대개 높아 자리마다 차이가 잘 드러나지 않아 3년을 본다 */
+export const HEADLINE_YEAR = 3;
+
+/** 앞세울 값(3년). 3년이 없으면 가장 긴 기간 값 */
+export function headlineRow(view: SurvivalView): SurvivalRow | null {
+  if (view.status !== "available") return null;
+  return (
+    view.rows.find((r) => r.year === HEADLINE_YEAR) ??
+    view.rows.reduce<SurvivalRow | null>(
+      (longest, r) => (longest === null || r.year > longest.year ? r : longest),
+      null,
+    )
+  );
+}
+
+/** 기준선과의 차이(%p, 소수 첫째 자리). 기준선 값이거나 기준선이 없으면 null */
+export function baselineDiff(row: SurvivalRow): number | null {
+  if (row.usesBaseline || row.baseline === null) return null;
+  return Math.round((row.prob - row.baseline) * 10) / 10;
+}
+
 /**
  * S05 한 줄 결론의 생존 문장. 확정 예측이나 계약 권유·만류로 읽히지 않게 쓴다 (R3).
- * 면적을 넣었는데도 1년이 기준선이면 자리 이력이 없어서다(R6).
+ * 3년 값을 기준으로 말한다. 기준선 값이면 왜 기준선인지(자료 없음·면적 없음) 대신
+ * 서울 같은 업종 기준이라는 사실과 값만 말한다(R6). 면적 안내는 다음 행동 문구가 맡는다.
  */
-export function survivalSummary(view: SurvivalView, areaProvided: boolean): string {
+export function survivalSummary(view: SurvivalView): string {
   if (view.status === "loading") return "생존 결과를 불러오고 있어요.";
   if (view.status === "not_run") return "생존확률은 진단하기를 누르면 계산해요.";
   if (view.status === "unavailable") return "생존확률은 자료가 부족해 보여 드리지 않아요.";
-  const year1 = firstYearRow(view);
-  if (!year1 || year1.usesBaseline || year1.baseline === null) {
-    return areaProvided
-      ? "이 자리의 이력 자료가 없어 생존확률은 서울 같은 업종 기준으로 보여 드려요."
-      : "면적을 넣지 않아 생존확률은 서울 같은 업종 기준으로 보여 드려요.";
-  }
-  const diff = Math.round((year1.prob - year1.baseline) * 10) / 10;
-  if (Math.abs(diff) < 1) return "이 위치 조건의 1년 생존추정은 서울 같은 업종과 비슷해요.";
-  return `이 위치 조건의 1년 생존추정은 서울 같은 업종보다 ${diff > 0 ? "높아요" : "낮아요"}.`;
+  const headline = headlineRow(view);
+  const diff = headline ? baselineDiff(headline) : null;
+  if (!headline) return "생존확률은 서울 같은 업종 기준으로 보여 드려요.";
+  if (diff === null) return `서울 같은 업종 기준 ${headline.year}년 생존추정은 ${headline.prob.toFixed(1)}%예요.`;
+  const label = `이 위치 조건의 ${headline.year}년 생존추정은 서울 같은 업종`;
+  if (Math.abs(diff) < 1) return `${label}과 비슷해요.`;
+  return `${label}보다 ${diff > 0 ? "높아요" : "낮아요"}.`;
 }
