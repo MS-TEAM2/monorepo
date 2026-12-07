@@ -29,7 +29,7 @@ const STATUS_TONES: Record<ContractListItem["status"], string> = {
 
 /**
  * S06 진단 없이 들어왔을 때 올리기 아래에 두는 내 계약서 검토 기록 (A32).
- * 최신 3개만 보여 주고, 더 있으면 제목 줄 오른쪽 `전체 보기`로 계약서 검토 전체(/contract/records)에 간다.
+ * 최신 3개만 보여 주고, 기록이 하나라도 있으면 제목 줄 오른쪽 `전체 보기`로 계약서 검토 전체(/contract/records)에 간다.
  * 마이페이지의 기록 카드와 같은 모양이다
  */
 export function ContractRecordList() {
@@ -40,7 +40,6 @@ export function ContractRecordList() {
 
 export function ContractRecordListView({
   items,
-  nextCursor,
   loading,
   failure,
   now,
@@ -55,8 +54,8 @@ export function ContractRecordListView({
         <h2 id="contract-records" className="text-base font-extrabold text-foreground">
           내 계약서 검토 기록
         </h2>
-        {/* 다음 쪽이 있으면(3개보다 많으면) 아래 `더 보기` 대신 전체 목록 페이지로 보낸다 */}
-        {nextCursor !== null && (
+        {/* 기록이 하나라도 있으면 전체 목록 페이지로 보낸다(선택 삭제는 전체 보기에서 한다) */}
+        {items.length > 0 && (
           <Link
             href={CONTRACT_RECORDS_PATH}
             className="-mr-2 ml-auto inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-xl px-2 text-sm font-bold text-ink-600 hover:text-primary"

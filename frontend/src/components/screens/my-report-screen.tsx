@@ -661,7 +661,7 @@ function scrollToListTop() {
 
 /**
  * 창업 진단 전체 (A10). ALL_PAGE_SIZE 씩 받아 두고 RECORDS_PER_PAGE 개씩 쪽 번호로 본다.
- * `선택 삭제`로 여러 개를 골라(또는 `전체 선택`으로 모두 골라) 한 번에 지운다(A39, SCRUM-344). 지워서 쪽이 줄면 마지막 쪽을 보여 준다
+ * `선택 삭제`로 여러 개를 골라(또는 `전체 선택`으로 이 쪽을 모두 골라) 한 번에 지운다(A39, SCRUM-344). 지워서 쪽이 줄면 마지막 쪽을 보여 준다
  */
 function AllDiagnoses({ back }: { back: AllRecordsBack }) {
   const { now, openLogin, newDiagnosis, openDiagnosisItem, forgetDiagnoses } = useRecordActions();
@@ -676,10 +676,7 @@ function AllDiagnoses({ back }: { back: AllRecordsBack }) {
     noun: "진단",
     bulkDelete: bulkDeleteDiagnoses,
     remove: records.remove,
-    list: listDiagnoses,
-    reload: records.reload,
-    total: records.total,
-    loadedIds: records.items.map((item) => item.id),
+    pageIds: paging.items.map((item) => item.id),
     onDeleted: forgetDiagnoses,
   });
   return (
@@ -722,10 +719,7 @@ function AllContracts({ back }: { back: AllRecordsBack }) {
     noun: "계약서",
     bulkDelete: bulkDeleteContracts,
     remove: records.remove,
-    list: listContracts,
-    reload: records.reload,
-    total: records.total,
-    loadedIds: records.items.map((item) => item.id),
+    pageIds: paging.items.map((item) => item.id),
   });
   return (
     <AllRecordsShell

@@ -18,16 +18,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { BulkDeleteResponse } from "@/lib/api/diagnoses";
 import type { ApiErrorKind } from "@/lib/api/errors";
-import type { PageResponse } from "@/lib/record-pages";
 import {
   BULK_DELETE_CONFIRM,
   BULK_DELETE_MAX,
   bulkDeleteFailure,
   bulkDeleteNotice,
-  deleteAllNotice,
-  deleteAllRecords,
   isSelectionFull,
   removedIds,
+  togglePageSelection,
   toggleSelection,
   type RecordNoun,
   type Selection,
@@ -38,79 +36,46 @@ const EMPTY: Selection = new Set<string>();
 
 /**
  * 전체 보기의 선택 삭제 상태 (SCRUM-344). `선택 삭제` → 고르기(또는 `전체 선택`) → 아래 `삭제` → 확인 창.
- * - 고른 것: A39·A40 을 한 번 부르고, 응답의 세 묶음을 목록에서 뺀다(remove).
- * - 전체 선택: 받아 둔 쪽뿐 아니라 모든 기록이다. 목록으로 ID 를 모아 50개씩 지우고(deleteAllRecords) 목록을 다시 받는다.
- *   전체 선택한 뒤 하나를 풀면 받아 둔 기록에서 그 하나만 뺀 선택으로 바뀐다.
+ * A39·A40 을 한 번 부르고, 응답의 세 묶음을 목록에서 뺀다(remove).
+ * `전체 선택`은 지금 보고 있는 쪽(pageIds)의 기록만 고른다. 다른 쪽 기록까지 고르지 않는다.
  * 실패하면 고른 상태를 그대로 두고 오류 안내를 띄운다. 성공하면 선택 모드를 닫는다.
  */
 export function useBulkDelete({
   noun,
   bulkDelete,
   remove,
-  list,
-  reload,
-  total,
-  loadedIds,
+  pageIds,
   onDeleted,
 }: {
   noun: RecordNoun;
   bulkDelete: (ids: string[]) => Promise<BulkDeleteResponse>;
   remove: (ids: readonly string[]) => void;
-  /** 전체 선택을 지울 때 모든 ID 를 모으는 목록 조회(A10·A32) */
-  list: (options: { limit?: number; cursor?: string }) => Promise<PageResponse<{ id: string }>>;
-  /** 전체 선택을 지운 뒤 목록을 처음부터 다시 받는다 */
-  reload: () => void;
-  /** 전체 개수(`total`). 전체 선택의 고른 수다 */
-  total: number | null;
-  /** 받아 둔 기록 ID. 전체 선택에서 하나를 풀 때 쓴다 */
-  loadedIds: readonly string[];
+  /** 지금 보고 있는 쪽의 기록 ID. `전체 선택`이 고르는 범위다 */
+  pageIds: readonly string[];
   /** 지운(다시 볼 수 없는) ID 를 받는다. 진단은 화면 상태가 들고 있는 진단 ID 를 비운다 */
   onDeleted?: (ids: readonly string[]) => void;
 }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Selection>(EMPTY);
-  const [all, setAll] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiErrorKind | null>(null);
 
-  const count = all ? (total ?? 0) : selected.size;
-
-  const clear = () => {
-    setAll(false);
-    setSelected(EMPTY);
-  };
+  const count = selected.size;
+  /** 이 쪽의 기록을 모두 골랐는지. `전체 선택`/`전체 해제` 글자를 정한다 */
+  const all = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
   const close = () => {
     setSelecting(false);
-    clear();
+    setSelected(EMPTY);
     setError(null);
   };
 
-  const finish = (gone: readonly string[]) => {
-    onDeleted?.(gone);
-    setPending(false);
-    close();
-  };
-
-  const runAll = async () => {
-    const result = await deleteAllRecords(list, bulkDelete);
-    if (result.removed.length > 0) {
-      onDeleted?.(result.removed);
-      reload();
-    }
-    const notice = deleteAllNotice(result, noun);
-    notify[notice.kind](notice.title, { description: notice.description });
-    if (result.error !== null) {
-      setError(bulkDeleteFailure(result.error));
-      setPending(false);
-      return;
-    }
-    setPending(false);
-    close();
-  };
-
-  const runSelected = async () => {
+  const run = async () => {
+    if (pending || count === 0) return;
+    setConfirming(false);
+    setError(null);
+    setPending(true);
     let response: BulkDeleteResponse;
     try {
       response = await bulkDelete([...selected]);
@@ -122,17 +87,11 @@ export function useBulkDelete({
     }
     const gone = removedIds(response);
     remove(gone);
-    finish(gone);
+    onDeleted?.(gone);
+    setPending(false);
+    close();
     const notice = bulkDeleteNotice(response, noun);
     notify[notice.kind](notice.title, { description: notice.description });
-  };
-
-  const run = async () => {
-    if (pending || count === 0) return;
-    setConfirming(false);
-    setError(null);
-    setPending(true);
-    await (all ? runAll() : runSelected());
   };
 
   return {
@@ -144,27 +103,14 @@ export function useBulkDelete({
     confirming,
     pending,
     error,
-    /** 최대만큼 골랐는지(전체 선택은 나눠 지우므로 제한이 없다) */
-    full: !all && isSelectionFull(selected),
-    isSelected: (id: string) => all || selected.has(id),
+    /** 최대만큼 골랐는지 */
+    full: isSelectionFull(selected),
+    isSelected: (id: string) => selected.has(id),
     start: () => setSelecting(true),
     close,
-    toggle: (id: string) => {
-      if (all) {
-        setAll(false);
-        setSelected(new Set(loadedIds.filter((loaded) => loaded !== id).slice(0, BULK_DELETE_MAX)));
-        return;
-      }
-      setSelected((previous) => toggleSelection(previous, id));
-    },
-    /** 모든 기록을 고르거나 푼다 */
-    toggleAll: () => {
-      if (all) clear();
-      else {
-        setSelected(EMPTY);
-        setAll(true);
-      }
-    },
+    toggle: (id: string) => setSelected((previous) => toggleSelection(previous, id)),
+    /** 이 쪽의 기록을 모두 고르거나 푼다 */
+    toggleAll: () => setSelected((previous) => togglePageSelection(previous, pageIds)),
     setConfirming: (open: boolean) => setConfirming(open && count > 0),
     run: (): void => {
       void run();
@@ -178,7 +124,7 @@ const TOOL_BUTTON =
   "inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-ink-600 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
- * 전체 보기 목록 위의 선택 삭제 줄. 처음에는 `선택 삭제`만 있고, 누르면 `전체 선택`(모두 고르면 `전체 해제`) · `삭제(N)` · `취소`가 된다.
+ * 전체 보기 목록 위의 선택 삭제 줄. 처음에는 `선택 삭제`만 있고, 누르면 `전체 선택`(이 쪽을 모두 고르면 `전체 해제`) · `삭제(N)` · `취소`가 된다.
  * 삭제는 하나 이상 골랐을 때만 누를 수 있고, 확인 창을 거친다. 최대만큼 고르면 더 고를 수 없다고 알리고,
  * 실패하면 줄 아래에 오류 안내와 다시 시도를 둔다. 지울 기록이 없으면 숨긴다
  */
@@ -264,11 +210,7 @@ export function RecordDeleteTools({
             <AlertDialogIcon tone="destructive">
               <Trash />
             </AlertDialogIcon>
-            <AlertDialogTitle>
-              {state.all
-                ? `${state.noun} ${count}개를 모두 삭제할까요?`
-                : `고른 ${state.noun} ${count}개를 삭제할까요?`}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{`고른 ${state.noun} ${count}개를 삭제할까요?`}</AlertDialogTitle>
             <AlertDialogDescription>{BULK_DELETE_CONFIRM[state.noun]}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
