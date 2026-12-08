@@ -74,7 +74,6 @@ class Store:
         claim = service.Claim(
             attempt_id=row["id"],
             client=row["client"],
-            terms_version=row["terms_version"],
             nonce=row["nonce"],
             provider_verifier=row["provider_verifier"],
         )
@@ -88,7 +87,7 @@ class Store:
     async def complete_login(self, db, claim, provider, subject, code_hash, now) -> bool:
         if (provider, subject) in self.deleting:
             return False
-        self.users[(provider, subject)] = {"terms_version": claim.terms_version}
+        self.users.setdefault((provider, subject), {"terms_version": None})
         row = next(r for r in self.attempts.values() if r["id"] == claim.attempt_id)
         row["exchange_code_hash"] = code_hash
         row["code_expires_at"] = now + service.CODE_TTL
@@ -188,7 +187,7 @@ def client(store, providers):
 
 
 def start(api, provider, **overrides):
-    params = {"client": "web", "code_challenge": CHALLENGE, "terms_version": TERMS, **overrides}
+    params = {"client": "web", "code_challenge": CHALLENGE, **overrides}
     params = {k: v for k, v in params.items() if v is not None}
     return api.get(f"/api/v1/auth/{provider}/start", params=params)
 
@@ -230,7 +229,7 @@ def test_start_redirects_to_provider(client, store, provider):
     assert list(store.attempts) == [sha256(query["state"])]
     assert row["nonce"] == query["nonce"]
     assert row["code_challenge"] == CHALLENGE
-    assert row["terms_version"] == TERMS
+    assert row["terms_version"] is None
     assert row["expires_at"] - row["created_at"] == timedelta(minutes=10)
 
 
@@ -271,13 +270,19 @@ def test_start_without_terms_version_logs_in_unagreed(
 
 
 @BOTH
-def test_released_app_request_with_terms_version_still_works(client, store, provider):
-    """이미 배포된 앱은 A26에 `terms_version`을 계속 보낸다."""
-    url, _ = location(start(client, provider, client="app"))
-
-    assert url == PROVIDERS[provider].authorize_url
+@pytest.mark.parametrize("client_type", ["web", "app"])
+@pytest.mark.parametrize("version", [TERMS, "old", ""])
+def test_start_with_terms_version_still_requires_explicit_consent(
+    client, store, providers, provider, client_type, version
+):
+    state = begin(client, providers, provider, client=client_type, terms_version=version)
     [row] = store.attempts.values()
-    assert (row["client"], row["terms_version"]) == ("app", TERMS)
+    assert row["terms_version"] is None
+
+    _, query = location(callback(client, provider, state=state, code="provider-code"))
+
+    assert set(query) == {"code"}
+    assert store.users[(provider, SUBJECT)] == {"terms_version": None}
 
 
 @pytest.mark.parametrize(
@@ -287,8 +292,6 @@ def test_released_app_request_with_terms_version_still_works(client, store, prov
         ({"code_challenge": "short"}, "invalid_request"),
         ({"code_challenge": "!" * 43}, "invalid_request"),
         ({"code_challenge": CHALLENGE + "\n"}, "invalid_request"),
-        ({"terms_version": ""}, "invalid_request"),
-        ({"terms_version": "old"}, "terms_outdated"),
     ],
 )
 @pytest.mark.parametrize(("client_type", "target"), [("web", WEB_RETURN), ("app", APP_RETURN)])

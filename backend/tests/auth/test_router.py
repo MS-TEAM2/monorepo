@@ -153,6 +153,7 @@ def test_start_terms_version_is_optional_in_spec():
 
     assert parameters["terms_version"]["required"] is False
     assert parameters["terms_version"]["description"].startswith("선택")
+    assert parameters["terms_version"]["deprecated"] is True
 
 
 @pytest.mark.parametrize("query", ["", "?client=desktop"])
