@@ -76,7 +76,8 @@ import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progr
 import { allowDiagnosisLink } from "@/lib/contract-upload";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { contractHref, guideHref, isCategoryId, parseGuideQuery, parseReportQuery, reportHref } from "@/lib/routes";
-import { useSessionStatus } from "@/lib/use-session";
+import { getSessionVersion } from "@/lib/session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 
 const noSubscribe = () => () => {};
 
@@ -475,6 +476,7 @@ function DiagnosisInputForm() {
   const go = useGoScreen();
   const { navigate } = useRequireLogin();
   const s = useStartup();
+  const sessionVersion = useSessionVersion();
   const [isRunning, setIsRunning] = useState(false);
   const [runError, setRunError] = useState<ApiErrorKind | null>(null);
   // 진단하기 직전 최종 확인. 진단한 뒤에는 입력값을 바꿀 수 없다 (SCRUM-247)
@@ -482,6 +484,17 @@ function DiagnosisInputForm() {
   // `변경`: 지도로 돌아가지 않고 이 화면에서 상권·분석 범위·업종을 바꾼다
   const [placeOpen, setPlaceOpen] = useState(false);
   const runTimer = useRef<number | null>(null);
+  const previousSession = useRef(sessionVersion);
+
+  useEffect(() => {
+    if (previousSession.current === sessionVersion) return;
+    previousSession.current = sessionVersion;
+    if (runTimer.current !== null) window.clearTimeout(runTimer.current);
+    runTimer.current = null;
+    setIsRunning(false);
+    setRunError(null);
+    setConfirmOpen(false);
+  }, [sessionVersion]);
 
   useEffect(
     () => () => {
@@ -494,18 +507,30 @@ function DiagnosisInputForm() {
   // 실패하면 입력 화면에 남아 오류와 다시 시도를 보여 준다. 예시 수치로 대신 보여 주지 않는다.
   const handleRun = async () => {
     if (isRunning) return;
+    const startedSession = getSessionVersion();
     setIsRunning(true);
     setRunError(null);
     const startedAt = Date.now();
     try {
-      await s.runDiagnosis();
+      const applied = await s.runDiagnosis();
+      if (!applied || startedSession !== getSessionVersion()) {
+        setIsRunning(false);
+        return;
+      }
     } catch (error) {
+      if (startedSession !== getSessionVersion()) {
+        setIsRunning(false);
+        return;
+      }
       setIsRunning(false);
       setRunError(toErrorKind(error));
       return;
     }
     const wait = Math.max(0, PROGRESS_STEP_MS * 4 - (Date.now() - startedAt));
-    runTimer.current = window.setTimeout(() => go("report"), wait);
+    runTimer.current = window.setTimeout(() => {
+      if (startedSession === getSessionVersion()) go("report");
+      else setIsRunning(false);
+    }, wait);
   };
   const errorCopy = runError ? ERROR_COPY[runError] : null;
 
@@ -623,6 +648,7 @@ export function DiagnosisReportScreen() {
   const go = useGoScreen();
   const { navigate, openLogin } = useRequireLogin();
   const s = useStartup();
+  const sessionVersion = useSessionVersion();
   const { report, openDiagnosisById, matchedDiagnosisId, buildCostParams, sliderRentMan } = s;
   const search = useSyncExternalStore(
     noSubscribe,
@@ -636,22 +662,29 @@ export function DiagnosisReportScreen() {
   const [inputsOpen, setInputsOpen] = useState(false);
   // 주소의 진단이 보관한 진단과 다르면(새로고침, 다른 진단, 위치·업종 변경) A11 로 연다
   const idToOpen = requestedId !== null && requestedId !== matchedDiagnosisId ? requestedId : null;
-  const [openFailure, setOpenFailure] = useState<{ id: string; kind: ApiErrorKind } | null>(null);
+  const [openFailure, setOpenFailure] = useState<{ id: string; sessionVersion: number; kind: ApiErrorKind } | null>(
+    null,
+  );
   const [openAttempt, setOpenAttempt] = useState(0);
-  const failureKind = openFailure && openFailure.id === idToOpen ? openFailure.kind : null;
+  const failureKind =
+    openFailure && openFailure.id === idToOpen && openFailure.sessionVersion === sessionVersion
+      ? openFailure.kind
+      : null;
 
-  const openRequested = useEffectEvent((id: string, signal: AbortSignal) => {
+  const openRequested = useEffectEvent((id: string, signal: AbortSignal, requestSession: number) => {
     openDiagnosisById(id, signal).catch((error: unknown) => {
-      if (!signal.aborted) setOpenFailure({ id, kind: toErrorKind(error) });
+      if (!signal.aborted && requestSession === getSessionVersion()) {
+        setOpenFailure({ id, sessionVersion: requestSession, kind: toErrorKind(error) });
+      }
     });
   });
   useEffect(() => {
     if (idToOpen === null) return;
     const controller = new AbortController();
-    openRequested(idToOpen, controller.signal);
+    openRequested(idToOpen, controller.signal, sessionVersion);
     // 화면을 벗어나거나 다른 ID 로 바뀌면 늦게 온 응답을 반영하지 않는다
     return () => controller.abort();
-  }, [idToOpen, openAttempt]);
+  }, [idToOpen, openAttempt, sessionVersion]);
 
   // 월세 슬라이더를 놓으면 A13을 한 번 부른다. 진단 ID는 진단 생성(A09) 응답의 값이다
   const rentSimulation = useRentSimulation(s.diagnosisId);
@@ -874,10 +907,12 @@ export function ContractScreen() {
   const go = useGoScreen();
   const { navigate } = useRequireLogin();
   const s = useStartup();
+  const sessionVersion = useSessionVersion();
   return (
     <PageShell>
       <CoachMarks page="contract" />
       <ContractView
+        key={sessionVersion}
         contractStage={s.contractStage}
         setContractStage={s.setContractStage}
         contractFields={s.contractFields}
@@ -914,11 +949,15 @@ export function GuideScreen() {
     () => false,
   );
   const loggedIn = useSessionStatus() === "logged_in";
-  // 로그인·로그아웃하면 그때의 이 브라우저 기록을 다시 읽는다
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- loggedIn 은 다시 읽을 때를 알리려고 넣는다
-  const localRecord = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated, loggedIn]);
+  const sessionVersion = useSessionVersion();
+  // 계정 세대가 바뀌면 그때의 브라우저 기록을 다시 읽는다.
+  const localSnapshot = useMemo(
+    () => ({ sessionVersion, record: hydrated ? loadChecklistRecord() : null }),
+    [hydrated, sessionVersion],
+  );
+  const localRecord = localSnapshot.record;
   // 계정에서 불러온 기록. 이 브라우저 기록과 같으면 두지 않는다(화면을 다시 그리지 않는다)
-  const [account, setAccount] = useState<{ record: ChecklistRecord | null } | null>(null);
+  const [account, setAccount] = useState<{ sessionVersion: number; record: ChecklistRecord | null } | null>(null);
   useEffect(() => {
     if (!hydrated || !loggedIn || !accountSyncEnabled()) return;
     const controller = new AbortController();
@@ -928,6 +967,7 @@ export function GuideScreen() {
     void loadAccountChecklistRecord({ local: localRecord, signal: controller.signal, isStale }).then((result) => {
       // 불러오는 동안 사용자가 체크했으면 지금 화면의 값이 더 새롭다
       if (isStale()) return;
+      if (result.status === "stale") return;
       if (result.status === "failed") {
         // 로그인이 끝나 실패한 것이면(401) 로그인 전처럼 이 브라우저 기록만 쓰면 되므로 알리지 않는다
         if (accountSyncEnabled()) {
@@ -937,18 +977,18 @@ export function GuideScreen() {
         }
         return;
       }
-      if (!sameChecklistRecord(result.record, localRecord)) setAccount({ record: result.record });
+      if (!sameChecklistRecord(result.record, localRecord)) setAccount({ sessionVersion, record: result.record });
     });
     return () => controller.abort();
-  }, [hydrated, loggedIn, localRecord]);
-  const fromAccount = loggedIn && account !== null;
+  }, [hydrated, loggedIn, localRecord, sessionVersion]);
+  const fromAccount = loggedIn && account?.sessionVersion === sessionVersion;
   const savedRecord = fromAccount ? account.record : localRecord;
   const { category } = parseGuideQuery(new URLSearchParams(search));
   return (
     <PageShell>
       <CoachMarks page="guide" />
       <GuideView
-        key={`${search}|${hydrated}|${loggedIn}|${fromAccount}`}
+        key={`${search}|${hydrated}|${loggedIn}|${sessionVersion}|${fromAccount}`}
         initialCategory={category}
         savedRecord={savedRecord}
         onGoMap={() => go("map")}

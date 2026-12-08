@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => pathname.value,
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
-vi.mock("@/lib/use-session", () => ({ useSessionStatus: () => session.value }));
+vi.mock("@/lib/use-session", () => ({ useSessionStatus: () => session.value, useSessionVersion: () => 0 }));
 
 import { AuthCallbackView } from "@/components/auth/auth-callback-view";
 import { AuthGuard } from "@/components/auth/auth-guard";

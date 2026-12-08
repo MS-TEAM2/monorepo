@@ -4,7 +4,7 @@
  * 동의하기 전에는 보호 화면을 그리지 않는다. 서버도 403 terms_not_agreed 로 막는다.
  */
 
-import type { SessionStatus, SessionStorageLike } from "@/lib/session";
+import { getSessionVersion, type SessionStatus, type SessionStorageLike } from "@/lib/session";
 import { isLoginGatedPath } from "@/lib/return-to";
 
 export type ConsentStatus = "unknown" | "checking" | "agreed" | "needed" | "error";
@@ -40,9 +40,9 @@ export function toggleAll(items: { terms: boolean; age: boolean }): { terms: boo
   return { terms: next, age: next };
 }
 
-// ---- 이 탭에서 확인한 결과 ----
+// ---- 이전 버전의 탭 캐시 정리 ----
 
-/** 같은 탭에서 화면을 옮길 때마다 A28 을 다시 부르지 않도록 동의한 버전을 기억한다. 로그아웃하면 지운다 */
+/** 버전만 저장한 옛 캐시는 계정을 구분할 수 없어 동의 판단에 사용하지 않는다. 로그아웃·403 때 지운다. */
 const AGREED_STORAGE_KEY = "jcs.consent.agreed.v1";
 
 function defaultStorage(): SessionStorageLike | null {
@@ -54,22 +54,6 @@ function defaultStorage(): SessionStorageLike | null {
 }
 
 type StorageOption = { storage?: SessionStorageLike | null };
-
-export function rememberConsent(version: string, { storage = defaultStorage() }: StorageOption = {}): void {
-  try {
-    storage?.setItem(AGREED_STORAGE_KEY, version);
-  } catch {
-    // 기억하지 못하면 다음 화면에서 다시 확인한다
-  }
-}
-
-export function hasRememberedConsent(version: string, { storage = defaultStorage() }: StorageOption = {}): boolean {
-  try {
-    return storage?.getItem(AGREED_STORAGE_KEY) === version;
-  } catch {
-    return false;
-  }
-}
 
 export function forgetConsent({ storage = defaultStorage() }: StorageOption = {}): void {
   try {
@@ -84,12 +68,23 @@ export function forgetConsent({ storage = defaultStorage() }: StorageOption = {}
 type Listener = () => void;
 const listeners = new Set<Listener>();
 let current: ConsentStatus = "unknown";
+let statusSessionVersion: number | undefined;
+
+function alignWithSession(): void {
+  const version = getSessionVersion();
+  if (statusSessionVersion !== version) {
+    statusSessionVersion = version;
+    current = "unknown";
+  }
+}
 
 export function getConsentStatus(): ConsentStatus {
+  alignWithSession();
   return current;
 }
 
 export function setConsentStatus(status: ConsentStatus): void {
+  alignWithSession();
   if (current === status) return;
   current = status;
   listeners.forEach((listener) => listener());

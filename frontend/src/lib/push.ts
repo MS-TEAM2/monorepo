@@ -7,7 +7,8 @@ import { type AppInfo, NATIVE_PUSH_BRIDGE_VERSION, NATIVE_PUSH_SETTINGS_BRIDGE_V
 
 import { registerPushDevice, unregisterPushDevice } from "@/lib/api/push";
 import { callApp, getAppInfo } from "@/lib/bridge";
-import { getSessionStatus } from "@/lib/session";
+import { getConsentStatus } from "@/lib/consent";
+import { getSessionStatus, getSessionVersion } from "@/lib/session";
 
 export const PUSH_TOKEN_KEY = "jcs.push.token.v1";
 /** 앱을 처음 열 때 알림 허용을 이미 물었는지 */
@@ -15,6 +16,28 @@ export const PUSH_ASKED_KEY = "jcs.push.asked.v1";
 
 /** 권한 창을 기다리는 시간 */
 const REGISTER_TIMEOUT_MS = 60_000;
+
+// 같은 웹뷰에서 A의 늦은 등록이 B의 등록·해제 뒤에 도착하지 않도록 서버 변경을 순서대로 보낸다.
+let lastPushChange: Promise<void> = Promise.resolve();
+let registrationStoppedForSession: number | null = null;
+
+function queuePushChange<T>(change: () => Promise<T>): Promise<T> {
+  const operation = lastPushChange.then(change);
+  lastPushChange = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+  return operation;
+}
+
+function canRegisterForSession(version: number): boolean {
+  return (
+    version !== registrationStoppedForSession &&
+    version === getSessionVersion() &&
+    getSessionStatus() === "logged_in" &&
+    getConsentStatus() === "agreed"
+  );
+}
 
 export function supportsPush(info: AppInfo | null): boolean {
   return info !== null && info.platform === "ios" && info.bridgeVersion >= NATIVE_PUSH_BRIDGE_VERSION;
@@ -80,14 +103,27 @@ export async function openPushSettings(): Promise<boolean> {
  */
 export async function registerPush({ prompt }: { prompt: boolean }): Promise<PushRegistration> {
   if (!supportsPush(getAppInfo())) return "unsupported";
+  const requestedSession = getSessionVersion();
   try {
     const result = await callApp("registerPush", { prompt }, { timeoutMs: REGISTER_TIMEOUT_MS });
     if (result.status !== "granted") return result.status;
-    // 로그아웃 상태(앱을 처음 열 때)는 권한만 받아 둔다. 로그인하면 PushSync 가 토큰을 등록한다
-    if (getSessionStatus() !== "logged_in") return "permitted";
-    await registerPushDevice(result.token);
-    writeStorage(PUSH_TOKEN_KEY, result.token);
-    return "registered";
+    // 앱을 처음 열어 허용을 받은 동안 로그인·계정·약관 상태가 바뀌면 현재 계정의 별도 동기화에 맡긴다.
+    if (requestedSession !== getSessionVersion()) {
+      // 첫 권한 창이 열려 있을 때 B의 prompt:false 조회는 아직 거부될 수 있다. 창이 끝난 뒤 B로 다시 조회한다.
+      if (prompt && getSessionStatus() === "logged_in" && getConsentStatus() === "agreed") {
+        void registerPush({ prompt: false });
+      }
+      return "permitted";
+    }
+    if (!canRegisterForSession(requestedSession)) return "permitted";
+    return await queuePushChange<PushRegistration>(async () => {
+      if (!canRegisterForSession(requestedSession)) return "permitted";
+      await registerPushDevice(result.token);
+      // 해제 요청이 이미 줄에 있어도 토큰을 기록해야 그 요청이 이 등록을 바로 지울 수 있다.
+      if (requestedSession !== getSessionVersion()) return "permitted";
+      writeStorage(PUSH_TOKEN_KEY, result.token);
+      return "registered";
+    });
   } catch {
     return "failed";
   }
@@ -95,11 +131,17 @@ export async function registerPush({ prompt }: { prompt: boolean }): Promise<Pus
 
 /** 이 기기의 토큰을 서버에서 지운다. 로그아웃하기 전에 부르며, 실패해도 로그아웃을 막지 않는다 */
 export async function unregisterPush(): Promise<void> {
-  const token = readStorage(PUSH_TOKEN_KEY);
-  if (token === null) return;
-  writeStorage(PUSH_TOKEN_KEY, null);
+  const requestedSession = getSessionVersion();
+  // 네이티브 권한 응답이 뒤늦게 돌아와도 이 세션의 등록을 해제 뒤에 다시 보내지 않는다.
+  registrationStoppedForSession = requestedSession;
   try {
-    await unregisterPushDevice(token);
+    await queuePushChange(async () => {
+      if (requestedSession !== getSessionVersion()) return;
+      const token = readStorage(PUSH_TOKEN_KEY);
+      if (token === null) return;
+      writeStorage(PUSH_TOKEN_KEY, null);
+      await unregisterPushDevice(token);
+    });
   } catch {
     // 서버가 확인하지 못해도 이 기기에서는 더 이상 쓰지 않는다. 다음 발송 때 서버가 해제된 토큰을 지운다
   }

@@ -24,6 +24,8 @@ import { contractStageAfterNavigation } from "@/lib/contract-records";
 import type { ContractDraft } from "@/lib/contract-upload";
 import { withRegion } from "@/lib/map-region";
 import { locateInSample } from "@/lib/sample-location";
+import { getSessionVersion } from "@/lib/session";
+import { useSessionVersion } from "@/lib/use-session";
 import { isGlobalNavigation } from "@/lib/tab-state";
 import { toSurvivalView, type SurvivalView } from "@/lib/survival-view";
 import {
@@ -92,12 +94,14 @@ export type StartupState = {
    * 진단 상세(A11)를 불러와 선택값·입력값·결과를 그 진단으로 바꾼다 (SCRUM-223).
    * 실패하면 아무것도 바꾸지 않고 ApiError 를 던진다. signal 이 취소됐거나 그사이 다른 진단을 열었으면 반영하지 않는다
    */
-  openDiagnosisById: (diagnosisId: string, signal?: AbortSignal) => Promise<void>;
+  /** 계정 전환 등으로 응답을 버렸으면 false */
+  openDiagnosisById: (diagnosisId: string, signal?: AbortSignal) => Promise<boolean>;
   /**
    * `진단하기`: 진단 생성(A09)을 부르고 응답의 생존 추정으로 결과를 만든다 (SCRUM-125).
    * 실패하면 결과를 바꾸지 않고 ApiError 를 던진다. 화면은 입력 단계에서 다시 시도를 보여 준다.
    */
-  runDiagnosis: () => Promise<void>;
+  /** 계정 전환 등으로 응답을 버렸으면 false */
+  runDiagnosis: () => Promise<boolean>;
   /**
    * 지금 결과의 진단에 쓴 입력값(진단할 때 저장된 값). 결과 화면의 `입력값 보기`가 읽기만 한다 (SCRUM-247).
    * 결과 화면의 가정 계산(월세 슬라이더·중도 종료 조건)이나 입력 화면에서 바꾼 값은 반영하지 않는다. 진단 결과가 없으면 null
@@ -318,6 +322,7 @@ export function selectionFromDiagnosis(
  * 실제 API가 연결되면 각 화면이 API 결과를 쓰도록 바꾼다.
  */
 export function StartupProvider({ children }: { children: ReactNode }) {
+  const sessionVersion = useSessionVersion();
   // 예전에 이 브라우저에 쌓던 분석기록을 한 번 지운다. 기록은 서버 목록(A10·A32)만 쓴다 (SCRUM-284)
   useEffect(() => clearLegacyRecords(), []);
   // 선택값(동네·업종·반경·핀)은 이 탭의 sessionStorage 에도 둔다. 로그인하러 사이트를 떠났다 와도 되살린다
@@ -369,6 +374,25 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   const [appliedContract, setAppliedContract] = useState<AppliedContract | null>(null);
   const [contractDraft, setContractDraft] = useState<ContractDraft | null>(null);
 
+  // 로그인 상태가 계속 logged_in 이어도 토큰이 A→B 로 바뀌면 계정 소유 상태를 같은 렌더에서 비운다.
+  // 선택한 위치·업종은 로그인 복귀에 필요한 공개 입력이라 유지한다.
+  const [stateSessionVersion, setStateSessionVersion] = useState(sessionVersion);
+  if (stateSessionVersion !== sessionVersion) {
+    setStateSessionVersion(sessionVersion);
+    setFormState(INITIAL_FORM);
+    setReport(null);
+    setHeldDiagnosis(null);
+    setSavedRequest(null);
+    setDiagnosedForm(null);
+    const initialRent = Number(INITIAL_FORM.rentMan) || 0;
+    setInitialRentMan(initialRent);
+    setSliderRentMan(initialRent);
+    setContractStage("upload");
+    setContractFields([]);
+    setContractDraft(null);
+    setAppliedContract(null);
+  }
+
   const dongSummary = useMemo(() => buildDongSummary(neighborhood, category), [neighborhood, category]);
 
   const buildCostParams = useCallback(
@@ -419,8 +443,18 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       diagnosedForm,
       openDiagnosisById: async (id, signal) => {
         const generation = restoreRequest.current;
-        const detail = await getDiagnosis(id);
-        if (signal?.aborted || generation !== restoreRequest.current) return;
+        const startedSession = getSessionVersion();
+        if (sessionVersion !== startedSession) return false;
+        let detail: DiagnosisDetail;
+        try {
+          detail = await getDiagnosis(id, signal);
+        } catch (error) {
+          if (startedSession !== getSessionVersion()) return false;
+          throw error;
+        }
+        if (signal?.aborted || generation !== restoreRequest.current || startedSession !== getSessionVersion()) {
+          return false;
+        }
         const restored = selectionFromDiagnosis(detail);
         if (!restored) throw new ApiError("not_found", null);
         restoreRequest.current += 1;
@@ -436,13 +470,24 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setSliderRentMan(rent);
         const survival = toSurvivalView(detail.survival, detail.factors);
         setReport(buildReport(form, rent, survival, detail.data_basis.stores));
+        return true;
       },
       runDiagnosis: async () => {
+        const generation = restoreRequest.current;
+        const startedSession = getSessionVersion();
+        if (sessionVersion !== startedSession) return false;
         const rent = Math.max(0, Number(formState.rentMan) || 0);
         const request = diagnosisRequest(selection, formState);
         // 저장된 진단과 위치·업종·면적·비용이 모두 같으면 새로 저장(A09)하지 않고 그 진단(A11)을 다시 연다 (SCRUM-247)
         const reuseId = reusableDiagnosisId(savedRequest, request);
-        const detail = reuseId ? await getDiagnosis(reuseId) : await createDiagnosis(request);
+        let detail: DiagnosisDetail;
+        try {
+          detail = reuseId ? await getDiagnosis(reuseId) : await createDiagnosis(request);
+        } catch (error) {
+          if (startedSession !== getSessionVersion()) return false;
+          throw error;
+        }
+        if (generation !== restoreRequest.current || startedSession !== getSessionVersion()) return false;
         const survival = toSurvivalView(detail.survival, detail.factors);
         restoreRequest.current += 1;
         setReport(buildReport(formState, rent, survival, detail.data_basis.stores));
@@ -451,6 +496,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
         setDiagnosedForm(formState);
         setInitialRentMan(rent);
         setSliderRentMan(rent);
+        return true;
       },
       prepareReport: () => {
         const rent = Math.max(0, Number(formState.rentMan) || 0);
@@ -480,8 +526,14 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       setAppliedContract,
       resetAll: () => {
         restoreRequest.current += 1;
+        setFormState(INITIAL_FORM);
         setReport(null);
         setHeldDiagnosis(null);
+        setSavedRequest(null);
+        setDiagnosedForm(null);
+        const initialRent = Number(INITIAL_FORM.rentMan) || 0;
+        setInitialRentMan(initialRent);
+        setSliderRentMan(initialRent);
         setContractStage("upload");
         setContractFields([]);
         setContractDraft(null);
@@ -540,6 +592,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
       selection,
       savedRequest,
       diagnosedForm,
+      sessionVersion,
     ],
   );
 

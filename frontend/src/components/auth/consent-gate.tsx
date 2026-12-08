@@ -19,13 +19,11 @@ import {
   consentGateView,
   forgetConsent,
   getConsentStatus,
-  hasRememberedConsent,
-  rememberConsent,
   setConsentStatus,
   subscribeConsent,
   toggleAll,
 } from "@/lib/consent";
-import { getSessionStatus } from "@/lib/session";
+import { getSessionStatus, getSessionToken, getSessionVersion } from "@/lib/session";
 import {
   POLICY_DOCUMENTS,
   POLICY_PENDING_COPY,
@@ -34,7 +32,7 @@ import {
   termsVersionLabel,
   type PolicyDocument,
 } from "@/lib/terms";
-import { useSessionStatus } from "@/lib/use-session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
 /**
@@ -45,10 +43,11 @@ import { cn } from "@/lib/utils";
  */
 export function ConsentGate({ children }: { children: ReactNode }) {
   const session = useSessionStatus();
+  const sessionVersion = useSessionVersion();
   const pathname = usePathname() ?? "/";
   const status = useSyncExternalStore(subscribeConsent, getConsentStatus, () => "unknown" as const);
 
-  // 로그인 상태가 바뀌거나 다시 확인할 때(unknown) A28 로 동의 여부를 본다
+  // 계정마다 A28 로 확인한다. 탭에 남은 약관 버전만으로 다른 계정의 동의를 대신하지 않는다.
   useEffect(() => {
     if (session !== "logged_in") {
       forgetConsent();
@@ -56,24 +55,32 @@ export function ConsentGate({ children }: { children: ReactNode }) {
       return;
     }
     if (status !== "unknown") return;
-    if (hasRememberedConsent(TERMS_VERSION)) {
-      setConsentStatus("agreed");
-      return;
-    }
+    const requestedSession = sessionVersion;
     // checking 으로 바꾸면 이 effect 가 다시 돌므로 요청을 취소하지 않고, 응답이 왔을 때 아직 로그인 상태인지 본다
     setConsentStatus("checking");
     fetchTermsAgreed()
       .then((agreed) => {
-        if (getSessionStatus() !== "logged_in" || getConsentStatus() !== "checking") return;
-        if (agreed) rememberConsent(TERMS_VERSION);
+        if (
+          requestedSession !== getSessionVersion() ||
+          getSessionStatus() !== "logged_in" ||
+          getConsentStatus() !== "checking"
+        ) {
+          return;
+        }
         setConsentStatus(agreed ? "agreed" : "needed");
       })
       .catch((error: unknown) => {
-        if (getSessionStatus() !== "logged_in" || getConsentStatus() !== "checking") return;
+        if (
+          requestedSession !== getSessionVersion() ||
+          getSessionStatus() !== "logged_in" ||
+          getConsentStatus() !== "checking"
+        ) {
+          return;
+        }
         // 401 이면 세션이 지워져 위의 로그아웃 분기로 다시 온다
         setConsentStatus(toErrorKind(error) === "unauthorized" ? "unknown" : "error");
       });
-  }, [session, status]);
+  }, [session, status, sessionVersion]);
 
   const view = consentGateView(session, status, pathname);
 
@@ -104,7 +111,7 @@ export function ConsentGate({ children }: { children: ReactNode }) {
           {status === "error" ? (
             <CheckFailed onRetry={() => setConsentStatus("unknown")} />
           ) : (
-            <ConsentForm onAgreed={() => setConsentStatus("agreed")} />
+            <ConsentForm key={sessionVersion} onAgreed={() => setConsentStatus("agreed")} />
           )}
         </SheetContent>
       </Sheet>
@@ -149,14 +156,16 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
     // 빠진 필수 동의가 있으면 토스트로 알리고 그 줄로 데려간다
     if (!checks.terms) return alertAt(termsRow.current, "이용약관과 개인정보 처리방침에 동의해 주세요");
     if (!checks.age) return alertAt(ageRow.current, "만 14세 이상인지 확인해 주세요");
+    const requestedSession = getSessionVersion();
     setBusy("agree");
     setError(null);
     try {
       await agreeTerms(TERMS_VERSION);
-      rememberConsent(TERMS_VERSION);
+      if (requestedSession !== getSessionVersion()) return;
       onAgreed();
       notify.success("동의를 마쳤어요", { description: "이어서 서비스를 쓸 수 있어요." });
     } catch (cause) {
+      if (requestedSession !== getSessionVersion()) return;
       const failure = isTermsOutdated(cause)
         ? { title: "약관이 바뀌었어요", description: "화면을 새로 고친 뒤 바뀐 약관을 확인하고 다시 동의해 주세요." }
         : ERROR_COPY[toErrorKind(cause)];
@@ -168,12 +177,15 @@ function ConsentForm({ onAgreed }: { onAgreed: () => void }) {
   }
 
   async function decline() {
+    const requestedSession = getSessionVersion();
     setBusy("decline");
     setError(null);
     try {
       await withdraw();
+      if (getSessionToken() !== null) return;
       router.replace(loginHref());
     } catch (cause) {
+      if (requestedSession !== getSessionVersion()) return;
       const failure = ERROR_COPY[toErrorKind(cause)];
       setError(failure);
       notify.error(failure.title, { description: failure.description });

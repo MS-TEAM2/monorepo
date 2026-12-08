@@ -32,10 +32,18 @@ function defaultStorage(): SessionStorageLike | null {
   }
 }
 
+function rawSession(storage: SessionStorageLike | null): string | null {
+  try {
+    return storage?.getItem(SESSION_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function read(storage: SessionStorageLike | null): StoredSession | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(SESSION_STORAGE_KEY);
+    const raw = rawSession(storage);
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
     if (
@@ -55,7 +63,22 @@ function read(storage: SessionStorageLike | null): StoredSession | null {
   }
 }
 
+let observedSessionToken: string | null | undefined;
+let sessionVersion = 0;
+
+/** 토큰 값을 노출하지 않고 같은 탭·다른 탭의 계정 교체를 구분한다. 비동기 요청의 시작/완료 양쪽에서 읽는다. */
+export function getSessionVersion(): number {
+  const token = read(defaultStorage())?.token ?? null;
+  if (observedSessionToken === undefined) observedSessionToken = token;
+  else if (observedSessionToken !== token) {
+    observedSessionToken = token;
+    sessionVersion += 1;
+  }
+  return sessionVersion;
+}
+
 function notify(): void {
+  getSessionVersion();
   if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -66,11 +89,14 @@ export function saveSession(
 ): boolean {
   const expiresAt = Date.parse(response.expires_at);
   if (!response.token || !Number.isFinite(expiresAt) || expiresAt <= now || !storage) return false;
+  const previousToken = read(storage)?.token;
   try {
     storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ token: response.token, expiresAt }));
   } catch {
     return false;
   }
+  // 로그인 종료 화면을 거치지 않고 다른 계정으로 토큰을 교체해도 앞 계정의 기록이 올라가지 않게 한다.
+  if (previousToken && previousToken !== response.token) clearChecklistRecord({ storage });
   notify();
   return true;
 }

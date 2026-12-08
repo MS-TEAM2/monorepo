@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const session = vi.hoisted(() => ({ token: null as string | null, cleared: 0 }));
+const session = vi.hoisted(() => ({ token: null as string | null, version: 0, cleared: 0 }));
 vi.mock("@/lib/session", () => ({
   getSessionToken: () => session.token,
+  getSessionVersion: () => session.version,
   clearSession: () => {
     session.cleared += 1;
     session.token = null;
@@ -13,6 +14,7 @@ import { apiRequest, onUnauthorized, peekApiCache, REQUEST_TIMEOUT_MS, UPLOAD_TI
 import { clearApiCache } from "@/lib/api/cache";
 import { ApiError } from "@/lib/api/errors";
 import { defineMock, resetMocks } from "@/lib/api/mock";
+import { getConsentStatus, setConsentStatus } from "@/lib/consent";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -36,7 +38,9 @@ async function kindOf(promise: Promise<unknown>): Promise<string> {
 
 beforeEach(() => {
   session.token = null;
+  session.version = 0;
   session.cleared = 0;
+  setConsentStatus("unknown");
   fetchMock.mockReset();
   clearApiCache();
   vi.stubGlobal("fetch", fetchMock);
@@ -137,6 +141,68 @@ describe("오류 구분", () => {
     expect(session.cleared).toBe(1);
     expect(handler).toHaveBeenCalledTimes(1);
     off();
+  });
+
+  it("A 요청의 늦은 401은 새 B 세션을 지우거나 로그인 화면으로 보내지 않는다", async () => {
+    session.token = "a";
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const handler = vi.fn();
+    const off = onUnauthorized(handler);
+    const oldRequest = apiRequest("/api/v1/checklist-record");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    session.token = "b";
+    finish(new Response("{}", { status: 401 }));
+
+    expect(await kindOf(oldRequest)).toBe("unauthorized");
+    expect(session.token).toBe("b");
+    expect(session.cleared).toBe(0);
+    expect(handler).not.toHaveBeenCalled();
+    off();
+  });
+
+  it("토큰 없이 시작한 요청의 늦은 401도 새 로그인을 지우지 않는다", async () => {
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const oldRequest = apiRequest("/api/v1/users/me");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    session.token = "b";
+    finish(new Response("{}", { status: 401 }));
+
+    expect(await kindOf(oldRequest)).toBe("unauthorized");
+    expect(session.token).toBe("b");
+    expect(session.cleared).toBe(0);
+  });
+
+  it("A 요청의 늦은 약관 403은 B의 확인된 동의를 다시 미동의로 바꾸지 않는다", async () => {
+    session.token = "a";
+    session.version = 1;
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const oldRequest = apiRequest("/api/v1/users/me");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    session.token = "b";
+    session.version = 2;
+    setConsentStatus("agreed");
+    finish(new Response(JSON.stringify({ code: "terms_not_agreed" }), { status: 403 }));
+
+    expect(await kindOf(oldRequest)).toBe("not_found");
+    expect(getConsentStatus()).toBe("agreed");
   });
 
   it("redirectOnUnauthorized: false 면 토큰만 지우고 로그인으로 보내지 않는다", async () => {

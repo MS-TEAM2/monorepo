@@ -3,14 +3,14 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 
-import { forgetAllTabPaths, rememberPath } from "@/lib/tab-memory";
-import { markPopped, recordNavigation, resetNavHistory } from "@/lib/nav-history";
-import { endGlobalNavigation, forgetAllTabState, isGlobalNavigation } from "@/lib/tab-state";
-import { getSessionStatus, subscribeSession } from "@/lib/session";
+import { rememberPath } from "@/lib/tab-memory";
+import { markPopped, recordNavigation } from "@/lib/nav-history";
+import { endGlobalNavigation, isGlobalNavigation } from "@/lib/tab-state";
+import { subscribeTabSessionReset } from "@/lib/tab-session";
 
 /**
  * 탭별 마지막 화면을 기억하고(lib/tab-memory), 글로벌 네비게이션 이동이 끝나면 보존 표시를 끈다 (SCRUM-379).
- * 로그아웃하면 기억한 화면과 보존한 작업 상태를 모두 비운다.
+ * 세션이 바뀌면 기억한 화면과 보존한 작업 상태를 모두 비운다.
  */
 /** 새 화면이 그려진 뒤 글로벌 네비게이션 표시를 유지하는 시간 */
 const SETTLE_MS = 800;
@@ -32,16 +32,8 @@ function Remember() {
   return null;
 }
 
-function ForgetOnLogout() {
-  useEffect(() => {
-    const forgetIfLoggedOut = () => {
-      if (getSessionStatus() !== "logged_out") return;
-      forgetAllTabPaths();
-      forgetAllTabState();
-      resetNavHistory();
-    };
-    return subscribeSession(forgetIfLoggedOut);
-  }, []);
+function ResetOnSessionChange() {
+  useEffect(subscribeTabSessionReset, []);
 
   // 브라우저 뒤로·앞으로 가기를 알려 이동 기록을 되감는다 (SCRUM-384)
   useEffect(() => {
@@ -58,7 +50,7 @@ export function TabMemory() {
       <Suspense fallback={null}>
         <Remember />
       </Suspense>
-      <ForgetOnLogout />
+      <ResetOnSessionChange />
     </>
   );
 }

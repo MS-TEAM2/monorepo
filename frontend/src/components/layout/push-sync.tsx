@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { useAppInfo } from "@/hooks/use-app-info";
+import { getConsentStatus, subscribeConsent } from "@/lib/consent";
 import { hasAskedForPush, markAskedForPush, registerPush, supportsPush } from "@/lib/push";
-import { useSessionStatus } from "@/lib/use-session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 
 /**
  * iPhone 앱의 푸시 알림 준비 (F18·F19, SCRUM-380).
@@ -15,8 +16,10 @@ import { useSessionStatus } from "@/lib/use-session";
 export function PushSync() {
   const info = useAppInfo();
   const session = useSessionStatus();
+  const sessionVersion = useSessionVersion();
+  const consent = useSyncExternalStore(subscribeConsent, getConsentStatus, () => "unknown" as const);
   const supported = supportsPush(info);
-  const loggedIn = session === "logged_in";
+  const canRegister = supported && session === "logged_in" && consent === "agreed";
 
   useEffect(() => {
     if (!supported || hasAskedForPush()) return;
@@ -25,8 +28,8 @@ export function PushSync() {
   }, [supported]);
 
   useEffect(() => {
-    if (supported && loggedIn) void registerPush({ prompt: false });
-  }, [supported, loggedIn]);
+    if (canRegister) void registerPush({ prompt: false });
+  }, [canRegister, sessionVersion]);
 
   return null;
 }

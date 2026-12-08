@@ -7,10 +7,13 @@ const mocks = vi.hoisted(() => ({
   registerPushDevice: vi.fn(),
   unregisterPushDevice: vi.fn(),
   sessionStatus: vi.fn(),
+  sessionVersion: vi.fn(),
+  consentStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/bridge", () => ({ callApp: mocks.callApp, getAppInfo: mocks.getAppInfo }));
-vi.mock("@/lib/session", () => ({ getSessionStatus: mocks.sessionStatus }));
+vi.mock("@/lib/session", () => ({ getSessionStatus: mocks.sessionStatus, getSessionVersion: mocks.sessionVersion }));
+vi.mock("@/lib/consent", () => ({ getConsentStatus: mocks.consentStatus }));
 vi.mock("@/lib/api/push", () => ({
   registerPushDevice: mocks.registerPushDevice,
   unregisterPushDevice: mocks.unregisterPushDevice,
@@ -31,6 +34,7 @@ import {
 
 const iosApp: AppInfo = { platform: "ios", appVersion: "0.1.0", bridgeVersion: 5 };
 const TOKEN = "ExponentPushToken[abcdefghijklmnopqrstuv]";
+const TOKEN_B = "ExponentPushToken[bcdefghijklmnopqrstuvw]";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -42,13 +46,17 @@ function memoryStorage() {
 }
 
 let storage: ReturnType<typeof memoryStorage>;
+let sessionVersion = 0;
 
 beforeEach(() => {
+  sessionVersion += 10;
   storage = memoryStorage();
   vi.stubGlobal("localStorage", storage);
   mocks.getAppInfo.mockReturnValue(iosApp);
   for (const mock of Object.values(mocks)) if (mock !== mocks.getAppInfo) mock.mockReset();
   mocks.sessionStatus.mockReturnValue("logged_in");
+  mocks.sessionVersion.mockReturnValue(sessionVersion);
+  mocks.consentStatus.mockReturnValue("agreed");
 });
 
 afterEach(() => {
@@ -83,6 +91,91 @@ describe("registerPush", () => {
 
     expect(mocks.registerPushDevice).not.toHaveBeenCalled();
     expect(storage.getItem(PUSH_TOKEN_KEY)).toBeNull();
+  });
+
+  it("약관 확인 전에는 권한만 받고, 확인 뒤 다시 부르면 서버에 등록한다", async () => {
+    mocks.consentStatus.mockReturnValue("checking");
+    mocks.callApp.mockResolvedValue({ status: "granted", token: TOKEN });
+
+    expect(await registerPush({ prompt: true })).toBe("permitted");
+    expect(mocks.registerPushDevice).not.toHaveBeenCalled();
+
+    mocks.consentStatus.mockReturnValue("agreed");
+    expect(await registerPush({ prompt: false })).toBe("registered");
+    expect(mocks.registerPushDevice).toHaveBeenCalledOnce();
+  });
+
+  it("A의 네이티브 응답이 B 로그인 뒤 도착하면 B 기기 등록에 끼어들지 않는다", async () => {
+    let finishA: (value: { status: "granted"; token: string }) => void = () => {};
+    mocks.callApp
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishA = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ status: "granted", token: TOKEN_B });
+
+    const oldRegistration = registerPush({ prompt: false });
+    mocks.sessionVersion.mockReturnValue(sessionVersion + 1);
+    const currentRegistration = registerPush({ prompt: false });
+    expect(await currentRegistration).toBe("registered");
+    finishA({ status: "granted", token: TOKEN });
+
+    expect(await oldRegistration).toBe("permitted");
+    expect(mocks.registerPushDevice).toHaveBeenCalledTimes(1);
+    expect(mocks.registerPushDevice).toHaveBeenCalledWith(TOKEN_B);
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBe(TOKEN_B);
+  });
+
+  it("첫 권한 창 중 B의 무음 조회가 거부돼도 창이 닫히면 B 기기를 다시 등록한다", async () => {
+    let finishPermission: (value: { status: "granted"; token: string }) => void = () => {};
+    mocks.callApp
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPermission = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ status: "denied" })
+      .mockResolvedValueOnce({ status: "granted", token: TOKEN_B });
+
+    const firstPermission = registerPush({ prompt: true });
+    mocks.sessionVersion.mockReturnValue(sessionVersion + 1);
+    expect(await registerPush({ prompt: false })).toBe("denied");
+    finishPermission({ status: "granted", token: TOKEN });
+
+    expect(await firstPermission).toBe("permitted");
+    await vi.waitFor(() => expect(mocks.registerPushDevice).toHaveBeenCalledWith(TOKEN_B));
+    expect(mocks.registerPushDevice).not.toHaveBeenCalledWith(TOKEN);
+  });
+
+  it("A의 서버 등록이 늦어도 B 등록을 마지막에 보내고 A 토큰을 이 기기에 쓰지 않는다", async () => {
+    let enteredA: () => void = () => {};
+    const startedA = new Promise<void>((resolve) => {
+      enteredA = resolve;
+    });
+    let finishA: () => void = () => {};
+    mocks.registerPushDevice.mockImplementationOnce(() => {
+      enteredA();
+      return new Promise<void>((resolve) => {
+        finishA = resolve;
+      });
+    });
+    mocks.callApp
+      .mockResolvedValueOnce({ status: "granted", token: TOKEN })
+      .mockResolvedValueOnce({ status: "granted", token: TOKEN_B });
+
+    const oldRegistration = registerPush({ prompt: false });
+    await startedA;
+    mocks.sessionVersion.mockReturnValue(sessionVersion + 1);
+    const currentRegistration = registerPush({ prompt: false });
+    finishA();
+
+    expect(await oldRegistration).toBe("permitted");
+    expect(await currentRegistration).toBe("registered");
+    expect(mocks.registerPushDevice.mock.calls.map(([token]) => token)).toEqual([TOKEN, TOKEN_B]);
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBe(TOKEN_B);
   });
 
   it("허용하지 않았으면 서버를 부르지 않는다", async () => {
@@ -131,6 +224,65 @@ describe("unregisterPush", () => {
     await unregisterPush();
 
     expect(mocks.unregisterPushDevice).not.toHaveBeenCalled();
+  });
+
+  it("진행 중인 등록이 끝난 뒤 토큰을 해제한다", async () => {
+    let entered: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let finish: () => void = () => {};
+    mocks.registerPushDevice.mockImplementationOnce(() => {
+      entered();
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    mocks.callApp.mockResolvedValue({ status: "granted", token: TOKEN });
+
+    const registration = registerPush({ prompt: false });
+    await started;
+    const removal = unregisterPush();
+    finish();
+    await registration;
+    await removal;
+
+    expect(mocks.unregisterPushDevice).toHaveBeenCalledTimes(1);
+    expect(mocks.unregisterPushDevice).toHaveBeenCalledWith(TOKEN);
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBeNull();
+  });
+
+  it("해제 중 늦은 네이티브 응답은 A를 다시 등록하지 않고 다음 B 세션은 등록한다", async () => {
+    let finishNative: (value: { status: "granted"; token: string }) => void = () => {};
+    mocks.callApp.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishNative = resolve;
+        }),
+    );
+    const oldRegistration = registerPush({ prompt: false });
+    const removal = unregisterPush();
+    finishNative({ status: "granted", token: TOKEN });
+
+    expect(await oldRegistration).toBe("permitted");
+    await removal;
+    expect(mocks.registerPushDevice).not.toHaveBeenCalled();
+
+    mocks.sessionVersion.mockReturnValue(sessionVersion + 1);
+    mocks.callApp.mockResolvedValueOnce({ status: "granted", token: TOKEN_B });
+    expect(await registerPush({ prompt: false })).toBe("registered");
+    expect(mocks.registerPushDevice).toHaveBeenCalledWith(TOKEN_B);
+  });
+
+  it("계정이 바뀐 뒤에는 이전 계정에서 시작한 해제로 B의 토큰을 지우지 않는다", async () => {
+    storage.setItem(PUSH_TOKEN_KEY, TOKEN_B);
+    const removal = unregisterPush();
+    mocks.sessionVersion.mockReturnValue(sessionVersion + 1);
+
+    await removal;
+
+    expect(mocks.unregisterPushDevice).not.toHaveBeenCalled();
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBe(TOKEN_B);
   });
 
   it("탈퇴·데이터 삭제는 기록만 비운다", () => {

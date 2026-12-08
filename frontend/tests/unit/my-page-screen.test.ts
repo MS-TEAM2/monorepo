@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@/lib/use-session", () => ({ useSessionStatus: () => "logged_in" }));
+vi.mock("@/lib/use-session", () => ({ useSessionStatus: () => "logged_in", useSessionVersion: () => 0 }));
 
 import { MyReportScreen } from "@/components/screens/my-report-screen";
 import { StartupProvider } from "@/components/screens/startup-provider";

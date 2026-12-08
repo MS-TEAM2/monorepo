@@ -44,6 +44,23 @@ describe("로그아웃 (A29, 스펙 R7)", () => {
     });
     expect(getSessionToken()).toBeNull();
   });
+
+  it("A의 늦은 로그아웃 응답이 B의 새 로그인을 끝내지 않는다", async () => {
+    let finish: () => void = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = logout(request);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    saveSession({ token: "b", expires_at: new Date(Date.now() + 60_000).toISOString() });
+    finish();
+
+    await pending;
+    expect(getSessionToken()).toBe("b");
+  });
 });
 
 describe("회원 탈퇴 (A30, 스펙 R9)", () => {
@@ -62,6 +79,21 @@ describe("회원 탈퇴 (A30, 스펙 R9)", () => {
   it("다른 오류는 알리고 로그인을 유지한다", async () => {
     await expect(withdraw(() => Promise.reject(new ApiError("server", 503)))).rejects.toBeInstanceOf(ApiError);
     expect(getSessionToken()).toBe("tok");
+  });
+
+  it("A의 늦은 탈퇴 응답이 B의 새 로그인까지 지우지 않는다", async () => {
+    let finish: () => void = () => {};
+    const pending = withdraw(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    );
+    saveSession({ token: "b", expires_at: new Date(Date.now() + 60_000).toISOString() });
+    finish();
+
+    expect(await pending).toBe("done");
+    expect(getSessionToken()).toBe("b");
   });
 });
 

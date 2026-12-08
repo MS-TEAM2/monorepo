@@ -2,7 +2,7 @@ import { apiRequest, peekApiCache } from "./client";
 import { ApiError } from "./errors";
 import type { components } from "./schema";
 import { forgetPushToken, unregisterPush } from "@/lib/push";
-import { clearSession } from "@/lib/session";
+import { clearSession, getSessionToken, getSessionVersion } from "@/lib/session";
 import { TERMS_VERSION } from "@/lib/terms";
 
 /**
@@ -23,9 +23,10 @@ export function deletionOutcome(response: DeletionResponse): DeletionOutcome {
 }
 
 export async function deleteMyData(): Promise<DeletionOutcome> {
+  const startedSession = getSessionVersion();
   const outcome = deletionOutcome(await apiRequest<DeletionResponse>("/api/v1/users/me/data", { method: "DELETE" }));
   // 서버가 푸시 토큰을 지웠으므로 이 기기의 기록도 비운다. 다음에 앱을 열면 허용된 경우 다시 등록한다
-  forgetPushToken();
+  if (startedSession === getSessionVersion()) forgetPushToken();
   return outcome;
 }
 
@@ -54,15 +55,18 @@ export async function logout(
   request: () => Promise<unknown> = () =>
     apiRequest("/api/v1/auth/logout", { method: "POST", redirectOnUnauthorized: false }),
 ): Promise<{ serverConfirmed: boolean }> {
+  const startedSession = getSessionVersion();
   try {
     // 로그아웃하면 서버가 이 기기를 알 수 없으므로, 푸시 토큰은 로그아웃하기 전에 지운다(실패해도 계속한다)
     await unregisterPush();
+    // 푸시 해제를 기다리는 사이 계정이 바뀌었다면 새 계정의 토큰으로 로그아웃 요청을 보내지 않는다.
+    if (startedSession !== getSessionVersion()) return { serverConfirmed: false };
     await request();
     return { serverConfirmed: true };
   } catch (error) {
     return { serverConfirmed: error instanceof ApiError && error.kind === "unauthorized" };
   } finally {
-    clearSession();
+    if (startedSession === getSessionVersion()) clearSession();
   }
 }
 
@@ -75,15 +79,19 @@ export async function withdraw(
   request: () => Promise<DeletionResponse> = () =>
     apiRequest<DeletionResponse>("/api/v1/users/me", { method: "DELETE", redirectOnUnauthorized: false }),
 ): Promise<DeletionOutcome> {
+  const startedSession = getSessionVersion();
+  const finishWithdrawal = () => {
+    if (startedSession === getSessionVersion()) clearSession();
+    // A30 의 401 로 공통 클라이언트가 이미 세션을 지웠을 때도 이 기기의 푸시 토큰을 정리한다.
+    if (getSessionToken() === null) forgetPushToken();
+  };
   try {
     const outcome = deletionOutcome(await request());
-    clearSession();
-    forgetPushToken();
+    finishWithdrawal();
     return outcome;
   } catch (error) {
     if (error instanceof ApiError && error.kind === "unauthorized") {
-      clearSession();
-      forgetPushToken();
+      finishWithdrawal();
       return "done";
     }
     throw error;

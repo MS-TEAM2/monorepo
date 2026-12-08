@@ -138,6 +138,32 @@ describe("계정 기록 불러오기", () => {
     expect(result).toEqual({ status: "failed" });
     expect(saveLocal).not.toHaveBeenCalled();
   });
+
+  it("A35 응답 전에 계정이 바뀌면 A의 브라우저 기록을 B에게 올리지 않는다", async () => {
+    let sessionVersion = 1;
+    let completeRequest: (value: { record: ChecklistRecordDto | null }) => void = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise<{ record: ChecklistRecordDto | null }>((resolve) => {
+          completeRequest = resolve;
+        }),
+    );
+    const upload = vi.fn(async () => ({ record: dto() }));
+    const saveLocal = vi.fn();
+    const loading = loadAccountChecklistRecord({
+      local: CAFE,
+      request,
+      upload,
+      saveLocal,
+      sessionVersion: () => sessionVersion,
+    });
+    sessionVersion = 2;
+    completeRequest({ record: null });
+
+    expect(await loading).toEqual({ status: "stale" });
+    expect(upload).not.toHaveBeenCalled();
+    expect(saveLocal).not.toHaveBeenCalled();
+  });
 });
 
 describe("체크리스트 저장 (이 브라우저 + 계정)", () => {
@@ -247,6 +273,80 @@ describe("체크리스트 저장 (이 브라우저 + 계정)", () => {
     sync.save(CAFE);
     sync.clear();
     expect(sync.revision()).toBe(before + 2);
+  });
+
+  it("A의 대기 저장이 B 로그인 뒤 B 계정으로 전송되지 않는다", async () => {
+    let sessionVersion = 1;
+    const put = vi.fn(async () => undefined);
+    const sync = createChecklistSync({
+      enabled: () => true,
+      sessionVersion: () => sessionVersion,
+      put,
+      remove: vi.fn(async () => undefined),
+      saveLocal: vi.fn(),
+      clearLocal: vi.fn(),
+      delayMs: 600,
+    });
+    sync.save(CAFE);
+    sessionVersion = 2;
+    await vi.runAllTimersAsync();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("A36 응답이 B 로그인 뒤 도착해도 A 기록을 브라우저에 되살리지 않는다", async () => {
+    let sessionVersion = 1;
+    let completePut: () => void = () => {};
+    const put = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          completePut = resolve;
+        }),
+    );
+    const saveLocal = vi.fn();
+    const sync = createChecklistSync({
+      enabled: () => true,
+      sessionVersion: () => sessionVersion,
+      put,
+      remove: vi.fn(async () => undefined),
+      saveLocal,
+      clearLocal: vi.fn(),
+      delayMs: 600,
+    });
+    sync.save(CAFE);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(put).toHaveBeenCalledTimes(1);
+    sessionVersion = 2;
+    completePut();
+    await sync.flush();
+    expect(saveLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it("A의 저장 뒤에 대기하던 A37 삭제가 B 계정에서 실행되지 않는다", async () => {
+    let sessionVersion = 1;
+    let completePut: () => void = () => {};
+    const put = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          completePut = resolve;
+        }),
+    );
+    const remove = vi.fn(async () => undefined);
+    const sync = createChecklistSync({
+      enabled: () => true,
+      sessionVersion: () => sessionVersion,
+      put,
+      remove,
+      saveLocal: vi.fn(),
+      clearLocal: vi.fn(),
+      delayMs: 600,
+    });
+    sync.save(CAFE);
+    await vi.advanceTimersByTimeAsync(600);
+    sync.clear();
+    sessionVersion = 2;
+    completePut();
+    await sync.flush();
+    expect(remove).not.toHaveBeenCalled();
   });
 });
 

@@ -14,7 +14,7 @@ import {
   type ChecklistRecord,
 } from "@/lib/checklist/progress";
 import { readDemo, usesChecklist } from "@/lib/coach-demo";
-import { getSessionStatus } from "@/lib/session";
+import { getSessionStatus, getSessionVersion } from "@/lib/session";
 
 /**
  * 체크리스트 기록의 계정 저장 (스펙 specs/opening-checklist R5, SCRUM-277, A35·A36·A37).
@@ -111,7 +111,8 @@ export type AccountLoadResult =
       /** 계정 기록을 쓸 때 그 기록의 마지막 저장 시각(A35 updated_at). 이 브라우저 기록을 올렸으면 올린 결과의 시각 */
       updatedAt: string | null;
     }
-  | { status: "failed" };
+  | { status: "failed" }
+  | { status: "stale" };
 
 type LoadOptions = {
   local?: ChecklistRecord | null;
@@ -124,6 +125,8 @@ type LoadOptions = {
    * 지금 화면의 값이 더 새롭고, 그 값은 저장(checklistSync)이 따로 보낸다 (SCRUM-287)
    */
   isStale?: () => boolean;
+  /** 요청을 시작한 계정과 현재 계정이 같은지 확인한다. 테스트에서는 세대를 주입한다. */
+  sessionVersion?: () => number;
 };
 
 /**
@@ -138,13 +141,17 @@ export async function loadAccountChecklistRecord({
   upload = putChecklistRecord,
   saveLocal = saveChecklistRecord,
   isStale = () => false,
+  sessionVersion = getSessionVersion,
 }: LoadOptions = {}): Promise<AccountLoadResult> {
+  const startedSession = sessionVersion();
+  const sessionChanged = () => signal?.aborted === true || sessionVersion() !== startedSession;
   let dto: ChecklistRecordDto | null;
   try {
     dto = (await request(signal)).record;
   } catch {
-    return { status: "failed" };
+    return { status: sessionChanged() ? "stale" : "failed" };
   }
+  if (sessionChanged()) return { status: "stale" };
   const server = fromChecklistRecordDto(dto, local);
   const { record, upload: shouldUpload } = resolveAccountRecord(server, local);
   let updatedAt = shouldUpload ? null : (dto?.updated_at ?? null);
@@ -152,19 +159,24 @@ export async function loadAccountChecklistRecord({
   if (shouldUpload) {
     try {
       updatedAt = (await upload(toChecklistRecordRequest(record))).record?.updated_at ?? null;
+      if (sessionChanged()) return { status: "stale" };
       // 올린 사이에 바뀌지 않았을 때만 미반영 표시를 뗀다
       if (!isStale()) saveLocal(synced(record));
     } catch {
+      if (sessionChanged()) return { status: "stale" };
       // 올리지 못하면 미반영 표시가 남아 다음에 열 때 다시 올린다
     }
     return { status: "loaded", record: synced(record), updatedAt };
   }
+  if (sessionChanged()) return { status: "stale" };
   saveLocal(record);
   return { status: "loaded", record, updatedAt };
 }
 
 type SyncDeps = {
   enabled: () => boolean;
+  /** 저장·삭제를 예약한 계정의 세대. 실제 화면은 session.ts 값을 쓴다. */
+  sessionVersion?: () => number;
   put: (body: ChecklistRecordRequest, options?: { keepalive?: boolean }) => Promise<unknown>;
   remove: () => Promise<unknown>;
   saveLocal: (record: ChecklistRecord) => void;
@@ -186,9 +198,17 @@ export type ChecklistSync = {
   onError: (listener: (error: unknown) => void) => () => void;
 };
 
-export function createChecklistSync({ enabled, put, remove, saveLocal, clearLocal, delayMs }: SyncDeps): ChecklistSync {
+export function createChecklistSync({
+  enabled,
+  sessionVersion = () => 0,
+  put,
+  remove,
+  saveLocal,
+  clearLocal,
+  delayMs,
+}: SyncDeps): ChecklistSync {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let pending: ChecklistRecord | null = null;
+  let pending: { record: ChecklistRecord; session: number } | null = null;
   let queue: Promise<void> = Promise.resolve();
   let revision = 0;
   let failing = false;
@@ -213,17 +233,22 @@ export function createChecklistSync({ enabled, put, remove, saveLocal, clearLoca
   };
   const flush = (options?: { keepalive?: boolean }) => {
     cancelTimer();
-    const record = pending;
+    const job = pending;
     pending = null;
-    if (!record) return queue;
+    if (!job) return queue;
     const sentRevision = revision;
     return enqueue(async () => {
-      // 로그인이 끝났으면 보내지 않는다(401 뒤 등). 보내도 저장되지 않는다
-      if (!enabled()) return;
-      const body = toChecklistRecordRequest(record);
-      await (options ? put(body, options) : put(body));
+      // 로그아웃 후 다른 계정이 이미 로그인했어도 이전 계정의 대기 작업은 보내지 않는다.
+      if (!enabled() || sessionVersion() !== job.session) return;
+      const body = toChecklistRecordRequest(job.record);
+      try {
+        await (options ? put(body, options) : put(body));
+      } catch (error) {
+        if (sessionVersion() !== job.session) return;
+        throw error;
+      }
       // 보낸 뒤에 더 바꾸지 않았으면 이 브라우저 기록의 미반영 표시를 뗀다
-      if (revision === sentRevision) saveLocal(record);
+      if (enabled() && sessionVersion() === job.session && revision === sentRevision) saveLocal(job.record);
     });
   };
 
@@ -236,7 +261,7 @@ export function createChecklistSync({ enabled, put, remove, saveLocal, clearLoca
       }
       // 계정에 저장될 때까지 미반영으로 둔다. 보내기 전에 탭을 닫거나 저장이 실패해도 다음에 열 때 올린다
       saveLocal({ ...record, unsynced: true });
-      pending = synced(record);
+      pending = { record: synced(record), session: sessionVersion() };
       cancelTimer();
       timer = setTimeout(() => void flush(), delayMs);
     },
@@ -245,7 +270,18 @@ export function createChecklistSync({ enabled, put, remove, saveLocal, clearLoca
       clearLocal();
       pending = null;
       cancelTimer();
-      if (enabled()) void enqueue(remove);
+      if (enabled()) {
+        const startedSession = sessionVersion();
+        void enqueue(async () => {
+          if (!enabled() || sessionVersion() !== startedSession) return;
+          try {
+            await remove();
+          } catch (error) {
+            if (sessionVersion() !== startedSession) return;
+            throw error;
+          }
+        });
+      }
     },
     flush,
     revision: () => revision,
@@ -259,6 +295,7 @@ export function createChecklistSync({ enabled, put, remove, saveLocal, clearLoca
 /** 화면이 쓰는 저장. 로그인 여부는 저장할 때마다 확인한다 */
 export const checklistSync: ChecklistSync = createChecklistSync({
   enabled: accountSyncEnabled,
+  sessionVersion: getSessionVersion,
   put: putChecklistRecord,
   remove: deleteChecklistRecord,
   saveLocal: (record) => saveChecklistRecord(record),
