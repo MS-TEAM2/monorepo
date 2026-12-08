@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@ax/bridge"],
   images: { unoptimized: true },
   poweredByHeader: false,
+  experimental: {
+    turbopackPluginRuntimeStrategy: "workerThreads",
+    useTypeScriptCli: false,
+  },
   turbopack: {
     rules: {
       "*.css": {
