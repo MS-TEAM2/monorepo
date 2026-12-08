@@ -34,7 +34,7 @@ type UnauthorizedHandler = () => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 /**
- * 401 을 받으면 토큰을 지운 뒤 이 함수를 부른다. 원래 화면을 기억하고 로그인으로 보내는 일은
+ * 현재 세션의 요청이 401 을 받으면 토큰을 지운 뒤 이 함수를 부른다. 원래 화면을 기억하고 로그인으로 보내는 일은
  * 로그인 접근 제한(SCRUM-179)이 등록한다. 해제 함수를 돌려준다.
  */
 export function onUnauthorized(handler: UnauthorizedHandler): () => void {
@@ -50,7 +50,7 @@ export type RequestOptions = {
   body?: unknown;
   signal?: AbortSignal;
   /**
-   * 401 이면 토큰은 항상 지운다. false 면 로그인 화면으로 보내지 않는다(onUnauthorized 를 부르지 않는다).
+   * 현재 세션의 요청이 401 이면 토큰을 지운다. false 면 로그인 화면으로 보내지 않는다(onUnauthorized 를 부르지 않는다).
    * 공개 화면의 계정 영역(A28)과 로그아웃·탈퇴(A29·A30)처럼 401 이 "이미 로그아웃됨"인 경우에 쓴다.
    */
   redirectOnUnauthorized?: boolean;
@@ -87,7 +87,8 @@ async function readErrorCode(response: Response): Promise<string | null> {
   }
 }
 
-function handleUnauthorized(redirect = true): void {
+function handleUnauthorized(requestToken: string | null, redirect = true): void {
+  if (getSessionToken() !== requestToken) return;
   clearSession();
   clearApiCache();
   if (redirect) unauthorizedHandler?.();
@@ -107,8 +108,9 @@ async function fromMock<T>(
   try {
     return handler({ method, path, query, body, authenticated: token !== null }) as T;
   } catch (error) {
-    if (error instanceof ApiError && error.kind === "unauthorized") handleUnauthorized(redirect);
-    if (error instanceof ApiError && error.code === TERMS_NOT_AGREED) notifyTermsNotAgreed();
+    if (error instanceof ApiError && error.kind === "unauthorized") handleUnauthorized(token, redirect);
+    if (error instanceof ApiError && error.code === TERMS_NOT_AGREED && getSessionToken() === token)
+      notifyTermsNotAgreed();
     throw error;
   }
 }
@@ -117,7 +119,7 @@ async function fromMock<T>(
  * 모든 API 호출이 거치는 공통 요청 함수 (스펙 R3·R4·R5).
  * - 세션 토큰이 있을 때만 Authorization 을 붙인다. 로그인 전에는 토큰 없이 공개 API를 부른다.
  * - 실패하면 ApiError(kind: unauthorized·not_found·conflict·validation·network·server)를 던진다.
- * - 401 이면 토큰을 지우고 onUnauthorized 로 알린다.
+ * - 현재 세션의 요청이 401 이면 토큰을 지우고 onUnauthorized 로 알린다.
  * - 예시 응답이 등록된 주소는 예시 응답을 돌려준다(lib/api/mock.ts).
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -190,10 +192,10 @@ async function performRequest<T>(path: string, options: RequestOptions): Promise
 
   if (!response.ok) {
     const kind = errorKindFromStatus(response.status);
-    if (kind === "unauthorized") handleUnauthorized(redirect);
+    if (kind === "unauthorized") handleUnauthorized(token, redirect);
     const code = await readErrorCode(response);
     // 약관에 동의하지 않은 사용자: 동의 창을 다시 띄운다 (API 명세서 1장, A28)
-    if (response.status === 403 && code === TERMS_NOT_AGREED) notifyTermsNotAgreed();
+    if (response.status === 403 && code === TERMS_NOT_AGREED && getSessionToken() === token) notifyTermsNotAgreed();
     throw new ApiError(kind, response.status, code);
   }
   if (response.status === 204) return undefined as T;

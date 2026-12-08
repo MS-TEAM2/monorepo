@@ -23,7 +23,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ERROR_COPY, toErrorKind, type ApiErrorKind } from "@/lib/api/errors";
 import { deleteMyData, getMe, logout, peekMe, withdraw, type DeletionOutcome, type Me } from "@/lib/api/users";
-import { useSessionStatus } from "@/lib/use-session";
+import { getSessionToken, getSessionVersion } from "@/lib/session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 
 /**
  * 마이페이지 맨 위 프로필. 누가 로그인했는지와 기록 수를 한눈에 보여 준다.
@@ -123,36 +124,54 @@ export function MyAccountMenu({
   onCleared: () => void;
 }) {
   const session = useSessionStatus();
+  const sessionVersion = useSessionVersion();
   const [busy, setBusy] = useState<"logout" | "delete" | "withdraw" | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [error, setError] = useState<{ action: "delete" | "withdraw"; kind: ApiErrorKind } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [stateSessionVersion, setStateSessionVersion] = useState(sessionVersion);
+  if (stateSessionVersion !== sessionVersion && session === "logged_in") {
+    setStateSessionVersion(sessionVersion);
+    setBusy(null);
+    setConfirm(null);
+    setError(null);
+    setResult(null);
+  }
 
   async function onLogout() {
     setBusy("logout");
-    setResult({ kind: "logged_out", ...(await logout()) });
+    const outcome = await logout();
+    if (getSessionToken() !== null) {
+      setBusy(null);
+      return;
+    }
+    setResult({ kind: "logged_out", ...outcome });
     notify.success("로그아웃했어요");
     onCleared();
     setBusy(null);
   }
 
   async function run(action: "delete" | "withdraw") {
+    const startedSession = getSessionVersion();
     setConfirm(null);
     setBusy(action);
     setError(null);
     try {
       if (action === "delete") {
         const outcome = await deleteMyData();
+        if (startedSession !== getSessionVersion()) return;
         onCleared();
         setResult({ kind: "deleted", outcome });
         notify.success(outcome === "deleting" ? "데이터 삭제를 요청했어요" : "데이터를 삭제했어요");
       } else {
         const outcome = await withdraw();
+        if (getSessionToken() !== null) return;
         onCleared();
         setResult({ kind: "withdrawn", outcome });
         notify.success("회원 탈퇴를 마쳤어요");
       }
     } catch (caught) {
+      if (startedSession !== getSessionVersion()) return;
       const kind = toErrorKind(caught);
       setError({ action, kind });
       notify.error(action === "delete" ? "데이터를 삭제하지 못했어요" : "탈퇴하지 못했어요", {

@@ -12,6 +12,7 @@ import { logout } from "@/lib/api/users";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isNavActive } from "@/lib/navigation";
 import { isProtectedPath, markLogoutRedirect, showsHeaderAccount } from "@/lib/return-to";
+import { getSessionToken } from "@/lib/session";
 import { useSessionStatus } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,10 @@ export function useLogout() {
     if (isProtectedPath(window.location.pathname)) markLogoutRedirect();
     // 서버 확인이 안 돼도 이 기기의 로그인은 끝난다 (A29, S11 과 같은 처리)
     await logout();
+    if (getSessionToken() !== null) {
+      setBusy(false);
+      return;
+    }
     startup?.resetAll();
     setBusy(false);
     notify.success("로그아웃했어요");

@@ -1,17 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   consentGateView,
-  forgetConsent,
   getConsentStatus,
-  hasRememberedConsent,
   notifyTermsNotAgreed,
-  rememberConsent,
   setConsentStatus,
   subscribeConsent,
   toggleAll,
 } from "@/lib/consent";
-import type { SessionStorageLike } from "@/lib/session";
+import { saveSession, type SessionStorageLike } from "@/lib/session";
 
 function memoryStorage(): SessionStorageLike {
   const data = new Map<string, string>();
@@ -22,7 +19,10 @@ function memoryStorage(): SessionStorageLike {
   };
 }
 
-afterEach(() => setConsentStatus("unknown"));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setConsentStatus("unknown");
+});
 
 describe("동의 창과 보호 화면 (기획 M10 R8)", () => {
   it("로그아웃 상태나 동의한 사용자는 막지 않는다", () => {
@@ -72,20 +72,15 @@ describe("모두 동의", () => {
   });
 });
 
-describe("이 탭의 동의 기억", () => {
-  it("같은 버전만 기억으로 인정하고 지우면 다시 확인한다", () => {
+describe("계정 전환과 약관 상태", () => {
+  it("A의 동의 확인을 B 계정의 확인으로 재사용하지 않는다", () => {
     const storage = memoryStorage();
-    expect(hasRememberedConsent("v1", { storage })).toBe(false);
-    rememberConsent("v1", { storage });
-    expect(hasRememberedConsent("v1", { storage })).toBe(true);
-    expect(hasRememberedConsent("v2", { storage })).toBe(false);
-    forgetConsent({ storage });
-    expect(hasRememberedConsent("v1", { storage })).toBe(false);
-  });
+    vi.stubGlobal("window", { localStorage: storage, sessionStorage: memoryStorage(), dispatchEvent: vi.fn() });
+    saveSession({ token: "a", expires_at: "2030-01-01T00:00:00Z" });
+    setConsentStatus("agreed");
 
-  it("저장소를 못 쓰면 기억하지 않는다", () => {
-    rememberConsent("v1", { storage: null });
-    expect(hasRememberedConsent("v1", { storage: null })).toBe(false);
+    saveSession({ token: "b", expires_at: "2030-01-01T00:00:00Z" });
+    expect(getConsentStatus()).toBe("unknown");
   });
 });
 

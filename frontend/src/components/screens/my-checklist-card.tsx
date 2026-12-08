@@ -8,6 +8,7 @@ import { CATEGORIES } from "@/lib/categories";
 import { accountSyncEnabled, loadAccountChecklistRecord } from "@/lib/checklist/account";
 import { loadChecklistRecord, type ChecklistRecord } from "@/lib/checklist/progress";
 import { summarizeChecklist, type ChecklistSummary } from "@/lib/checklist/summary";
+import { useSessionVersion } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
 const noSubscribe = () => () => {};
@@ -25,18 +26,23 @@ function useChecklistCard(): CardState {
     () => true,
     () => false,
   );
-  const local = useMemo(() => (hydrated ? loadChecklistRecord() : null), [hydrated]);
-  const [account, setAccount] = useState<CardState | null>(null);
+  const sessionVersion = useSessionVersion();
+  const localSnapshot = useMemo(
+    () => ({ sessionVersion, record: hydrated ? loadChecklistRecord() : null }),
+    [hydrated, sessionVersion],
+  );
+  const local = localSnapshot.record;
+  const [account, setAccount] = useState<(CardState & { sessionVersion: number }) | null>(null);
   useEffect(() => {
     if (!hydrated || !accountSyncEnabled()) return;
     const controller = new AbortController();
     void loadAccountChecklistRecord({ local, signal: controller.signal }).then((result) => {
-      if (controller.signal.aborted || result.status === "failed") return;
-      setAccount({ record: result.record, updatedAt: result.updatedAt });
+      if (controller.signal.aborted || result.status !== "loaded") return;
+      setAccount({ sessionVersion, record: result.record, updatedAt: result.updatedAt });
     });
     return () => controller.abort();
-  }, [hydrated, local]);
-  return account ?? { record: local, updatedAt: null };
+  }, [hydrated, local, sessionVersion]);
+  return account?.sessionVersion === sessionVersion ? account : { record: local, updatedAt: null };
 }
 
 export function MyChecklistCard({ onOpen }: { onOpen: () => void }) {
