@@ -300,7 +300,11 @@ export function ExploreScreen() {
           if (fallbackToDefault) applyAt(defaultStartLocation(), null);
           return;
         }
-        applyAt(result, region.kind === "found" ? region.neighborhood : null);
+        const found = region.kind === "found" ? region.neighborhood : null;
+        applyAt(result, found);
+        // 가장 가까운 예시 동이 처음 보던 동이면 핀만 옮겨 가므로, 지도도 현재 위치로 옮긴다
+        const { lat, lng } = mapPointToLatLng(result.pin, found ?? result.neighborhood);
+        setFlyTo((prev) => ({ key: (prev?.key ?? 0) + 1, lat, lng, fit: "radius" }));
       });
     });
     return () => {
