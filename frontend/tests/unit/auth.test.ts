@@ -17,7 +17,8 @@ import {
   takeVerifier,
   VERIFIER_STORAGE_KEY,
 } from "@/lib/auth";
-import { getSessionToken, type SessionStorageLike } from "@/lib/session";
+import { PUSH_TOKEN_KEY } from "@/lib/push";
+import { getSessionToken, saveSession, type SessionStorageLike } from "@/lib/session";
 
 function memoryStorage(): SessionStorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -148,11 +149,14 @@ describe("코드 교환 (A01)", () => {
       sessionStorage: storage,
       localStorage: storage,
       dispatchEvent: () => true,
+      location: { hostname: "localhost" },
     });
+    vi.stubGlobal("localStorage", storage);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it("verifier 와 함께 교환하고 세션을 보관한다", async () => {
@@ -164,6 +168,39 @@ describe("코드 교환 (A01)", () => {
     await expect(completeLogin("c1", exchange)).resolves.toEqual({ ok: true });
     expect(getSessionToken()).toBe("tok");
     expect(takeVerifier()).toBeNull();
+  });
+
+  it("A에서 B로 바로 로그인하면 A 기기 해제(A44)를 마친 뒤 B 세션을 저장한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
+    saveSession({ token: "account-a", expires_at: new Date(Date.now() + 60_000).toISOString() });
+    storage.setItem(PUSH_TOKEN_KEY, "ExponentPushToken[test-account-a]");
+    storeVerifier("v");
+    let entered: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let finish: () => void = () => {};
+    const fetchMock = vi.fn((_url: string, _options: RequestInit) => {
+      entered();
+      return new Promise<Response>((resolve) => {
+        finish = () => resolve(new Response(null, { status: 204 }));
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const login = completeLogin("c1", async () => ({
+      token: "account-b",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    await started;
+    expect(getSessionToken()).toBe("account-a");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(new Headers(fetchMock.mock.calls[0]?.[1].headers).get("Authorization")).toBe("Bearer account-a");
+
+    finish();
+    expect(await login).toEqual({ ok: true });
+    expect(getSessionToken()).toBe("account-b");
+    expect(storage.getItem(PUSH_TOKEN_KEY)).toBeNull();
   });
 
   it("verifier 가 없으면 교환하지 않고 만료로 안내한다", async () => {

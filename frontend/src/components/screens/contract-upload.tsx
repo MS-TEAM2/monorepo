@@ -58,8 +58,8 @@ import { formatMan } from "@/lib/mock/startup/calc";
 import { haptic, scanContractPages, supportsNativeScan } from "@/lib/native";
 import { useTabState } from "@/lib/tab-state";
 import { contractReviewHref } from "@/lib/routes";
-import { getSessionStatus } from "@/lib/session";
-import { useSessionStatus } from "@/lib/use-session";
+import { getSessionStatus, getSessionVersion } from "@/lib/session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
 /** 로그아웃 상태로 실제 올리기를 누르면 띄우는 로그인 창 제목 */
@@ -96,6 +96,8 @@ export function ContractUpload({
   const [loaded, setLoaded] = useState<LoadedDiagnosis | null>(null);
   const [unlinkedId, setUnlinkedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const sessionVersion = useSessionVersion();
+  const isCurrentSession = () => sessionVersion === getSessionVersion();
   // 로그아웃 상태에서는 예시 계약서만 쓴다. 진단 조회(A11)·접수(A15)를 부르지 않는다 (SCRUM-325)
   const guest = useSessionStatus() !== "logged_in";
   const { openLogin } = useRequireLogin();
@@ -187,6 +189,7 @@ export function ContractUpload({
 
   /** 로그아웃 상태면 로그인 창을 띄우고 true. 정적 HTML 은 로그아웃 상태로 그려지므로 누른 순간의 저장소를 읽는다 */
   const promptLogin = () => {
+    if (!isCurrentSession()) return true;
     if (getSessionStatus() === "logged_in") return false;
     openLogin(undefined, UPLOAD_FEATURE);
     return true;
@@ -203,18 +206,21 @@ export function ContractUpload({
     stickyPickRef.current?.click();
   };
 
-  const showExample = () => onShowExample({ files, diagnosisId: linkableId, contractId: null });
+  const showExample = () => {
+    if (isCurrentSession()) onShowExample({ files, diagnosisId: linkableId, contractId: null });
+  };
 
   const pickFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     // 같은 파일을 지웠다가 다시 고를 수 있게 비운다
     event.target.value = "";
     // 동의 전에는 파일 창을 열지 않지만, 키보드 등으로 열렸어도 받지 않는다 (R6)
-    if (picked.length === 0 || !allConsented || guest || busy) return;
+    if (picked.length === 0 || !allConsented || guest || busy || !isCurrentSession()) return;
     // 큰 사진(iPhone 사진 보관함의 HEIC 등)은 글자 인식에 맞게 줄여 JPEG 로 다시 그린다 (SCRUM-306)
     setPreparing(true);
     try {
-      addPicked(await prepareContractPhotos(picked));
+      const prepared = await prepareContractPhotos(picked);
+      if (isCurrentSession()) addPicked(prepared);
     } finally {
       setPreparing(false);
     }
@@ -238,16 +244,17 @@ export function ContractUpload({
     setScanning(true);
     try {
       const scanned = await scanContractPages(10 - files.length);
-      if (scanned.length > 0) addPicked(scanned);
+      if (scanned.length > 0 && isCurrentSession()) addPicked(scanned);
     } catch {
-      notify.error("스캐너를 열지 못했어요", { description: "`파일 고르기`로 사진을 골라 주세요." });
+      if (isCurrentSession())
+        notify.error("스캐너를 열지 못했어요", { description: "`파일 고르기`로 사진을 골라 주세요." });
     } finally {
       setScanning(false);
     }
   };
 
   const submit = async () => {
-    if (submitting) return;
+    if (submitting || !isCurrentSession()) return;
     if (promptLogin()) return;
     if (!allConsented) return askConsent();
     if (files.length === 0) {
@@ -265,6 +272,7 @@ export function ContractUpload({
       const { id } = await createContract(
         buildContractForm(files, { consentVersion: CONTRACT_CONSENT_VERSION, diagnosisId: linkId }),
       );
+      if (!isCurrentSession()) return;
       onAccepted?.({ files, diagnosisId: linkId, contractId: id });
       haptic("success");
       notify.info("계약서를 분석 중이에요", { description: "분석이 완료되면 푸시/알림으로 알려드려요." });
@@ -272,6 +280,7 @@ export function ContractUpload({
       justAccepted.current = true;
       setAcceptedId(id);
     } catch (error) {
+      if (!isCurrentSession()) return;
       const next = uploadFailure(error, { linked: linkId !== null });
       if (next.kind === "diagnosis_not_found" && linkId) {
         setLoaded({ id: linkId, status: "not_found", detail: null });
@@ -280,7 +289,7 @@ export function ContractUpload({
         if (next.kind === "message") notify.error(next.title, { description: next.description });
       }
     } finally {
-      setSubmitting(false);
+      if (isCurrentSession()) setSubmitting(false);
     }
   };
 

@@ -12,7 +12,8 @@ import {
   type LoginError,
   type LoginProvider,
 } from "@/lib/auth";
-import { saveSession } from "@/lib/session";
+import { unregisterPush } from "@/lib/push";
+import { getSessionToken, saveSession } from "@/lib/session";
 
 export type TokenRequest = components["schemas"]["TokenRequest"];
 export type TokenResponse = components["schemas"]["TokenResponse"];
@@ -47,6 +48,16 @@ export async function completeLogin(
   if (!verifier) return { ok: false, error: "expired" };
   try {
     const response = await exchange({ code, code_verifier: verifier });
+    const previousToken = getSessionToken();
+    // 새 계정은 약관 동의 전까지 기기 등록(A43)을 할 수 없다. 이전 계정의 푸시 소유권을 먼저 해제한다.
+    if (
+      previousToken &&
+      response.token &&
+      previousToken !== response.token &&
+      Date.parse(response.expires_at) > Date.now()
+    ) {
+      await unregisterPush();
+    }
     return saveSession(response) ? { ok: true } : { ok: false, error: "exchange_failed" };
   } catch (error) {
     // 409 account_deleting: 탈퇴 처리 중인 계정 (API 명세서 A01)

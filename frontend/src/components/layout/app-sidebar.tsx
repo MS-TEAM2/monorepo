@@ -3,7 +3,7 @@
 import { CircleHelp, History, LogIn, LogOut, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { useTabNav } from "@/components/layout/use-tab-nav";
 import { useRequireLogin } from "@/components/auth/login-required";
@@ -20,12 +20,13 @@ import { listContracts, peekContracts } from "@/lib/api/contracts";
 import { listDiagnoses, peekDiagnoses } from "@/lib/api/diagnoses";
 import { MAP_HOME_EVENT } from "@/lib/app-mode";
 import { contractRecordHref } from "@/lib/contract-records";
+import { getConsentStatus, subscribeConsent } from "@/lib/consent";
 import { MY_REPORT_PATHS } from "@/lib/my-report-view";
 import { isAppTab, isNavActive, NAV_ITEMS } from "@/lib/navigation";
 import { isFirstLoad } from "@/lib/record-pages";
 import { recentRecords, type RecordEntry } from "@/lib/record-search";
 import { reportHref } from "@/lib/routes";
-import { useSessionStatus } from "@/lib/use-session";
+import { useSessionStatus, useSessionVersion } from "@/lib/use-session";
 import { cn } from "@/lib/utils";
 
 /** 지도 위 다른 떠 있는 버튼과 같은 높이(--ctrl-h)의 동그란 버튼 */
@@ -47,7 +48,7 @@ export function recordHref(entry: RecordEntry): string {
 
 /**
  * 사이드바의 최근 분석기록 (SCRUM-284). 서버 목록(A10·A32)을 진단·계약 3개씩 받아 합친다.
- * 메뉴가 열려 있고 로그인했을 때만 그려지므로, 그때만 부른다.
+ * 메뉴가 열려 있고 현재 계정의 약관 동의가 확인됐을 때만 그려지므로, 그때만 부른다.
  */
 function SidebarRecords({ onOpen }: { onOpen: (entry: RecordEntry) => void }) {
   const diagnoses = useRecordPages(listDiagnoses, SIDEBAR_RECENT, peekDiagnoses);
@@ -130,6 +131,8 @@ export function SidebarRecordList({
 export function AppSidebar() {
   const pathname = usePathname() ?? "/";
   const session = useSessionStatus();
+  const sessionVersion = useSessionVersion();
+  const consent = useSyncExternalStore(subscribeConsent, getConsentStatus, () => "unknown" as const);
   const { prompt, navigate, openLogin } = useRequireLogin();
   const { busy, logout } = useLogout();
   const { hrefFor, markNavigation } = useTabNav();
@@ -284,13 +287,16 @@ export function AppSidebar() {
                   <History className="size-5" aria-hidden="true" />
                 </button>
               </div>
-              {loggedIn ? (
+              {loggedIn && consent === "agreed" ? (
                 <SidebarRecords
+                  key={sessionVersion}
                   onOpen={(entry) => {
                     setOpen(false);
                     navigate(recordHref(entry));
                   }}
                 />
+              ) : loggedIn ? (
+                <SidebarRecordsLoading />
               ) : (
                 <p className="px-3 py-2 text-sm text-ink-500">로그인하면 분석기록이 보여요.</p>
               )}

@@ -907,10 +907,12 @@ export function ContractScreen() {
   const go = useGoScreen();
   const { navigate } = useRequireLogin();
   const s = useStartup();
+  const sessionVersion = useSessionVersion();
   return (
     <PageShell>
       <CoachMarks page="contract" />
       <ContractView
+        key={sessionVersion}
         contractStage={s.contractStage}
         setContractStage={s.setContractStage}
         contractFields={s.contractFields}
