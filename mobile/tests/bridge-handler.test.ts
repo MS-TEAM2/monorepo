@@ -11,6 +11,8 @@ const nativeMocks = vi.hoisted(() => ({
   notificationAsync: vi.fn(),
 }));
 
+const linkingMocks = vi.hoisted(() => ({ openURL: vi.fn() }));
+
 const pushMocks = vi.hoisted(() => ({
   getPermissionsAsync: vi.fn(),
   requestPermissionsAsync: vi.fn(),
@@ -40,7 +42,7 @@ vi.mock("expo-haptics", () => ({
 }));
 vi.mock("react-native", () => ({
   Platform: pushMocks.platform,
-  Linking: { openURL: vi.fn() },
+  Linking: { openURL: linkingMocks.openURL },
   Share: { share: vi.fn(), sharedAction: "shared" },
 }));
 
@@ -62,10 +64,12 @@ const authMessage = (url = "https://api.example.com/api/v1/auth/google/start") =
 describe("로그인 브리지 처리", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("EXPO_PUBLIC_API_BASE_URL", "https://api.example.com");
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
   it("시스템 브라우저의 취소를 웹에 전달한다", async () => {
@@ -116,6 +120,37 @@ describe("로그인 브리지 처리", () => {
     });
     expect(browserMocks.openAuthSessionAsync).not.toHaveBeenCalled();
   });
+
+  it("다른 API 호스트의 로그인 시작 주소를 열지 않는다", async () => {
+    await expect(
+      handleBridgeMessage(authMessage("https://api.example.com.evil.example/api/v1/auth/google/start")),
+    ).resolves.toMatchObject({ id: "auth-1", ok: false });
+    expect(browserMocks.openAuthSessionAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("외부 주소 브리지 처리", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(["https://example.com/path", "tel:+821012345678", "mailto:team@example.com", "sms:+821012345678"])(
+    "허용한 외부 주소만 OS로 연다: %s",
+    async (url) => {
+      await expect(
+        handleBridgeMessage({ id: "external-1", type: "openExternal", payload: { url } }),
+      ).resolves.toMatchObject({ id: "external-1", ok: true });
+      expect(linkingMocks.openURL).toHaveBeenCalledWith(url);
+    },
+  );
+
+  it.each(["http://example.com", "javascript:alert(1)", "data:text/html,hello", "axservice://auth/callback"])(
+    "금지한 주소는 OS에 전달하지 않는다: %s",
+    async (url) => {
+      await expect(
+        handleBridgeMessage({ id: "external-2", type: "openExternal", payload: { url } }),
+      ).resolves.toMatchObject({ id: "external-2", ok: false });
+      expect(linkingMocks.openURL).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("문서 스캔·진동 브리지 처리 (bridgeVersion 3)", () => {

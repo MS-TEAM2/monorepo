@@ -23,7 +23,7 @@ import {
 } from "../lib/page-ready";
 import { routeToUrl, subscribePushRoute, takePushRoute } from "../lib/push-route";
 import { safeAreaScript } from "../lib/safe-area";
-import { shouldOpenInWebView } from "../lib/url-policy";
+import { decideNavigation } from "../lib/url-policy";
 import { ErrorScreen } from "./ErrorScreen";
 
 const injectedAppInfo = toInjectedAppInfo({
@@ -113,10 +113,11 @@ export function WebShell({
     canGoBack.current = state.canGoBack;
   };
 
-  // 우리 웹이 아닌 주소는 웹뷰 밖(기본 브라우저·전화·메일 앱)으로 연다
+  // 외부 주소는 허용한 스킴만 OS로 열고, 나머지는 웹뷰와 OS 모두에서 차단한다.
   const onShouldStartLoadWithRequest = (request: ShouldStartLoadRequest) => {
-    if (shouldOpenInWebView(request.url, url)) return true;
-    Linking.openURL(request.url).catch(() => {});
+    const decision = decideNavigation(request.url, url);
+    if (decision.kind === "webview") return true;
+    if (decision.kind === "external") Linking.openURL(decision.url).catch(() => {});
     return false;
   };
 
@@ -173,6 +174,10 @@ export function WebShell({
         onReady?.();
       }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+      onOpenWindow={({ nativeEvent }) => {
+        const decision = decideNavigation(nativeEvent.targetUrl, url);
+        if (decision.kind === "external") Linking.openURL(decision.url).catch(() => {});
+      }}
       onError={() => setFailed(true)}
       // OS 가 메모리를 확보하려고 웹뷰 프로세스를 끝내면 흰 화면만 남는다. 새로 만들어 다시 불러온다 (iOS / 안드로이드)
       onContentProcessDidTerminate={reloadDeadWebView}
@@ -194,7 +199,8 @@ export function WebShell({
       // 로그인 쿠키를 앱 재시작 후에도 유지
       sharedCookiesEnabled
       thirdPartyCookiesEnabled={false}
-      originWhitelist={["https://*", "http://*"]}
+      // 허용 목록 밖 URL을 WebView가 OS로 직접 넘기지 않게 모두 콜백에서 판정한다.
+      originWhitelist={["*"]}
     />
   );
 }

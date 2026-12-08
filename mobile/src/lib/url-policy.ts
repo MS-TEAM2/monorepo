@@ -3,17 +3,49 @@
  * React Native 에 의존하지 않는 순수 함수만 둔다 (vitest 로 테스트).
  */
 
-/** 웹뷰가 처리하는 내부 동작용 주소 */
-const WEBVIEW_INTERNAL = /^(about:blank|about:srcdoc|data:|blob:|javascript:)/;
+export type NavigationDecision = { kind: "webview" } | { kind: "external"; url: string } | { kind: "blocked" };
 
-/** 우리 웹과 같은 출처(origin)면 웹뷰 안에서 연다. 그 밖의 http(s)·tel:·mailto: 등은 밖에서 연다. */
-export function shouldOpenInWebView(url: string, webUrl: string): boolean {
-  if (WEBVIEW_INTERNAL.test(url)) return true;
-  try {
-    return new URL(url).origin === new URL(webUrl).origin;
-  } catch {
-    return false;
+function parsedUrl(raw: string): URL | null {
+  if (!raw || raw !== raw.trim()) return null;
+  for (let index = 0; index < raw.length; index += 1) {
+    const code = raw.charCodeAt(index);
+    if (code < 32 || code === 127) return null;
   }
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** OS로 넘길 수 있는 주소만 정규화해 반환한다. 내부·임의 앱 스킴은 거부한다. */
+export function allowedExternalUrl(raw: string): string | null {
+  const url = parsedUrl(raw);
+  if (!url || url.username || url.password) return null;
+  if (url.protocol === "https:") return url.hostname ? url.href : null;
+  if (["tel:", "mailto:", "sms:"].includes(url.protocol)) {
+    return !url.host && url.pathname ? url.href : null;
+  }
+  return null;
+}
+
+/** 같은 출처만 웹뷰에 남기고, 허용된 외부 주소만 OS로 연다. */
+export function decideNavigation(raw: string, webUrl: string): NavigationDecision {
+  const url = parsedUrl(raw);
+  const web = parsedUrl(webUrl);
+  if (!url || !web || !["https:", "http:"].includes(web.protocol) || web.username || web.password) {
+    return { kind: "blocked" };
+  }
+  if (url.protocol === "about:" && ["blank", "srcdoc"].includes(url.pathname) && !url.search) {
+    return { kind: "webview" };
+  }
+  // 계약서 PDF 미리보기 iframe은 우리 웹이 만든 blob 주소를 쓴다.
+  if (url.protocol === "blob:" && url.origin === web.origin) return { kind: "webview" };
+  if (["https:", "http:"].includes(url.protocol) && url.origin === web.origin && !url.username && !url.password) {
+    return { kind: "webview" };
+  }
+  const external = allowedExternalUrl(raw);
+  return external ? { kind: "external", url: external } : { kind: "blocked" };
 }
 
 /**

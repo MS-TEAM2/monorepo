@@ -16,4 +16,9 @@ const DEV_WEB_PORT = 3000;
 export const webUrl =
   process.env.EXPO_PUBLIC_WEB_URL || devWebUrl(Constants.expoConfig?.hostUri, DEV_WEB_PORT) || "http://localhost:3000";
 
+/** EAS preview·production에서 웹의 NEXT_PUBLIC_API_BASE_URL과 같은 공개 API 주소. 없으면 앱 로그인은 거부한다. */
+export function configuredApiBaseUrl(): string | undefined {
+  return process.env.EXPO_PUBLIC_API_BASE_URL || undefined;
+}
+
 export const appVersion = Constants.expoConfig?.version ?? "0.0.0";
