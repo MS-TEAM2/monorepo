@@ -27,6 +27,8 @@ import {
   loadNaverMaps,
   onNaverAuthFailure,
   ZOOM_FOR_RADIUS,
+  flyZoom,
+  type FlyFit,
   type NaverMapsNS,
   type NCircle,
   type NLatLng,
@@ -109,7 +111,7 @@ type Props = {
   myLocation?: MyLocation | null;
 };
 
-export type FlyTo = { key: number; lat: number; lng: number };
+export type FlyTo = { key: number; lat: number; lng: number; fit?: FlyFit };
 export type MapArea = "radius" | "dong";
 /** 내 위치. 위경도는 기기가 준 실제 값이고, point 는 예시 지도(그림 지도) 좌표다. 모르면 null */
 export type MyLocation = { key: number; lat: number; lng: number; point: Point | null };
@@ -122,8 +124,6 @@ const HOVER_Z_INDEX = 1000;
 
 /** GPS 버튼으로 옮길 때 움직이는 시간(ms) */
 const FLY_DURATION_MS = 900;
-/** GPS 버튼으로 옮길 때 이 배율보다 더 확대하지 않는다 (상호명이 보이는 단계) */
-const FLY_MAX_ZOOM = 18;
 
 /** 마커 한 개가 그릴 모양 */
 type MarkerLook = {
@@ -692,7 +692,7 @@ export function NaverMapLayer({
 
   // 동네를 바꾸면 핀 위치로 지도를 옮기고 반경이 들어오게 확대한다.
   // 반경만 바꿀 때는 사용자가 보던 배율과 위치를 그대로 두고 원 크기만 바꾼다(아래 효과)
-  // GPS 버튼으로 옮기는 중(같은 그리기에서 flyTo 가 바뀜)이면 아래 효과가 부드럽게 옮기므로 여기서는 건너뛴다
+  // 부드럽게 옮기는 중(같은 그리기에서 flyTo 가 바뀜)이면 아래 효과가 부드럽게 옮기므로 여기서는 건너뛴다
   const flownKey = useRef(flyTo?.key ?? null);
   useEffect(() => {
     const fly = latest.current.flyTo;
@@ -706,7 +706,7 @@ export function NaverMapLayer({
     });
   }, [origin, guard]);
 
-  // GPS 버튼(웹·앱): 보던 배율에서 한 단계 이상 확대하며 현재 위치로 날아가듯 옮긴다 (반경이 들어오는 배율보다 멀지 않게)
+  // GPS 버튼·추천 상권·검색: 고른 위치로 날아가듯 옮긴다. 배율은 flyZoom 이 정한다
   // 동작 줄이기 설정이면 날지 않고 바로 옮긴다
   useEffect(() => {
     if (!flyTo || flyTo.key === flownKey.current) return;
@@ -714,7 +714,7 @@ export function NaverMapLayer({
     guard(() => {
       const ctx = naver.current;
       if (!ctx) return;
-      const zoom = Math.min(FLY_MAX_ZOOM, Math.max(ctx.map.getZoom() + 1, ZOOM_FOR_RADIUS[latest.current.radiusM]));
+      const zoom = flyZoom(ctx.map.getZoom(), latest.current.radiusM, flyTo.fit);
       const target = new ctx.maps.LatLng(flyTo.lat, flyTo.lng);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         ctx.map.setCenter(target);

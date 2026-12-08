@@ -9,6 +9,17 @@ import type { RadiusM } from "@/lib/mock/startup/types";
 /** 반경 원이 화면에 들어오는 확대 단계 */
 export const ZOOM_FOR_RADIUS: Record<RadiusM, number> = { 150: 17, 300: 16, 500: 15, 1000: 14 };
 
+const FLY_MAX_ZOOM = 18;
+
+/** 날아간 뒤의 배율 기준. 없으면(GPS) 한 단계 이상 확대, radius 는 반경이 들어오는 배율, keep 은 보던 배율 그대로 */
+export type FlyFit = "radius" | "keep";
+
+export function flyZoom(current: number, radiusM: RadiusM, fit?: FlyFit): number {
+  if (fit === "keep") return current;
+  if (fit === "radius") return ZOOM_FOR_RADIUS[radiusM];
+  return Math.min(FLY_MAX_ZOOM, Math.max(current + 1, ZOOM_FOR_RADIUS[radiusM]));
+}
+
 export type NLatLng = { lat(): number; lng(): number };
 export type NPoint = { x: number; y: number };
 

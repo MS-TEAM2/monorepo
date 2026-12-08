@@ -20,7 +20,7 @@ import { DiagnosisDeleteButton } from "@/components/screens/diagnosis-delete";
 import { DiagnosisReportView } from "@/components/screens/diagnosis-report-view";
 import { EntryModal, type StepId } from "@/components/screens/entry-modal";
 import { ExploreMapView } from "@/components/screens/explore-map-view";
-import type { MyLocation } from "@/components/screens/naver-map-layer";
+import type { FlyTo, MyLocation } from "@/components/screens/naver-map-layer";
 import { GuideView } from "@/components/screens/guide-view";
 import { DiagnosisGuestIntro } from "@/components/screens/diagnosis-guest-intro";
 import { PageShell } from "@/components/screens/page-shell";
@@ -64,6 +64,7 @@ import {
   toPinCoords,
 } from "@/lib/map-region";
 import { calcLoss } from "@/lib/mock/startup/calc";
+import { mapPointToLatLng } from "@/lib/mock/startup/geo";
 import type { FormState, Neighborhood, Point } from "@/lib/mock/startup/types";
 import {
   accountSyncEnabled,
@@ -139,8 +140,8 @@ export function ExploreScreen() {
   const [panelKey, setPanelKey] = useState(0);
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
-  // 앱 GPS 버튼으로 찾은 위치. 바뀌면 지도가 확대하며 그곳으로 옮겨 간다
-  const [flyTo, setFlyTo] = useState<{ key: number; lat: number; lng: number } | null>(null);
+  // GPS 버튼·추천 상권·검색으로 고른 위치. 바뀌면 지도가 그곳으로 부드럽게 옮겨 간다
+  const [flyTo, setFlyTo] = useState<FlyTo | null>(null);
   // GPS 버튼으로 찾은 내 위치. 지도에 깜빡이는 파란 점으로 보여 준다(누를 때마다 key 가 바뀌어 다시 깜빡인다)
   const [myLocation, setMyLocation] = useState<MyLocation | null>(null);
   // `지도에서 선택`으로 조건을 비운 뒤에도 보던 동의 지도를 그대로 둔다
@@ -201,7 +202,12 @@ export function ExploreScreen() {
       label,
       coords,
       onPlaced,
-    }: { address?: string; label?: string; coords?: { lat: number; lng: number }; onPlaced?: () => void } = {},
+    }: {
+      address?: string;
+      label?: string;
+      coords?: { lat: number; lng: number };
+      onPlaced?: (neighborhood: Neighborhood) => void;
+    } = {},
   ) {
     const request = ++regionRequest.current;
     setLocateError(null);
@@ -213,8 +219,17 @@ export function ExploreScreen() {
       }
       changeRef.current({ neighborhood: result.neighborhood, pin }, "neighborhood");
       // 핀을 옮기는 그리기와 같은 때에 알려야 지도가 순간 이동하지 않고 움직여 옮겨 간다
-      onPlaced?.();
+      onPlaced?.(result.neighborhood);
     });
+  }
+
+  /**
+   * 추천 상권·검색으로 고른 핀으로 지도를 부드럽게 옮긴다. 같은 곳을 다시 골라도 옮긴다.
+   * 행정동 기준이면 배율은 두고, 동이 바뀐 때는 지도 쪽이 새 경계에 맞춘다
+   */
+  function flyToPin(neighborhood: Neighborhood, pin: Point, basis: AreaBasis) {
+    const { lat, lng } = mapPointToLatLng(pin, neighborhood);
+    setFlyTo((prev) => ({ key: (prev?.key ?? 0) + 1, lat, lng, fit: basis === "dong" ? "keep" : "radius" }));
   }
 
   /** 지금 지도에 보이는 동에서 누른 위치를 관심 상권으로 삼는다 */
@@ -395,7 +410,10 @@ export function ExploreScreen() {
       <EntryModal
         key={panelKey}
         draft={draft}
-        onChange={change}
+        onChange={(patch, step) => {
+          change(patch, step);
+          if (patch.neighborhood && patch.pin) flyToPin(patch.neighborhood, patch.pin, patch.areaBasis ?? areaBasis);
+        }}
         onAnalyze={() => {
           if (!commit(draft)) return;
           setAnalyzed(true);
@@ -411,6 +429,7 @@ export function ExploreScreen() {
             address: location.address,
             label: location.label,
             coords: location.coords,
+            onPlaced: (neighborhood) => flyToPin(neighborhood, location.pin, areaBasis),
           })
         }
         collapseKey={collapseKey}
