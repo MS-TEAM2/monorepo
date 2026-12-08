@@ -841,7 +841,6 @@ def test_upload_parser_stops_reading_when_file_exceeds_limit(monkeypatch):
     monkeypatch.setattr(contract_router, "MAX_FILE_BYTES", 1024)
     monkeypatch.setattr(contract_router, "MAX_TOTAL_FILE_BYTES", 2048)
 
-    boundary = b"boundary"
     prefix = (
         b'--boundary\r\nContent-Disposition: form-data; name="files"; filename="x.pdf"\r\n'
         b"Content-Type: application/pdf\r\n\r\n"
