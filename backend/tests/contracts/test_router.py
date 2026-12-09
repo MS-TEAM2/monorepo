@@ -1,5 +1,6 @@
 """계약서 API 명세(A15–A19·A32·A33·A41)와 라우트의 입력·인증. A19는 빈 라우트다."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -787,6 +788,18 @@ def test_files_sent_as_text_are_rejected(client, signed_in, uploads):
     assert uploads == []
 
 
+def test_malformed_multipart_keeps_the_existing_400_error(client, signed_in, uploads):
+    response = client.post(
+        UPLOAD,
+        content=b"",
+        headers={**AUTH, "Content-Type": "multipart/form-data"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "bad_request"
+    assert uploads == []
+
+
 def test_more_than_ten_files_is_too_many_pages(client, signed_in, uploads):
     files = [("files", (f"{n}.png", b"\x89PNG", "image/png")) for n in range(11)]
 
@@ -797,13 +810,89 @@ def test_more_than_ten_files_is_too_many_pages(client, signed_in, uploads):
     assert uploads == []
 
 
-def test_large_file_is_read_only_past_the_limit(client, signed_in, uploads):
-    big = b"%PDF-" + b"0" * (10 * 1024 * 1024 + 100)
+def test_content_length_over_limit_is_rejected_before_parsing(monkeypatch):
+    import app.contracts.router as contract_router
 
-    upload(client, [("files", ("big.pdf", big, "application/pdf"))])
+    monkeypatch.setattr(contract_router, "MAX_TOTAL_FILE_BYTES", 64)
+    from starlette.datastructures import Headers
 
-    # 상한 + 1바이트만 넘겨 service가 413을 줄 수 있게 한다.
-    assert len(uploads[0]["files"][0]) == 10 * 1024 * 1024 + 1
+    class RequestStub:
+        headers = Headers({"content-length": str(64 + 64 * 1024 + 1)})
+
+        def stream(self):
+            raise AssertionError("content-length must reject before reading the body")
+
+    async def parse_form():
+        async with contract_router._limited_form(RequestStub()):
+            pass
+
+    with pytest.raises(AppError) as raised:
+        asyncio.run(parse_form())
+
+    assert (raised.value.status, raised.value.code) == (413, "file_too_large")
+    assert raised.value.detail == "파일당 10MB, 합계 20MB까지 올릴 수 있습니다"
+
+
+def test_upload_parser_stops_reading_when_file_exceeds_limit(monkeypatch):
+    from starlette.datastructures import Headers
+
+    import app.contracts.router as contract_router
+
+    monkeypatch.setattr(contract_router, "MAX_FILE_BYTES", 1024)
+    monkeypatch.setattr(contract_router, "MAX_TOTAL_FILE_BYTES", 2048)
+
+    prefix = (
+        b'--boundary\r\nContent-Disposition: form-data; name="files"; filename="x.pdf"\r\n'
+        b"Content-Type: application/pdf\r\n\r\n"
+    )
+    payload = prefix + b"%PDF-" + b"0" * 3000 + b"\r\n--boundary--\r\n"
+    chunks = [payload[index : index + 256] for index in range(0, len(payload), 256)]
+    consumed = 0
+
+    async def stream():
+        nonlocal consumed
+        for chunk in chunks:
+            consumed += 1
+            yield chunk
+
+    class RequestStub:
+        headers = Headers({"content-type": "multipart/form-data; boundary=boundary"})
+
+        def stream(self):
+            return stream()
+
+    async def parse_form():
+        async with contract_router._limited_form(RequestStub()):
+            pass
+
+    with pytest.raises(AppError) as raised:
+        asyncio.run(parse_form())
+
+    assert (raised.value.status, raised.value.code) == (413, "file_too_large")
+    assert raised.value.detail == "파일당 10MB, 합계 20MB까지 올릴 수 있습니다"
+    assert consumed < len(chunks)
+
+
+def test_upload_size_limit_uses_the_a15_error_response(client, signed_in, uploads, monkeypatch):
+    import app.contracts.router as contract_router
+
+    monkeypatch.setattr(contract_router, "MAX_FILE_BYTES", 2048)
+    monkeypatch.setattr(contract_router, "MAX_TOTAL_FILE_BYTES", 2048)
+
+    response = upload(
+        client,
+        [
+            ("files", ("first.pdf", PDF_BYTES + b"x" * 1100, "application/pdf")),
+            ("files", ("second.pdf", PDF_BYTES + b"x" * 1100, "application/pdf")),
+        ],
+    )
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "detail": "파일당 10MB, 합계 20MB까지 올릴 수 있습니다",
+        "code": "file_too_large",
+    }
+    assert uploads == []
 
 
 def test_upload_errors_do_not_echo_file_name_or_content(client, signed_in, uploads, caplog):

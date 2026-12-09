@@ -120,10 +120,11 @@ def test_state_is_claimed_once_and_secrets_are_cleared(database_url):
         second = await claim(factory)
         [row] = await rows(factory, LoginAttempt)
 
-        assert (first.client, first.terms_version) == ("app", "v1")
+        assert first.client == "app"
         assert (first.nonce, first.provider_verifier) == ("nonce", "verifier")
         assert second is None
         assert row.callback_at is not None
+        assert row.terms_version == "v1"
         assert row.nonce is None and row.provider_verifier is None
 
     run(database_url, scenario)
@@ -158,7 +159,7 @@ def test_other_provider_or_expired_state_is_not_claimed(database_url, provider, 
     run(database_url, scenario)
 
 
-def test_login_creates_one_user_and_records_terms_only_when_changed(database_url):
+def test_login_creates_one_user_without_recording_legacy_terms(database_url):
     async def scenario(factory):
         first = datetime(2026, 11, 27, tzinfo=UTC)
         second, third = first + timedelta(days=1), first + timedelta(days=2)
@@ -171,8 +172,10 @@ def test_login_creates_one_user_and_records_terms_only_when_changed(database_url
         [new_terms] = await rows(factory, User)
 
         assert same_terms.id == created.id == new_terms.id
-        assert (same_terms.terms_agreed_at, same_terms.last_login_at) == (first, second)
-        assert (new_terms.terms_version, new_terms.terms_agreed_at) == ("v2", third)
+        assert (created.terms_version, created.terms_agreed_at) == (None, None)
+        assert (same_terms.terms_version, same_terms.terms_agreed_at) == (None, None)
+        assert (new_terms.terms_version, new_terms.terms_agreed_at) == (None, None)
+        assert same_terms.last_login_at == second
         assert (new_terms.created_at, new_terms.last_login_at) == (first, third)
         attempts = await rows(factory, LoginAttempt)
         assert {a.user_id for a in attempts} == {created.id}
@@ -195,21 +198,27 @@ def test_login_without_terms_creates_unagreed_user(database_url):
     run(database_url, scenario)
 
 
-def test_login_without_terms_keeps_existing_agreement(database_url):
+@pytest.mark.parametrize("login_terms", [None, "v2"])
+def test_login_keeps_existing_agreement(database_url, monkeypatch, login_terms):
+    monkeypatch.setattr(settings, "terms_versions", ["v1"])
+
     async def scenario(factory):
         first = datetime(2026, 11, 27, tzinfo=UTC)
         later = first + timedelta(days=1)
-        assert await login(factory, "1" * 64, "d" * 64, now=first)
-        assert await login(factory, "2" * 64, "e" * 64, terms_version=None, now=later)
+        assert await login(factory, "1" * 64, "d" * 64, terms_version=None, now=first)
+        [created] = await rows(factory, User)
+        assert (await agree(factory, created.id, "v1")).terms_agreed
+        [agreed] = await rows(factory, User)
+        assert await login(factory, "2" * 64, "e" * 64, terms_version=login_terms, now=later)
 
         [user] = await rows(factory, User)
-        assert (user.terms_version, user.terms_agreed_at) == ("v1", first)
+        assert (user.terms_version, user.terms_agreed_at) == ("v1", agreed.terms_agreed_at)
         assert user.last_login_at == later
 
     run(database_url, scenario)
 
 
-def test_released_app_login_records_agreement_of_unagreed_user(database_url):
+def test_released_app_login_keeps_user_unagreed(database_url):
     async def scenario(factory):
         first = datetime(2026, 11, 27, tzinfo=UTC)
         later = first + timedelta(days=1)
@@ -217,7 +226,7 @@ def test_released_app_login_records_agreement_of_unagreed_user(database_url):
         assert await login(factory, "2" * 64, "e" * 64, now=later)
 
         [user] = await rows(factory, User)
-        assert (user.terms_version, user.terms_agreed_at) == ("v1", later)
+        assert (user.terms_version, user.terms_agreed_at) == (None, None)
 
     run(database_url, scenario)
 
@@ -286,7 +295,7 @@ def test_deleting_account_is_not_changed(database_url):
         assert not await login(factory, "2" * 64, "e" * 64, terms_version="v2", now=later)
 
         [user] = await rows(factory, User)
-        assert (user.terms_version, user.last_login_at) == ("v1", first)
+        assert (user.terms_version, user.last_login_at) == (None, first)
         attempts = await rows(factory, LoginAttempt)
         rejected = next(a for a in attempts if a.state_hash == "2" * 64)
         assert (rejected.user_id, rejected.exchange_code_hash) == (None, None)

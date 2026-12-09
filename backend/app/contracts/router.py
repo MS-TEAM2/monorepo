@@ -1,3 +1,4 @@
+from contextlib import aclosing, asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
@@ -5,6 +6,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.contracts import service
 from app.contracts.calculations import MAX_FILE_BYTES
@@ -22,7 +24,7 @@ from app.contracts.schemas import (
     ContractUploadForm,
 )
 from app.deps import ConsentedUser, DbSession, TempStore
-from app.errors import error_responses
+from app.errors import AppError, error_responses
 from app.responses import deleted_response
 from app.schemas import DELETING_RESPONSE, BulkDeleteRequest, BulkDeleteResponse
 
@@ -30,6 +32,78 @@ router = APIRouter(prefix="/contracts", tags=["contracts"])
 
 MAX_FORM_FILES = 100
 MAX_FORM_FIELDS = 10
+MAX_TOTAL_FILE_BYTES = 2 * MAX_FILE_BYTES
+MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+
+class _UploadTooLarge(MultiPartException):
+    pass
+
+
+class _LimitedMultiPartParser(MultiPartParser):
+    """파일 데이터가 제한을 넘는 순간 multipart 스트림 처리를 중단한다."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._total_file_bytes = 0
+
+    def on_part_begin(self) -> None:
+        super().on_part_begin()
+        self._current_file_size = 0
+
+    def on_part_data(self, data: bytes, start: int, end: int) -> None:
+        if self._current_part.file is not None:
+            size = end - start
+            self._current_file_size += size
+            self._total_file_bytes += size
+            if (
+                self._current_file_size > MAX_FILE_BYTES
+                or self._total_file_bytes > MAX_TOTAL_FILE_BYTES
+            ):
+                # MultiPartParser가 이 예외를 받으면 이미 만든 임시 파일을 닫는다.
+                raise _UploadTooLarge("uploaded file exceeds size limit")
+        super().on_part_data(data, start, end)
+
+
+@asynccontextmanager
+async def _limited_form(request: Request):
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_TOTAL_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES:
+                raise _file_too_large()
+        except ValueError:
+            pass
+
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        async with request.form(max_files=MAX_FORM_FILES, max_fields=MAX_FORM_FIELDS) as form:
+            yield form
+        return
+
+    stream = request.stream()
+    try:
+        async with aclosing(stream):
+            parser = _LimitedMultiPartParser(
+                request.headers,
+                stream,
+                max_files=MAX_FORM_FILES,
+                max_fields=MAX_FORM_FIELDS,
+            )
+            form = await parser.parse()
+    except _UploadTooLarge:
+        raise _file_too_large() from None
+    except MultiPartException as error:
+        raise AppError(400, "bad_request", error.message) from None
+    try:
+        yield form
+    finally:
+        await form.close()
+
+
+def _file_too_large() -> AppError:
+    status, detail = service.FILE_ERRORS["file_too_large"]
+    return AppError(status, "file_too_large", detail)
+
 
 # FastAPI의 File·Form으로 선언하면 명세가 별도 Body 모델로 바뀌므로, 본문은 라우트에서 직접 읽고
 # 명세에는 아래 형식을 그대로 적는다.
@@ -91,7 +165,7 @@ async def create_contract(
     analyzer: ContractAnalyzerDep,
 ) -> ContractAcceptedResponse:
     # 파일 수가 많으면 쪽수 검사에서 막히지만, 그 전에 본문을 끝없이 받지 않도록 상한을 둔다.
-    async with request.form(max_files=MAX_FORM_FILES, max_fields=MAX_FORM_FIELDS) as form:
+    async with _limited_form(request) as form:
         uploads = form.getlist("files")
         try:
             fields = ContractUploadForm.model_validate(
@@ -108,8 +182,7 @@ async def create_contract(
                 [{"type": "missing", "loc": ("body", "files"), "msg": "파일을 올려 주세요"}]
             )
         service.check_file_count(len(uploads))
-        # 상한보다 1바이트만 더 읽어 큰 파일을 끝까지 메모리에 올리지 않는다.
-        files = [await item.read(MAX_FILE_BYTES + 1) for item in uploads]
+        files = [await item.read() for item in uploads]
     return await service.create_contract(
         db,
         store,

@@ -81,7 +81,7 @@ export interface paths {
         };
         /**
          * 소셜 로그인 시작 (A26)
-         * @description 브라우저가 직접 여는 주소다. 성공하면 공급자 로그인 화면으로 이동한다. `client`가 올바르면 입력 오류도 JSON 대신 돌아갈 주소의 `error=terms_outdated` 또는 `error=invalid_request`로 302 이동한다. `client`가 잘못되면 422, 지원하지 않는 공급자는 404다. 약관 동의는 시작할 때가 아니라 로그인 직후 A34에서 받는다.
+         * @description 브라우저가 직접 여는 주소다. 성공하면 공급자 로그인 화면으로 이동한다. `client`가 올바르면 입력 오류도 JSON 대신 돌아갈 주소의 `error=invalid_request`로 302 이동한다. `client`가 잘못되면 422, 지원하지 않는 공급자는 404다. 약관 동의는 시작할 때가 아니라 로그인 직후 A34에서 받는다.
          */
         get: operations["start_login_api_v1_auth__provider__start_get"];
         put?: never;
@@ -101,7 +101,7 @@ export interface paths {
         };
         /**
          * 소셜 로그인 콜백 (A27)
-         * @description 공급자가 부른다. 성공하면 1회용 `code`를, 실패하면 `error`(`cancelled`, `provider_error`, `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다. 신규 가입자는 약관에 동의하지 않은 상태로 만들고 동의는 A34에서 받는다. A26에 `terms_version`이 있었으면 그 버전으로 동의한 것으로 보고 가입·갱신한다.
+         * @description 공급자가 부른다. 성공하면 1회용 `code`를, 실패하면 `error`(`cancelled`, `provider_error`, `expired`, `account_deleting`)를 쿼리에 붙여 돌아갈 주소로 302 이동한다. 신규 가입자는 약관에 동의하지 않은 상태로 만들고 동의는 A34에서 받는다. A26에 `terms_version`이 있어도 동의로 기록하지 않으며 기존 동의 기록은 유지한다.
          */
         get: operations["finish_login_api_v1_auth__provider__callback_get"];
         put?: never;
@@ -2715,7 +2715,10 @@ export interface operations {
                 client: "web" | "app";
                 /** @description 필수. S256, base64url 43자 */
                 code_challenge?: string | null;
-                /** @description 선택. 이미 배포된 앱용이며 보내면 그 버전으로 동의한 것으로 본다. 새 웹은 보내지 않는다 */
+                /**
+                 * @deprecated
+                 * @description 선택. 구 앱 요청 호환용이며 로그인·약관 동의 기록에는 사용하지 않는다
+                 */
                 terms_version?: string | null;
             };
             header?: never;

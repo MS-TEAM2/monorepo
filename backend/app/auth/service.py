@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 import httpx2
 import jwt
-from sqlalchemy import case, delete, or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,7 +56,6 @@ class Claim:
 
     attempt_id: uuid.UUID
     client: str
-    terms_version: str | None
     nonce: str | None
     provider_verifier: str | None
 
@@ -140,7 +139,6 @@ async def claim_state(db: AsyncSession, state_hash: str, provider: str, now: dat
             .returning(
                 LoginAttempt.id,
                 LoginAttempt.client,
-                LoginAttempt.terms_version,
                 LoginAttempt.nonce,
                 LoginAttempt.provider_verifier,
             )
@@ -156,7 +154,7 @@ async def claim_state(db: AsyncSession, state_hash: str, provider: str, now: dat
     )
     # 공급자 응답을 기다리는 동안 트랜잭션과 DB 연결을 잡지 않는다.
     await db.commit()
-    return Claim(row.id, row.client, row.terms_version, row.nonce, row.provider_verifier)
+    return Claim(row.id, row.client, row.nonce, row.provider_verifier)
 
 
 async def find_client(db: AsyncSession, state_hash: str) -> str | None:
@@ -169,32 +167,21 @@ async def complete_login(
 ) -> bool:
     """사용자를 찾거나 만들고 1회용 코드를 저장한다. 탈퇴 처리 중이면 False.
 
-    A26에 약관 버전이 없었으면 신규 가입자는 미동의로 만들고, 기존 동의 기록은 건드리지 않는다.
+    신규 가입자는 미동의로 만들고, 기존 동의 기록은 건드리지 않는다.
     """
-    agreed = claim.terms_version is not None
     new_user = insert(User).values(
         id=uuid.uuid4(),
         provider=provider,
         provider_subject=subject,
-        terms_version=claim.terms_version,
-        terms_agreed_at=now if agreed else None,
+        terms_version=None,
+        terms_agreed_at=None,
         created_at=now,
         last_login_at=now,
     )
-    changes = {"last_login_at": now}
-    if agreed:
-        changes |= {
-            "terms_version": new_user.excluded.terms_version,
-            # 동의 시각은 약관 버전이 바뀔 때만 새로 기록한다.
-            "terms_agreed_at": case(
-                (User.terms_version == new_user.excluded.terms_version, User.terms_agreed_at),
-                else_=new_user.excluded.terms_agreed_at,
-            ),
-        }
     user_id = await db.scalar(
         new_user.on_conflict_do_update(
             index_elements=[User.provider, User.provider_subject],
-            set_=changes,
+            set_={"last_login_at": now},
             where=User.deletion_requested_at.is_(None),
         ).returning(User.id)
     )
@@ -293,17 +280,11 @@ async def start_login(
     provider_name: str,
     client: str,
     code_challenge: str | None,
-    terms_version: str | None,
 ) -> str:
-    """이동할 주소를 돌려준다. 입력 오류는 돌아갈 주소에 `error`를 붙인다.
-
-    `terms_version`은 이미 배포된 앱만 보낸다. 보냈다면 허용하는 버전이어야 한다.
-    """
+    """이동할 주소를 돌려준다. 입력 오류는 돌아갈 주소에 `error`를 붙인다."""
     provider = _provider(provider_name)
-    if not code_challenge or not CODE_CHALLENGE.fullmatch(code_challenge) or terms_version == "":
+    if not code_challenge or not CODE_CHALLENGE.fullmatch(code_challenge):
         return _return_url(client, error="invalid_request")
-    if terms_version is not None and terms_version not in settings.terms_versions:
-        return _return_url(client, error="terms_outdated")
     credentials = _credentials(provider_name)
 
     state = secrets.token_urlsafe(32)
@@ -320,7 +301,7 @@ async def start_login(
                 code_challenge=code_challenge,
                 provider_verifier=verifier,
                 nonce=nonce,
-                terms_version=terms_version,
+                terms_version=None,
                 created_at=now,
                 expires_at=now + STATE_TTL,
             ),
