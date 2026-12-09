@@ -608,7 +608,7 @@ az containerapp hostname bind -n ${PREFIX}-api -g $RG --hostname api.jeonji-offi
 
 2. 확인: `https://api.jeonji-official.store`가 인증서 경고 없이 응답하고, `Origin: https://www.jeonji-official.store`의 사전 요청(OPTIONS)에 `access-control-allow-origin`이 돌아온다.
 3. 레포 Variables `API_BASE_URL`을 `https://api.jeonji-official.store`로 바꾸고 `deploy.yml`을 실행(main 머지 또는 `workflow_dispatch`)해 웹을 다시 배포한다.
-4. 앱: `eas env:create --name EXPO_PUBLIC_WEB_URL --value https://www.jeonji-official.store --environment preview` (production도 같은 방식). 이미 있으면 `eas env:set`이 실패하므로 `eas env:update <환경> --variable-name EXPO_PUBLIC_WEB_URL --variable-environment <환경> --value <주소>`를 환경별로 한 번씩 실행한다. 앱은 심사 때문에 늦게 배포되므로 옛 SWA 주소도 당분간 살려 둔다.
+4. 앱: EAS `preview`·`production` 환경에 `EXPO_PUBLIC_WEB_URL`을 웹 주소로, `EXPO_PUBLIC_API_BASE_URL`을 웹 빌드의 `API_BASE_URL`과 같은 HTTPS API 주소로 등록한다. 예: `eas env:set --name EXPO_PUBLIC_API_BASE_URL --value https://api.jeonji-official.store --environment preview --visibility plaintext` (production도 같은 방식). 앱은 API 출처 설정이 없으면 시스템 인증 브라우저를 열지 않는다. 앱은 심사 때문에 늦게 배포되므로 옛 SWA 주소도 당분간 살려 둔다.
 5. 외부 콘솔(사람이 직접): 카카오·구글 콜백(`https://api.jeonji-official.store/api/v1/auth/{google,kakao}/callback`), 카카오 웹 도메인·JS 키, 네이버 지도 Web 서비스 URL에 새 주소를 **추가**한다. 옛 주소는 전환이 끝난 뒤에 지운다.
 
 ## 8. 비용 장치

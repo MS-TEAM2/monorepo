@@ -60,6 +60,7 @@ pnpm dev:mobile     # Expo 개발 서버 → 휴대폰 Expo Go로 QR 스캔
 ```
 
 휴대폰과 PC가 같은 네트워크에 있어야 합니다. `EXPO_PUBLIC_WEB_URL`이 없으면 Expo 개발 서버와 같은 PC의 `:3000`을 띄웁니다.
+실제 소셜 로그인을 포함한 앱 빌드에는 `EXPO_PUBLIC_API_BASE_URL`도 필요합니다. 웹 빌드의 `NEXT_PUBLIC_API_BASE_URL`과 같은 HTTPS API 주소를 EAS `preview`·`production` 환경에 설정합니다. 값이 없거나 로그인 시작 URL의 출처와 다르면 앱은 인증 브라우저를 열지 않습니다.
 
 ```bash
 pnpm --filter mobile lint

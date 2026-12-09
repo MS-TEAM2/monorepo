@@ -1,21 +1,54 @@
 import { describe, expect, test } from "vitest";
 
-import { devWebUrl, shouldOpenInWebView } from "../src/lib/url-policy";
+import { allowedExternalUrl, decideNavigation, devWebUrl } from "../src/lib/url-policy";
 
 const WEB = "https://ax.example.com";
 
-describe("shouldOpenInWebView", () => {
+describe("decideNavigation", () => {
   test.each([
-    ["같은 출처의 다른 경로", "https://ax.example.com/settings?tab=1", true],
-    ["웹뷰 내부 주소", "about:blank", true],
-    ["다른 사이트", "https://google.com", false],
-    ["같은 도메인이라도 http", "http://ax.example.com", false],
-    ["전화", "tel:01012345678", false],
-    ["메일", "mailto:team@example.com", false],
-    ["잘못된 주소", "::::", false],
-  ])("%s → %s", (_, url, expected) => {
-    expect(shouldOpenInWebView(url, WEB)).toBe(expected);
+    ["같은 출처의 다른 경로", "https://ax.example.com/settings?tab=1"],
+    ["웹뷰 내부 빈 프레임", "about:blank"],
+    ["웹뷰 내부 srcdoc", "about:srcdoc"],
+    ["계약서 PDF iframe 미리보기", "blob:https://ax.example.com/1234"],
+  ])("%s은 웹뷰에서 연다", (_, url) => {
+    expect(decideNavigation(url, WEB)).toEqual({ kind: "webview" });
   });
+
+  test.each([
+    ["다른 사이트", "https://google.com", "https://google.com/"],
+    ["전화", "tel:01012345678", "tel:01012345678"],
+    ["메일", "mailto:team@example.com", "mailto:team@example.com"],
+    ["문자", "sms:01012345678", "sms:01012345678"],
+  ])("%s은 OS에서 연다", (_, url, normalized) => {
+    expect(decideNavigation(url, WEB)).toEqual({ kind: "external", url: normalized });
+  });
+
+  test.each([
+    ["다른 출처의 HTTP", "http://ax.example.com"],
+    ["다른 출처의 blob", "blob:https://evil.example/1234"],
+    ["data 문서", "data:text/html,<script>alert(1)</script>"],
+    ["javascript 이동", "javascript:alert(1)"],
+    ["임의 앱 스킴", "axservice://auth/callback?code=x"],
+    ["잘못된 주소", "::::"],
+    ["제어 문자 포함", "https://google.com\n.evil.example"],
+  ])("%s은 웹뷰와 OS 모두에서 차단한다", (_, url) => {
+    expect(decideNavigation(url, WEB)).toEqual({ kind: "blocked" });
+  });
+});
+
+describe("allowedExternalUrl", () => {
+  test.each(["https://example.com", "tel:+821012345678", "mailto:team@example.com", "sms:+821012345678"])(
+    "허용한 외부 주소: %s",
+    (url) => expect(allowedExternalUrl(url)).not.toBeNull(),
+  );
+
+  test.each([
+    "http://example.com",
+    "file:///tmp/test",
+    "javascript:alert(1)",
+    "data:text/html,hello",
+    "https://user:pass@example.com",
+  ])("거부한 외부 주소: %s", (url) => expect(allowedExternalUrl(url)).toBeNull());
 });
 
 describe("devWebUrl", () => {
